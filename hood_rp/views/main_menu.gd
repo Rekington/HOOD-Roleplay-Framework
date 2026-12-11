@@ -62,6 +62,7 @@ const ABOUT := {
 	"report": "Report a problem to the staff (the REPORT tab of this menu).",
 	"admin": "The staff panel. Staff only.",
 	"case_open": "Open a cargo case you look at, if you hold its access.",
+	"miner_coin": "Look at a crypto miner in a rack: it moves on to the next coin. Its mined coins go to your wallet first.",
 }
 ## The GUIDE tab: [title, lines]. Plain words for players: what it is and how to start. No dashes.
 const GUIDE := [
@@ -108,6 +109,7 @@ const GUIDE := [
 		"Your phone is an item with its own number. No phone in your pockets, no apps. Your first one is free.",
 		"Text and call players by number, and save them in Contacts.",
 		"A phone taken off someone opens as theirs. Buy a new one at the bank or a hardware store for a new number.",
+		"To start over, snap it: Contacts, My phone, SNAP, then tap again to confirm. It wipes the phone and leaves a fried phone with the old number.",
 	]],
 	["Vault at the bank", [
 		"Your vault is your safe storage, kept at the bank.",

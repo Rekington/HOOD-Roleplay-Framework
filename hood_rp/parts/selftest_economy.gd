@@ -8,9 +8,9 @@ extends Node
 ## invoices_info), so it adds no listener of its own.
 ##
 ## Checks (CHECKS, both normal mode):
-##   economy_categories  open Economy: it starts on the hub with exactly 5 rows (the 4 categories, then the Coming soon
-##                       business row, which never presses); pressing the Banking, Vault and
-##                       Invoices rows opens "banking", "vault" and "invoices"; Back from each returns to the hub;
+##   economy_categories  open Economy: it starts on the hub with exactly 6 rows (the 4 categories, Stock market, then the
+##                       Coming soon business row, which never presses); pressing the Banking, Vault,
+##                       Invoices and Stock market rows opens "banking", "vault", "invoices" and "stocks"; Back from each returns to the hub;
 ##                       Back from the hub leaves the app (the phone is no longer on mod:hood_rp_economy).
 ##   economy_invoices    with feature `invoices` on: invoices_open is answered (invoices_state) within TIMEOUT with
 ##                       ok true, a whole number total and a rows array whose rows carry kind, title and owed, and
@@ -23,6 +23,13 @@ extends Node
 ##   economy_vault_list  vault_view is answered (vault_list) with ok true, slots and a rows array; Economy > Vault
 ##                       shows the caption IN YOUR VAULT and one row per vault slot, none of them pressable (read only),
 ##                       and no "Open vault" row.
+##   economy_stocks      (2026-12-11) with feature `stocks` on: stocks_open is answered (the Economy view's stocks_info)
+##                       with ok true and no key that could carry the week ahead (week, steps, target, pos, from,
+##                       weeks) anywhere in it; Economy > Stock market shows exactly three company rows, M-VIDI-YAR,
+##                       BRRT Rockets and OUT-SPEAK, each with a price; pressing the first opens "stock" with the
+##                       captions LAST 7 DAYS and NEWS, no pressable row (read only), at most 7 day rows and none of
+##                       them for a day after the market's own day; Back returns to "stocks", Back again to the hub.
+##                       Feature off: skip.
 ##   economy_bank_clerk  (v0.2.104) bank_clerk {} is answered (bank_clerk_state) with found true: the server placed
 ##                       the clerk's spot at a teller desk of First Midtown Bank (source "desk") or at the
 ##                       rp_admin/bank.json spot ("admin"), with clerk_at and counter, and for a desk the counter on
@@ -34,15 +41,19 @@ extends Node
 ## It listens to vault_contents and vault_list itself (only in a selftest run), to see the server's answers.
 
 const CHECKS := ["economy_categories", "economy_invoices", "economy_vault_refused", "economy_vault_list",
-	"economy_bank_clerk"]
+	"economy_bank_clerk", "economy_stocks"]
 const VAULT_WINDOW := &"hood_rp_vault"
 const SELFTEST_ARG := "--hood-rp-selftest="
 const APP_ID := "hood_rp_economy"
 const PIECE := "bank_app"
 const FEATURE := "invoices"
-const HUB_ROWS := 5   # Banking, Vault, Market, Invoices, then Business management (Coming soon, 2026-12-11)
+const HUB_ROWS := 6   # Banking, Vault, Market, Invoices, Stock market, then Business management (Coming soon)
 ## Hub row index -> the screen it opens (Market, index 2, has its own screens and is not stepped here).
-const OPENS := {0: "banking", 1: "vault", 3: "invoices"}
+const OPENS := {0: "banking", 1: "vault", 3: "invoices", 4: "stocks"}
+const STOCKS_ROW := 4
+const STOCKS_FEATURE := "stocks"
+const STOCK_NAMES := ["M-VIDI-YAR", "BRRT Rockets", "OUT-SPEAK"]
+const FUTURE_KEYS := ["week", "steps", "target", "pos", "from", "weeks"]   # hood_rp_server modules/stocks.gd
 const TIMEOUT := 6.0
 const PAY_CHANNELS := ["police", "vehicles", "renew"]
 
@@ -87,6 +98,8 @@ func run_check(check: String) -> Dictionary:
 			return await _check_vault_list()
 		"economy_bank_clerk":
 			return await _check_bank_clerk()
+		"economy_stocks":
+			return await _check_stocks()
 	return _fail("no check named %s" % check)
 
 
@@ -142,7 +155,8 @@ func _check_categories() -> Dictionary:
 	var data := {"steps": steps}
 	if not problems.is_empty():
 		return _fail("; ".join(problems), data)
-	return _pass("hub has 4 rows; Banking, Vault and Invoices open and come back; Back leaves the app", data)
+	return _pass("hub has %d rows; Banking, Vault, Invoices and Stock market open and come back; Back leaves the app"
+		% HUB_ROWS, data)
 
 
 func _check_invoices() -> Dictionary:
@@ -364,6 +378,133 @@ func _page_has_text(rows: Array, text: String) -> bool:
 		if (label as Label).text.contains(text):
 			return true
 	return false
+
+
+func _check_stocks() -> Dictionary:
+	if not net.feature_on(STOCKS_FEATURE):
+		return _skip("feature stocks is off")
+	var app: Object = _view(PIECE)
+	var phone: Object = _phone()
+	var layout: Object = _layout()
+	if app == null or phone == null or layout == null:
+		return _fail("no Economy view, built phone or phone layout")
+	if not hood.phone.apps.has(APP_ID):
+		return _skip("Economy is not registered (RP off?)")
+	var since := int((app.call(&"stocks_info") as Dictionary).get("ms", -1))
+	await get_tree().create_timer(0.5).timeout   # past the server's 0.4 s request gap
+	if layout.has_method(&"clear_came_from"):
+		layout.call(&"clear_came_from")
+	phone.call(&"show_page", &"menu")
+	await _frames(2)
+	layout.call(&"open_app", phone, APP_ID)   # opening asks stocks_open
+	await _frames(4)
+	var hub: Array = app.call(&"screen_rows")
+	if hub.size() <= STOCKS_ROW:
+		phone.call(&"show_page", &"menu")
+		return _fail("the hub has no Stock market row")
+	(hub[STOCKS_ROW] as Button).pressed.emit()
+	var waited := 0.0
+	var info: Dictionary = app.call(&"stocks_info")
+	while waited < TIMEOUT and int(info.get("ms", -1)) == since:
+		await get_tree().create_timer(0.2).timeout
+		waited += 0.2
+		info = app.call(&"stocks_info")
+	await _frames(3)
+	var problems: Array = []
+	var state: Dictionary = info.get("state", {})
+	var data := {"state_ok": state.get("ok"), "day": state.get("day")}
+	if int(info.get("ms", -1)) == since:
+		phone.call(&"show_page", &"menu")
+		return _fail("no stocks_state within %.0f s" % TIMEOUT, data)
+	if not bool(state.get("ok", false)):
+		phone.call(&"show_page", &"menu")
+		return _fail("stocks_state not ok: %s" % String(state.get("reason", "")), data)
+	var future := _future_keys(state)
+	if not future.is_empty():
+		problems.append("the week ahead in stocks_state: %s" % ", ".join(PackedStringArray(future)))
+	var mode := String(app.call(&"current_mode"))
+	var rows: Array = app.call(&"screen_rows")
+	var texts: Array = []
+	for row: Variant in rows:
+		texts.append(_row_text(row as Node))
+	data["stocks_mode"] = mode
+	data["stocks_rows"] = texts
+	if mode != "stocks":
+		problems.append("the hub's Stock market row opened %s" % mode)
+	var company_rows: Array = []   # [index, text]
+	for i in rows.size():
+		if (rows[i] as Control).mouse_filter != Control.MOUSE_FILTER_IGNORE:
+			company_rows.append([i, texts[i]])
+	if company_rows.size() != STOCK_NAMES.size():
+		problems.append("%d company row(s), not %d" % [company_rows.size(), STOCK_NAMES.size()])
+	for company_name: String in STOCK_NAMES:
+		var found := false
+		for pair: Array in company_rows:
+			if String(pair[1]).contains(company_name) and String(pair[1]).contains("$"):
+				found = true
+		if not found:
+			problems.append("no row for %s with a price" % company_name)
+	if company_rows.is_empty():
+		phone.call(&"show_page", &"menu")
+		return _fail("; ".join(problems), data)
+	(rows[int(company_rows[0][0])] as Button).pressed.emit()
+	await _frames(3)
+	var stock_mode := String(app.call(&"current_mode"))
+	var stock_rows: Array = app.call(&"screen_rows")
+	var stock_texts: Array = []
+	var pressable: Array = []
+	var day_rows := 0
+	var market_day := int(state.get("day", 0))
+	for row: Variant in stock_rows:
+		var text := _row_text(row as Node)
+		stock_texts.append(text)
+		if (row as Control).mouse_filter != Control.MOUSE_FILTER_IGNORE:
+			pressable.append(text)
+		if text.begins_with("Day "):
+			day_rows += 1
+			var day := text.trim_prefix("Day ").get_slice(" ", 0).to_int()
+			if day > market_day:
+				problems.append("a day row after the market day %d: %s" % [market_day, text])
+	data["stock_mode"] = stock_mode
+	data["stock_rows"] = stock_texts
+	if stock_mode != "stock":
+		problems.append("a company row opened %s" % stock_mode)
+	if not _page_has_text(stock_rows, "LAST 7 DAYS"):
+		problems.append("no LAST 7 DAYS caption")
+	if not _page_has_text(stock_rows, "NEWS"):
+		problems.append("no NEWS caption")
+	if day_rows > 7:
+		problems.append("%d day rows, more than 7" % day_rows)
+	if not pressable.is_empty():
+		problems.append("pressable rows on the read only company page: %s" % ", ".join(PackedStringArray(pressable)))
+	phone.call(&"_back_step")
+	await _frames(3)
+	var back1 := String(app.call(&"current_mode"))
+	phone.call(&"_back_step")
+	await _frames(3)
+	var back2 := String(app.call(&"current_mode"))
+	data["back"] = [back1, back2]
+	if back1 != "stocks" or back2 != "home":
+		problems.append("Back went %s then %s, not stocks then home" % [back1, back2])
+	phone.call(&"show_page", &"menu")
+	if not problems.is_empty():
+		return _fail("; ".join(problems), data)
+	return _pass("Stock market shows the three companies; a company shows %d past day(s) and its news, read only; "
+		% day_rows + "no week ahead in stocks_state", data)
+
+
+## Every FUTURE_KEYS key anywhere in a message (dictionaries and arrays, all the way down).
+func _future_keys(value: Variant) -> Array:
+	var out: Array = []
+	if value is Dictionary:
+		for key: Variant in value:
+			if FUTURE_KEYS.has(String(key)):
+				out.append(String(key))
+			out.append_array(_future_keys((value as Dictionary)[key]))
+	elif value is Array:
+		for item: Variant in value:
+			out.append_array(_future_keys(item))
+	return out
 
 
 # ------------------------------------------------------------------ helpers

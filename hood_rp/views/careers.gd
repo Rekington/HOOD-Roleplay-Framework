@@ -498,7 +498,8 @@ func _fill_gun(entry: Dictionary, info: Dictionary) -> void:
 	if String(info.get("state", "")) == "available":
 		list.add_child(ui.button(hood.t("Buy licence (%s)") % _money(price), _buy.bind(String(info.get("id", "")))))
 	_note(phone, list, hood.t("No tickets, warrants, arrests or felonies ever, and never in a gang. An arrest, a felony or joining a gang revokes every weapon licence for good."))
-	_note(phone, list, hood.t("A higher licence covers the lower ones. Grenades, trap bombs, drills and masks are never sold in the city."))
+	_note(phone, list, hood.t("Sold at the bank: stand at the clerk's counter in First Midtown Bank, then buy it here. The Gun Dealer upstairs in the old black market building sells what it covers, every gun with a serial in your name."))
+	_note(phone, list, hood.t("A higher licence covers the lower ones. Masks, grenades, trap bombs, drills and lockpicks are never sold in the city."))
 
 
 func _open_job(job: String) -> void:

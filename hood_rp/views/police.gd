@@ -4,23 +4,27 @@ extends Node
 ## checks every request (who, on duty, distance between bodies, fines in range, cash).
 ##
 ## Screens (`_mode`):
-##   home     (2026-12-10) the duty block (Duty, EMS, Police car, Department gear), then for officers these sections,
-##            in this order, each item in one place only (SECTIONS, home_plan()):
-##              POLICE DATABASE          Plate lookup, People and records (Records app), Warrants
-##              FILE POLICE REPORT       Ticket, Arrest, Search, Incident log
-##              BODYCAM INCIDENTS        the officer's own bodycam fines, each a button to its own page
-##              JOB LISTINGS             open police jobs (views/police_jobs.gd rows without history), dispatch calls,
-##                                       the fireteam, Fireteams (Captain and up), "List completed jobs"
-##              MY CAREER AND PROMOTIONS Rank (the ladder), promotion application, Promotions pool, Wage, Officers,
+##   home     (2026-12-10, drilldowns 2026-12-11) the duty block (Duty, EMS, Police car, Department gear), then for
+##            officers these sections, in this order, each item in one place only (SECTIONS, home_plan()):
+##              POLICE DATABASE          Plate lookup, People and records (Records app), Warrants      (inline)
+##              FILE POLICE REPORT       Ticket, Arrest, Search, Incident log                          (inline)
+##            then, under DEPARTMENT, one category row each that opens its own page (DRILL_SECTIONS, mode "section"):
+##              Bodycam                  the officer's own bodycam fines, each a button to its own page
+##              Job listings             open police jobs (views/police_jobs.gd rows without history), dispatch
+##                                       calls, the fireteam, Fireteams (Captain and up), "List completed jobs"
+##              My career and promotions Rank (the ladder), promotion application, Promotions pool, Wage, Officers,
 ##                                       Leave the police
-##            then hooked sections (add_section, e.g. Calls for service from the Services app), then My tickets, Join
-##            (not an officer) and the player's own record. A player who is not an officer sees only that last block.
+##            hooked sections (add_section, e.g. Calls for service) stay inline up to HOOK_INLINE_MAX rows, else they
+##            become a category row too. Then My tickets, Join (not an officer) and a "My record" row (everyone).
+##            A player who is not an officer sees only that last block.
+##   section  one category's page (_section_id: bodycam, jobs, career, record or a hook id). Back: home
 ##   warrants open warrants (op warrants -> police_warrants)
-##   incident players near the officer plus "Nobody / don't know" and the officer's last logs; pick one;
+##   incident players near the officer plus "Nobody / don't know" and a "Your incident logs" row; pick one;
 ##            incident_text: type what happened (or tap a preset), then LOG IT (op incident {target, text})
-##   jobs_done completed police jobs (views/police_jobs.gd history_rows)
+##   incident_logs the officer's last logs. Back: incident
+##   jobs_done completed police jobs (views/police_jobs.gd history_rows). Back: the Job listings page
 ##   bodycam  (2026-12-11) one bodycam incident: what happened, the fine, what was taken from the bank and what the
-##            bank was short, when, and what the bodycam watches for (BODYCAM_ABOUT). Back: home
+##            bank was short, when, and what the bodycam watches for (BODYCAM_ABOUT). Back: the Bodycam page
 ##   ticket   players near the officer (from the server); pick one
 ##   offence  the offence list; pick one
 ##   fine     a few fines inside that offence's range; pick one to give the ticket
@@ -31,7 +35,8 @@ extends Node
 ##            Nothing is taken unless the officer taps it; a seizure may pay a city reward (police_result says)
 ##   mine     my unpaid tickets and warrants; pick one to pay from pocket cash
 ##   check    the phone checking its owner (police_phone from the server): big words, game sounds, then home
-##   ranks    the rank ladder and what each rank unlocks at the armoury (officers)
+##   ranks    the rank ladder and what each rank unlocks at the armoury (officers). Back: the career page
+##            (roster and promos too; teams goes back to the Job listings page)
 ##   roster   every officer and their rank (police_roster); the Chief taps one below Chief to change their rank
 ##   promote  the ranks below Chief for the officer picked; pick one to promote or demote them (Chief only)
 ##   promos   promotion applications (police and EMS) this officer may see; promo: one of them, APPROVE or DENY
@@ -154,6 +159,15 @@ const SECTIONS := [["database", "POLICE DATABASE"], ["report", "FILE POLICE REPO
 ## The id the Services app's "Calls for service" section is meant to use with add_section. Nothing is registered under
 ## it here: the hook stays empty until that view calls add_section(CALLS_SECTION, "CALLS FOR SERVICE", rows_fn, after).
 const CALLS_SECTION := "calls_for_service"
+## Sections (of SECTIONS) that show as one category row on home and open their own page (Rekington 2026-12-11:
+## "drilldowns where possible but only for logical reasons"). Database and report stay inline: short and used at once.
+const DRILL_SECTIONS := ["bodycam", "jobs", "career"]
+## A hooked section with more rows than this opens its own page too.
+const HOOK_INLINE_MAX := 3
+## The header over the category rows on home.
+const DEPARTMENT := "DEPARTMENT"
+## Page titles of the category pages ("section" mode); a hook's page uses its own title.
+const SECTION_PAGES := {"bodycam": "BODYCAM", "jobs": "JOB LISTINGS", "career": "MY CAREER", "record": "MY RECORD"}
 ## Incident log: longest text (the server cuts at 200 too) and quick texts an officer can tap and then edit.
 const INCIDENT_MAX := 200
 const INCIDENT_PRESETS := ["Stopped and searched, nothing found", "Warned and let go", "Vehicle pursuit",
@@ -197,6 +211,7 @@ var _warrant_rows: Array = []         # last police_warrants rows
 var _incident_target := {}            # the player picked for an incident log ({} = nobody)
 var _incident_text := ""
 var _bodycam_key := ""                # the bodycam incident open on the "bodycam" page (_fine_key)
+var _section_id := ""                 # the category open on the "section" page
 ## The server's note on a bodycam fine, in words (others, such as a crash's speed, are not shown).
 const BODYCAM_HOW := {"car": "With a car", "on foot": "On foot", "shot": "A weapon"}
 ## What the bodycam watches for, per kind (server modules/police.gd BODYCAM_TEXT keys), for an incident's page.
@@ -288,10 +303,20 @@ func _on_back(_page: Control, _phone) -> bool:
 		"offence":
 			_go_nearby("ticket")
 			return true
-		"ticket", "arrest", "search", "mine", "ranks", "roster", "promos", "teams", "warrants", "incident", "jobs_done":
+		"ticket", "arrest", "search", "mine", "warrants", "incident", "found", "section":
 			_mode = "home"
-		"bodycam", "found":
-			_mode = "home"
+		"bodycam":
+			_open_section("bodycam")
+			return true
+		"jobs_done", "teams":
+			_open_section("jobs")
+			return true
+		"ranks", "roster", "promos":
+			_open_section("career")
+			return true
+		"incident_logs":
+			_go_nearby("incident")
+			return true
 		"promote":
 			_open_roster()
 			return true
@@ -307,6 +332,9 @@ func _on_back(_page: Control, _phone) -> bool:
 		_:
 			if _mode.begins_with("orders") and _jobs_view() != null:
 				_mode = String(_jobs_view().call(&"back", _mode))
+				if _mode == "home":   # Give orders lives on the Job listings page
+					_mode = "section"
+					_section_id = "jobs"
 				_status = ""
 				_refresh()
 				return true
@@ -384,10 +412,11 @@ func _on_state(data: Variant) -> void:
 	if _on() and _check.is_empty() and bool(_state.get("officer", false)) != was_officer 			and bool(_state.get("officer", false)) != _device_locked:
 		_device_hold = _device_locked   # a check is coming: switch apps at its flip step, not now
 		_await_until = Time.get_ticks_msec() + int(AWAIT_CHECK * 1000.0)
-	if not bool(_state.get("officer", false)) and _mode in ["ticket", "offence", "fine", "arrest", "search", "found", "ranks", "roster",
+	var officer_only: bool = _mode in ["ticket", "offence", "fine", "arrest", "search", "found", "ranks", "roster",
 			"promote", "promos", "promo", "teams", "team", "team_pick", "warrants", "incident", "incident_text",
-			"jobs_done", "bodycam"] or (not bool(_state.get("officer", false)) \
-			and (_mode.begins_with("ems") or _mode.begins_with("orders"))):
+			"incident_logs", "jobs_done", "bodycam"] or _mode.begins_with("ems") or _mode.begins_with("orders") \
+			or (_mode == "section" and _section_id != "record")
+	if not bool(_state.get("officer", false)) and officer_only:
 		_mode = "home"
 	_apply_duty()
 	_apply_device()
@@ -832,6 +861,10 @@ func _fill(entry: Dictionary) -> void:
 			_fill_jobs_done(entry)
 		"bodycam":
 			_fill_bodycam(entry)
+		"section":
+			_fill_section(entry)
+		"incident_logs":
+			_fill_incident_logs(entry)
 		"found":
 			_fill_found(entry)
 		_:
@@ -862,16 +895,26 @@ func _fill_home(entry: Dictionary) -> void:
 	else:
 		line = hood.t("City police.")
 	(entry["status"] as Label).text = _status if _status != "" else line
+	var in_department := false
 	for section: Dictionary in home_plan():
+		var drill := bool(section.get("drill", false))
+		if drill and not in_department:   # one header over a run of category rows
+			list.add_child(_section_header(ui, "department", DEPARTMENT))
+		in_department = drill
 		if String(section.get("title", "")) != "":
 			list.add_child(_section_header(ui, String(section["id"]), String(section["title"])))
-		for r: Dictionary in (section.get("rows", []) as Array):
-			if r.has("render"):
-				(r["render"] as Callable).call(ui, list)
-			else:
-				list.add_child(_Row.make(ui, r.get("glyph", &"news"), String(r.get("title", "")),
-					String(r.get("sub", "")), String(r.get("chip", "")), r.get("colour", CHIP_GREY),
-					r.get("action", Callable())))
+		_draw_rows(ui, list, section.get("rows", []))
+
+
+## Rows as home_plan gives them: {render} draws itself, the rest go through the shared row.
+func _draw_rows(ui, list: VBoxContainer, rows: Array) -> void:
+	for r: Dictionary in rows:
+		if r.has("render"):
+			(r["render"] as Callable).call(ui, list)
+		else:
+			list.add_child(_Row.make(ui, r.get("glyph", &"news"), String(r.get("title", "")),
+				String(r.get("sub", "")), String(r.get("chip", "")), r.get("colour", CHIP_GREY),
+				r.get("action", Callable())))
 
 
 ## A section title in the phone's own font and dim colour (no new art). Named Section_<id> for the tester.
@@ -906,8 +949,9 @@ func remove_section(id: String) -> void:
 	_refresh()
 
 
-## The home screen as data, in drawing order: [{id, title, rows}] ("" title: rows without a header). The tester reads
-## it (parts/selftest_police.gd); _fill_home draws it.
+## The home screen as data, in drawing order: [{id, title, rows, drill}] ("" title: rows without a header). A `drill`
+## section is one category row (its `drill` key names the section) that opens the section's page; section_rows(id)
+## gives that page's rows. The tester reads both (parts/selftest_police.gd); _fill_home draws it.
 func home_plan() -> Array:
 	var out: Array = []
 	var officer := bool(_state.get("officer", false))
@@ -925,19 +969,147 @@ func home_plan() -> Array:
 				continue
 			placed[id] = true
 			var section := _section(id)
-			if not section.is_empty() and not (section["rows"] as Array).is_empty():
+			if section.is_empty() or (section["rows"] as Array).is_empty():
+				continue
+			if _drills(id, section["rows"]):
+				out.append({"id": id, "title": "", "drill": true, "rows": [_category_row(section)]})
+			else:
 				out.append(section)
 	out.append({"id": "mine", "title": "", "rows": _own_rows()})
 	return out
 
 
-## Section ids of the officer's home screen in drawing order (titled sections only), for the tester.
+## Section ids of the officer's home screen in drawing order (titled and category sections), for the tester.
 func home_sections() -> Array:
 	var ids: Array = []
 	for section: Dictionary in home_plan():
-		if String(section.get("title", "")) != "":
+		if String(section.get("title", "")) != "" or bool(section.get("drill", false)):
 			ids.append(String(section["id"]))
 	return ids
+
+
+## The rows of a category's own page (bodycam, jobs, career, record or a hook id); [] for anything else.
+func section_rows(id: String) -> Array:
+	if id == "record":
+		return _record_rows()
+	var section := _section(id)
+	return section.get("rows", []) if not section.is_empty() else []
+
+
+## Does this section show as a category row on home? DRILL_SECTIONS always, a hook when it is long.
+func _drills(id: String, rows: Array) -> bool:
+	if DRILL_SECTIONS.has(id):
+		return true
+	return _hooks.any(func(h: Dictionary) -> bool: return String(h["id"]) == id) and rows.size() > HOOK_INLINE_MAX
+
+
+func _open_section(id: String) -> void:
+	_section_id = id
+	_mode = "section"
+	_status = ""
+	_refresh()
+
+
+## The one row a drilldown section shows on home: what is inside at a glance, tap to open.
+func _category_row(section: Dictionary) -> Dictionary:
+	var id := String(section["id"])
+	var rows: Array = section["rows"]
+	var r: Dictionary
+	match id:
+		"bodycam":
+			r = _bodycam_category()
+		"jobs":
+			r = _jobs_category(rows)
+		"career":
+			r = _career_category()
+		_:
+			var title := String(section.get("title", id)).to_lower()
+			title = title.left(1).to_upper() + title.substr(1)
+			r = _row(&"news", hood.t(title), hood.t("%d to look at") % rows.size(), str(rows.size()), CHIP_WHITE)
+	r["action"] = _open_section.bind(id)
+	r["drill"] = id
+	return r
+
+
+func _bodycam_category() -> Dictionary:
+	var fines: Array = _state.get("fines", [])
+	if fines.is_empty():
+		return _row(&"vest", hood.t("Bodycam"), hood.t("No incidents on your bodycam"), hood.t("CLEAN"), CHIP_GOOD)
+	var newest: Dictionary = fines[0]
+	return _row(&"vest", hood.t("Bodycam"), hood.t("%d incident(s). Newest: %s, %s ago") % [fines.size(),
+		hood.t(String(newest.get("what", ""))), _time(int(newest.get("ago", 0)))], str(fines.size()), CHIP_BAD)
+
+
+func _jobs_category(rows: Array) -> Dictionary:
+	var title: String = hood.t("Job listings")
+	if not bool(_state.get("on_duty", false)):
+		return _row(&"jobs", title, hood.t("Go on duty at the bank first. Fireteams inside"), hood.t("OFF DUTY"),
+			CHIP_GREY)
+	var asks := 0
+	var current := ""
+	var open := 0
+	for r: Dictionary in rows:
+		match String(r.get("kind", "")):
+			"hammer_ask":
+				asks += 1
+			"current":
+				current = String(r.get("title", ""))
+			"open":
+				if (r.get("action", Callable()) as Callable).is_valid():
+					open += 1
+			"status":
+				return _row(&"jobs", title, String(r.get("sub", "")), hood.t("OPEN"), CHIP_GREY)
+	var calls := (_state.get("dispatch", []) as Array).size()
+	if asks > 0:
+		return _row(&"jobs", title, hood.t("A breach request waits for your answer"), hood.t("ANSWER"), CHIP_YELLOW)
+	if current != "":
+		return _row(&"jobs", title, hood.t("On: %s. Tap for the job") % current, hood.t("ON JOB"), CHIP_YELLOW)
+	var sub: String = hood.t("%d job(s) to apply for") % open
+	if calls > 0:
+		sub += hood.t(", %d dispatch call(s)") % calls
+	return _row(&"jobs", title, sub, hood.t("OPEN"), CHIP_GOOD if open > 0 or calls > 0 else CHIP_WHITE)
+
+
+func _career_category() -> Dictionary:
+	var title: String = hood.t("My career and promotions")
+	var rank_name: String = hood.t(String(_state.get("rank_name", "")))
+	var mine: Dictionary = (_state.get("promos", {}) as Dictionary).get("police", {})
+	var pool: Array = (_state.get("promos", {}) as Dictionary).get("pool", [])
+	if String(mine.get("state", "none")) == "none" and bool(mine.get("eligible", false)) \
+			and String(mine.get("next_name", "")) != "":
+		return _row(&"star", title, hood.t("Eligible for %s: apply inside") % hood.t(String(mine.get("next_name", ""))),
+			hood.t("APPLY"), CHIP_GOOD)
+	if not pool.is_empty():
+		return _row(&"star", title, hood.t("%d application(s) waiting for a signature") % pool.size(), hood.t("SIGN"),
+			CHIP_YELLOW)
+	return _row(&"star", title, hood.t("%s. Ranks, wage, officers, leaving") % rank_name, hood.t("VIEW"), CHIP_WHITE)
+
+
+## A category's page: its rows, drawn like home.
+func _fill_section(entry: Dictionary) -> void:
+	var ui = entry["ui"]
+	var list: VBoxContainer = entry["list"]
+	var title := String(SECTION_PAGES.get(_section_id, ""))
+	var line: String = hood.t("Tap one to open it.")
+	match _section_id:
+		"bodycam":
+			line = hood.t("Bodycam fines, newest first. Tap one for its page.")
+		"jobs":
+			line = hood.t("Open jobs, dispatch and your fireteam.")
+		"career":
+			line = hood.t("Rank, promotions, wage and the force.")
+		"record":
+			line = hood.t("Your tickets and arrests, newest first.")
+	if title == "":
+		for h: Dictionary in _hooks:
+			if String(h["id"]) == _section_id:
+				title = String(h["title"])
+	(entry["title"] as Label).text = title if title != "" else "POLICE"
+	var rows := section_rows(_section_id)
+	if rows.is_empty():
+		line = hood.t("Nothing here right now.")
+	(entry["status"] as Label).text = _status if _status != "" else line
+	_draw_rows(ui, list, rows)
 
 
 func _section(id: String) -> Dictionary:
@@ -1123,7 +1295,20 @@ func _own_rows() -> Array:
 		else:
 			out.append(_row(&"vest", hood.t("Join the police"), hood.t("Ask an admin on this server"), hood.t("ADMIN"),
 				CHIP_GREY))
-	for h: Dictionary in (_state.get("history", []) as Array).slice(0, 5):
+	var history: Array = _state.get("history", [])
+	var record := _row(&"news", hood.t("My record"),
+		hood.t("Nothing on your record") if history.is_empty() else hood.t("%d recent ticket(s) and arrest(s)") % history.size(),
+		hood.t("CLEAN") if history.is_empty() else str(history.size()), CHIP_GOOD if history.is_empty() else CHIP_GREY,
+		_open_section.bind("record"))
+	record["drill"] = "record"
+	out.append(record)
+	return out
+
+
+## The player's own record (police_state history), on the "My record" page.
+func _record_rows() -> Array:
+	var out: Array = []
+	for h: Dictionary in (_state.get("history", []) as Array):
 		out.append(_row(&"lock" if String(h.get("kind", "")) == "arrest" else &"news",
 			hood.t(String(h.get("what", ""))), hood.t("%s ago") % _time(int(h.get("ago", 0))),
 			hood.t(String(h.get("state", "")).to_upper()), CHIP_GREY))
@@ -1429,13 +1614,15 @@ func _fill_nearby(entry: Dictionary) -> void:
 		line = hood.t("Against whom? Pick nobody if you don't know who.")
 		list.add_child(_Row.make(ui, &"person", hood.t("Nobody / don't know"), hood.t("Log it against no one"),
 			hood.t("PICK"), CHIP_WHITE, _pick_incident_target.bind({})))
+		var logged := (_state.get("incidents", []) as Array).size()
+		list.add_child(_Row.make(ui, &"news", hood.t("Your incident logs"),
+			hood.t("%d logged lately") % logged if logged > 0 else hood.t("None logged yet"), hood.t("LIST"),
+			CHIP_WHITE if logged > 0 else CHIP_GREY, _open_incident_logs))
 	(entry["status"] as Label).text = _status if _status != "" else line
 	if _nearby.is_empty():
 		var empty: Label = ui.phone._mono_label(hood.t("Nobody near you."), 13, PhoneWindow.DIM)
 		empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		list.add_child(ui.padded(empty, 14, 10, 14, 0))
-		if incident:
-			_add_logged_rows(ui, list)
 		return
 	for p: Dictionary in _nearby:
 		var warrants := int(p.get("warrants", 0))
@@ -1454,8 +1641,6 @@ func _fill_nearby(entry: Dictionary) -> void:
 			chip = hood.t("WARRANT")
 			colour = CHIP_BAD
 		list.add_child(_Row.make(ui, &"person", String(p.get("name", "?")), sub, chip, colour, _pick_target.bind(p)))
-	if incident:
-		_add_logged_rows(ui, list)
 
 
 ## FOUND: what a search turned up, each with SEIZE (op seize {search, row}) or SEIZED. Nothing is taken unless the
@@ -1487,7 +1672,22 @@ func _seize(search_id: int, row: int) -> void:
 	net.request("police", {"op": "seize", "search": search_id, "row": row})
 
 
-## The officer's newest incident logs (server police_state incidents), under the incident picker.
+func _open_incident_logs() -> void:
+	_mode = "incident_logs"
+	_status = ""
+	_refresh()
+
+
+## The officer's newest logs, on their own page (a row on the incident picker opens it).
+func _fill_incident_logs(entry: Dictionary) -> void:
+	var logged: Array = _state.get("incidents", [])
+	(entry["title"] as Label).text = "INCIDENT LOGS"
+	(entry["status"] as Label).text = _status if _status != "" else (hood.t("Nothing logged yet.") \
+		if logged.is_empty() else hood.t("Your last logs, newest first."))
+	_add_logged_rows(entry["ui"], entry["list"])
+
+
+## The officer's newest incident logs (server police_state incidents).
 func _add_logged_rows(ui, list: VBoxContainer) -> void:
 	for r: Dictionary in (_state.get("incidents", []) as Array):
 		var who := String(r.get("name", ""))
@@ -1559,8 +1759,8 @@ func _fill_bodycam(entry: Dictionary) -> void:
 			break
 	if fine_row.is_empty():
 		(entry["status"] as Label).text = hood.t("That incident is no longer on your bodycam.")
-		list.add_child(_Row.make(ui, &"leave", hood.t("Bodycam incidents"), hood.t("Back to the list"), hood.t("BACK"),
-			CHIP_WHITE, _go_home))
+		list.add_child(_Row.make(ui, &"leave", hood.t("Bodycam"), hood.t("Back to the incidents"), hood.t("BACK"),
+			CHIP_WHITE, _open_section.bind("bodycam")))
 		return
 	var fine := int(fine_row.get("fine", 0))
 	var taken := int(fine_row.get("taken", 0))
@@ -1584,12 +1784,6 @@ func _fill_bodycam(entry: Dictionary) -> void:
 		list.add_child(phone._make_id_line(hood.t("How"), hood.t(detail)))
 	list.add_child(_Row.section(ui, hood.t("AVOIDING IT"),
 		hood.t("Drive with care and only use force on warrants or people caught at a crime.")))
-
-
-func _go_home() -> void:
-	_mode = "home"
-	_status = ""
-	_refresh()
 
 
 func _open_incident() -> void:

@@ -183,6 +183,69 @@
 			"prepend_file": "patches/miners_readout.gd",
 			"optional": true,
 			"desc": "HOOD RP crypto: a crypto miner's readout shows its coins"
+		},
+		{
+			"script": "res://scripts/ui/item_tooltip.gd",
+			"func": "present",
+			"prepend_file": "patches/item_facts_tip_note.gd",
+			"optional": true,
+			"desc": "HOOD RP item facts: notes the hovered item and its inventory row (parts/item_facts.gd)"
+		},
+		{
+			"script": "res://scripts/ui/item_tooltip.gd",
+			"func": "_fit",
+			"prepend_file": "patches/item_facts_tip_lines.gd",
+			"optional": true,
+			"desc": "HOOD RP item facts: the item tooltip lists HOOD RP's facts in green and anything illegal in red (serial, registered owner, phone number, police city gear, the coin a miner mines)"
+		},
+		{
+			"script": "res://scripts/ui/world_prompt.gd",
+			"func": "track",
+			"prepend_file": "patches/item_facts_prompt.gd",
+			"optional": true,
+			"desc": "HOOD RP item facts: an item lying in the world shows its facts and a green Legal or red Illegal line in the look prompt"
+		},
+		{
+			"script": "res://scripts/props/money_printer.gd",
+			"func": "prompt_text",
+			"prepend_file": "patches/miners_prompt.gd",
+			"optional": true,
+			"desc": "HOOD RP crypto: a crypto miner's look prompt names the coin key (Press [C] to change coin mining) with the game's keycap"
+		},
+		{
+			"script": "res://scripts/npc/npc.gd",
+			"func": "shop_stock",
+			"prepend_file": "patches/gun_shop_stock.gd",
+			"optional": true,
+			"desc": "HOOD RP: the legal gun dealers show the licensed shelf the server sent (views/gun_shops.gd)"
+		},
+		{
+			"script": "res://scripts/npc/npc.gd",
+			"func": "shop_locked",
+			"prepend_file": "patches/gun_shop_locked.gd",
+			"optional": true,
+			"desc": "HOOD RP: gun dealer rows the player has no licence for are drawn locked (views/gun_shops.gd); the server refuses the sale itself"
+		},
+		{
+			"script": "res://scripts/ui/shop_window.gd",
+			"find": "add.text = LOCKED_HINT if locked else (\"Add to Cart\" if in_stock else \"Sold out\")",
+			"replace": "add.text = (String(Engine.get_meta(&\"hood_rp_gun_shops\").lock_hint(_vendor.archetype, item_id, LOCKED_HINT)) if Engine.has_meta(&\"hood_rp_gun_shops\") and is_instance_valid(Engine.get_meta(&\"hood_rp_gun_shops\")) else LOCKED_HINT) if locked else (\"Add to Cart\" if in_stock else \"Sold out\")",
+			"optional": true,
+			"desc": "HOOD RP: a gun dealer row locked for a licence says which one (NEEDS PISTOL LICENCE) instead of UNLOCK IN UPGRADES (views/gun_shops.gd)"
+		},
+		{
+			"script": "res://scripts/ui/shop_window.gd",
+			"find": "card.tooltip_text = item.info_text() if item != null else \"\"",
+			"replace": "card.tooltip_text = (item.info_text() if item != null else \"\") + (String(Engine.get_meta(&\"hood_rp_gun_shops\").lock_line(_vendor.archetype, item_id)) if Engine.has_meta(&\"hood_rp_gun_shops\") and is_instance_valid(Engine.get_meta(&\"hood_rp_gun_shops\")) and _vendor != null else \"\")",
+			"optional": true,
+			"desc": "HOOD RP: a locked gun dealer row's tooltip ends with the licence line (\"Needs the Pistol licence: visit the bank.\")"
+		},
+		{
+			"script": "res://scripts/npc/dialogue_bank.gd",
+			"find": "\t&\"blackmarket_guard\": {",
+			"replace": "\t## HOOD RP (gun markets): the licensed gun shop's own people (hood_rp_server modules/gun_markets.gd spawns them).\n\t&\"rp_gun_guard\": {\n\t\t\"display_name\": \"Security\",\n\t\t\"model\": \"res://assets/Characters/BaseCharacterPSX.glb\",\n\t\t\"look\": \"random\",\n\t\t\"tint\": Color.WHITE,\n\t\t\"height\": 1.84,\n\t\t\"walk_speed\": 1.2,\n\t\t\"wander_radius\": 0.0,\n\t\t\"pinned\": true,\n\t\t\"spots_guns\": false,\n\t\t\"max_health\": 120.0,\n\t\t\"armed\": true,\n\t\t\"worn\": [\n\t\t\t\"2:suit_jacket_navy,3:suit_pants_navy,4:dress_shoes_brown,8:sunglasses\",\n\t\t\t\"2:suit_jacket_navy,3:suit_pants_navy,4:dress_shoes_black,8:sunglasses,7:leather_gloves\",\n\t\t],\n\t\t\"greeting\": [\"Welcome in. Weapons stay holstered inside.\", \"Licensed store. Everything's on camera.\",\n\t\t\t\"Counter's upstairs. Have your licence ready.\"],\n\t\t\"ambient\": [\n\t\t\t\"All quiet.\",\n\t\t\t\"Holstered or outside. Store policy.\",\n\t\t\t\"Lovely day for paperwork.\",\n\t\t],\n\t\t\"options\": [\n\t\t\t{\"id\": &\"chat\", \"label\": \"Busy today?\"},\n\t\t\t{\"id\": &\"leave\", \"label\": \"Leave\"},\n\t\t],\n\t},\n\t&\"rp_gun_buyer\": {\n\t\t\"display_name\": \"Customer\",\n\t\t\"model\": \"res://assets/Characters/BaseCharacterPSX.glb\",\n\t\t\"look\": \"random\",\n\t\t\"tint\": Color.WHITE,\n\t\t\"height\": 1.76,\n\t\t\"walk_speed\": 0.9,\n\t\t\"wander_radius\": 1.5,\n\t\t\"spots_guns\": false,\n\t\t\"max_health\": 60.0,\n\t\t\"worn\": [\n\t\t\t\"2:denim_jacket,3:khakis,4:boots_suede\",\n\t\t\t\"2:puffer_jacket,3:jeans_light,4:sneakers_white\",\n\t\t\t\"2:jacket,3:jeans_dark,4:boots_black\",\n\t\t\t\"2:flannel_green,3:jeans_dark,4:boots_black\",\n\t\t\t\"2:trench_coat,3:khakis,4:dress_shoes_brown\",\n\t\t],\n\t\t\"greeting\": [\"Oh, I've always felt safer with the second amendment!\",\n\t\t\t\"Three forms and a coffee, but I'm licensed now.\",\n\t\t\t\"I'm only here for the helmet. Cycling is dangerous.\",\n\t\t\t\"They put my name on it before I even held it. Very efficient.\"],\n\t\t\"ambient\": [\n\t\t\t\"Do they do gift wrapping?\",\n\t\t\t\"I read the whole safety leaflet. Twice.\",\n\t\t\t\"Which one comes in blue?\",\n\t\t\t\"My wife says a vest is a sensible birthday present.\",\n\t\t],\n\t\t\"options\": [\n\t\t\t{\"id\": &\"chat\", \"label\": \"Shopping?\"},\n\t\t\t{\"id\": &\"leave\", \"label\": \"Leave\"},\n\t\t],\n\t},\n\t&\"blackmarket_guard\": {",
+			"optional": true,
+			"desc": "HOOD RP: the legal gun shop's Security and Customer archetypes, so their suits, names and lines show (hood_rp_server modules/gun_markets.gd)"
 		}
 	]
 }

@@ -43,6 +43,8 @@ extends Node
 ##   range) gives the chip (ON DUTY / OFF), the line (text, else the lines down), up to OUTAGES_SHOWN outages and, when
 ##   `near` is set, a "Repair this light" row (`power_grid` {op: "repair", id}). With power_grid on the vanilla Scrap
 ##   Haul tiers are off the board, so the page shows no TIERS for this job.
+##   Always (grid on or off) the page shows BLURBS["scrap"] in place of the game's Scrap Haul blurb and a CRAFTING
+##   section (CRAFT_TIPS): buy junk, break it down at the Recycler, build from the parts. No dumpsters (G8).
 ## - Trash Collector (job id `trash`, feature `trash_shift`, server modules/trash_shift.gd): a SHIFT row. Press:
 ##   `trash_shift` {op: "shift", on}; asks `trash_shift` {op: "state"}; answer `trash_shift_state` {on, pins, bags,
 ##   text} (also read: earned, street, cap).
@@ -91,10 +93,29 @@ const TAXI_FEATURE := "taxi"
 const SUBS := ["cases", "hires"]
 ## The legal jobs in the order shown (hood_rp_server/data/job_kinds.gd LEGAL; the server's message has the titles).
 const JOBS := ["courier", "scrap", "trash", "locksmith", "taxi"]
-## How each job runs on RP, under the game's own blurb on the job's page.
+## The RP blurb in place of the game's own on a job's page, where the game's says the wrong thing. The game's Scrap
+## Haul blurb ("Search dumpsters, haul the metal...") is not the Electrician: dumpsters are the Trash Collector's
+## (job_tools), and the Electrician is the city's crafter (G8, 2026-12-11).
+const BLURBS := {
+	"scrap": "The city's crafter and repairer. Buy junk, break it into parts at the Recycler, and build new things "
+		+ "from the parts.",
+}
+## The Electrician's crafting tips, on the job's page whatever the power grid does. Only what the game allows
+## (game 0.14.36 decompile: npc/npc.gd PAWN_STOCK, HARDWARE_STOCK, props/furniture_catalog.gd, props/
+## recycler_catalog.gd RECIPES, resources/recipes; docs/research/crafting_vendors.md and recycler.md).
+const CRAFT_TIPS := [
+	"Buy junk: the pawn shop and the furniture shop sell radios, microwaves, lamps, coffee machines, fridges, "
+		+ "ovens and more, and players list theirs on the Market app. The hardware store sells parts new.",
+	"Break it down: throw it in the Recycler (salvage yard or Trash Facility), free for you. A microwave gives "
+		+ "sheet metal, an electrical part and a glass pane; glass comes only from the Recycler.",
+	"Build: at a crafting table, 4 scrap metal and 2 screw bags make sheet metal, 3 scrap and a plastic shard make "
+		+ "2 wire, a sheet and 2 electrical parts make a circuit board, glass and wire make lamps. The hardware "
+		+ "store sells the crafting table kit; the electronics bench kit you build yourself.",
+]
+## How each job runs on RP, under the blurb on the job's page.
 const HOW := {
 	"courier": "Tier 1: two drops. Tier 2: three. Tier 3: four, the best pay.",
-	"scrap": "Tier 1: one sheet of metal to haul. Tiers 2 and 3: two sheets.",
+	"scrap": "Tier 1: bring one sheet of metal to the salvage yard. Tiers 2 and 3: two sheets.",
 	"trash": "Tier 1: 6-7 bags. Tier 2: 8-10 bags. Tier 3: 11-12 bags.",
 	"locksmith": "Tier 1: one door. Tier 2: two doors. Tier 3: three doors.",
 	"taxi": "Tier 1: two fares. Tier 2: three fares. Tier 3: four fares.",
@@ -439,7 +460,7 @@ func _job_page(ui: RowUI, phone, job: String, now: float) -> Array[Control]:
 	var out: Array[Control] = []
 	out.append(_Row.make(ui, &"leave", "All jobs", "Back to the list", "BACK", CHIP_INFO, _open_job.bind("")))
 	out.append(_job_row(ui, job, row, String(row.get("title", "")) if level > 0 else "Not started yet", Callable()))
-	var about := String(template.get("blurb", ""))
+	var about := String(BLURBS.get(job, template.get("blurb", "")))
 	if HOW.has(job) and not (job == "scrap" and _rework_on(job)):   # no Scrap Haul tiers while the grid runs
 		about += "\n" + String(HOW[job])
 	if HOW_REWORK.has(job) and _rework_on(job):
@@ -488,6 +509,9 @@ func _job_page(ui: RowUI, phone, job: String, now: float) -> Array[Control]:
 		"scrap":
 			if net.feature_on(GRID_FEATURE):
 				out.append_array(_grid_rows(ui))
+			out.append(_section(phone, "CRAFTING", "Junk in, parts out, new things made."))
+			for tip: String in CRAFT_TIPS:
+				out.append(_text(phone, tip))
 		"trash":
 			if net.feature_on(TRASH_FEATURE):
 				out.append_array(_trash_rows(ui))

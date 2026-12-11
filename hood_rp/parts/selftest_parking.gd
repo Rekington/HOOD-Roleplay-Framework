@@ -8,7 +8,10 @@ extends Node
 ##
 ## Checks (CHECKS, normal mode; each skips while the `vehicles` feature is off):
 ##   parking_pin            the game's map and compass list a "Public parking" place (CompassCatalog.places, the same
-##                          list map_window.gd pins and the compass draws) within 10 m (flat) of the Deck Street garage.
+##                          list map_window.gd pins and the compass draws) within 10 m (flat) of the server's deck
+##                          point (parking_state deck), and that point comes from the game's roof-car quest sockets on
+##                          the Deck Street garage (deck_from "socket:..."), not the fallback. Through v0.2.106 both
+##                          stood at (31, 25), another block.
 ##   parking_attendant      parking {op: "state"} is answered (parking_state) with found true: the server placed the
 ##                          attendant (source "floor": on the lowest floor it found under the public parking, below
 ##                          the top deck when there are two or more floors; source "admin": the admin's spot). A
@@ -25,7 +28,7 @@ const SELFTEST_ARG := "--hood-rp-selftest="
 const FEATURE := "vehicles"
 const PIN_KIND := &"hood_rp_public_parking"   # views/place_readout.gd PARKING_ID
 const PIN_TITLE := "Public parking"
-const GARAGE := Vector2(31.0, 25.0)            # the Deck Street garage (hood_rp_server vehicles.gd PUBLIC_PARKING)
+const GARAGE := Vector2(-75.3, 114.7)          # the Deck Street garage on HOOD 0.14.38 (vehicles.gd PUBLIC_PARKING)
 const WAIT := 8.0
 
 var hood
@@ -76,6 +79,16 @@ func run_check(check: String) -> Dictionary:
 # ------------------------------------------------------------------ checks
 
 func _check_pin() -> Dictionary:
+	var state := await _ask_state()
+	var garage := GARAGE
+	var deck: Variant = state.get("deck")
+	if deck is Array and (deck as Array).size() == 2:
+		garage = Vector2(float(deck[0]), float(deck[1]))
+		if not String(state.get("deck_from", "")).begins_with("socket:"):
+			return _fail("the server's public parking point is its fallback (%.1f, %.1f), not the garage's quest sockets" %
+				[garage.x, garage.y], state)
+	elif not state.is_empty():
+		return _fail("parking_state has no deck point", state)
 	var waited := 0.0
 	var seen: Array = []
 	while waited < WAIT:
@@ -85,7 +98,7 @@ func _check_pin() -> Dictionary:
 				continue
 			var at: Vector3 = mark.get("world", Vector3.ZERO)
 			seen.append({"title": String(mark.get("title", "")), "at": [at.x, at.y, at.z]})
-			var flat := Vector2(at.x, at.z).distance_to(GARAGE)
+			var flat := Vector2(at.x, at.z).distance_to(garage)
 			if String(mark.get("title", "")) == PIN_TITLE and flat <= 10.0:
 				return _pass("the map and compass list \"%s\" %.1f m from the Deck Street garage" % [PIN_TITLE, flat],
 					{"marks": seen})
@@ -93,7 +106,8 @@ func _check_pin() -> Dictionary:
 		waited += 0.5
 	if seen.is_empty():
 		return _fail("no public parking place on the map or compass within %.0f s" % WAIT)
-	return _fail("a public parking place is listed, but not titled \"%s\" at the garage" % PIN_TITLE, {"marks": seen})
+	return _fail("a public parking place is listed, but not titled \"%s\" within 10 m of the garage (%.1f, %.1f)" % [
+		PIN_TITLE, garage.x, garage.y], {"marks": seen, "state": state})
 
 
 func _check_attendant() -> Dictionary:

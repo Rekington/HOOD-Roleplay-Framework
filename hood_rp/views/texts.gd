@@ -60,6 +60,7 @@ var _thread := {}                    # from text_thread: {with, name, saved, msg
 var _contacts: Array = []            # from text_contacts: [{number, name, out}]
 var _phone := {}                     # from phone_info
 var _snap_armed := false             # My phone: the first tap on Snap arms it, the second snaps
+var _phone_direct := false           # open_my_phone: the next on_open stays on My phone (not the inbox)
 var _unread := 0
 var _status := ""
 var _draft := ""
@@ -107,6 +108,7 @@ func _exit_tree() -> void:
 
 ## Open the phone on the inbox. `phone` is unused (the game has one phone window); kept so callers can pass theirs.
 func open_inbox(_phone_window = null) -> void:
+	_phone_direct = false
 	_mode = "inbox"
 	_status = ""
 	hood.phone.open(APP_ID)
@@ -117,8 +119,18 @@ func open_inbox(_phone_window = null) -> void:
 ## Open the phone on one conversation: a number, an account, or a character name. The server resolves it and
 ## answers "Who's that?" or "This number is out of service." when it can't.
 func open_thread(_phone_window, who: String) -> void:
+	_phone_direct = false
 	hood.phone.open(APP_ID)
 	_open_with(who)
+
+
+## Open the phone straight on My phone (your number, Snap). views/contacts.gd THIS PHONE row: it calls the
+## layout's came_from first (first: true), so Back returns to Contacts.
+func open_my_phone(_phone_window = null) -> void:
+	_my_phone()
+	_phone_direct = true
+	hood.phone.open(APP_ID)
+	_refresh()
 
 
 func unread() -> int:
@@ -182,6 +194,10 @@ func _build(page: VBoxContainer, ui) -> void:
 
 
 func _on_open(_page: Control, _phone_window) -> void:
+	if _phone_direct:   # open_my_phone: stay on My phone
+		_phone_direct = false
+		_refresh()
+		return
 	if _mode != "thread":   # open_thread sets the mode before the phone shows the page
 		_mode = "inbox"
 		_status = ""
@@ -517,6 +533,7 @@ func _new_text() -> void:
 
 func _my_phone() -> void:
 	_stop_typing()
+	_phone_direct = false
 	_mode = "phone"
 	_status = ""
 	_snap_armed = false
@@ -574,7 +591,7 @@ func _open_counter() -> void:
 func _snap() -> void:
 	if not _snap_armed:
 		_snap_armed = true
-		_status = hood.t("Tap Snap again to break this phone. It takes a few seconds; getting hit stops you. Its number goes out of service for good.")
+		_status = hood.t("Sure? Tap again to snap this phone. Its contacts, Recent and texts are wiped and its number goes out of service for good. It takes a few seconds; getting hit stops you.")
 		_refresh()
 		return
 	_snap_armed = false
@@ -750,7 +767,7 @@ func _fill_phone(entry: Dictionary) -> void:
 		list.add_child(mine)
 	if bool(_phone.get("feature", false)):
 		var price := int(_phone.get("price", 0))
-		var how: Label = ui.label(hood.t("Snapping breaks your phone and puts its number out of service. It takes a few seconds, and getting hit stops it. A new phone costs $%d at the bank or a hardware store, with a new number.") % price, 12, true)
+		var how: Label = ui.label(hood.t("Snapping breaks your phone and wipes it: its saved numbers, blocks, Recent and texts are gone, and its number goes out of service for good. You keep a fried phone that still shows the old number. It takes a few seconds, and getting hit stops it. A new phone costs $%d at the bank or a hardware store, with a new number and a clean start.") % price, 12, true)
 		list.add_child(how)
 		if in_hand != "" and is_mine:
 			list.add_child(_Row.make(ui, &"contact", hood.t("Snap this phone"), in_hand,

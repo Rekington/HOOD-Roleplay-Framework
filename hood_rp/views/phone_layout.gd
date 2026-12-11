@@ -26,7 +26,11 @@ extends Node
 ## - `put_in_slot(POLICE, DARKWEB, "police")` shows a nested app's icon in the place of another app, which hides
 ##   (officers: Police where citizens have the Dark web, so the grid keeps nine icons). Back from it goes home.
 ## - `set_look("police", true)` draws the police look on the home screen: a navy header with a red and blue light bar
-##   above the icons (plain Controls in the phone's own font, no art files).
+##   above the icons (plain Controls in the phone's own font, no art files). `set_look("kastel", true)` (G1,
+##   2026-12-11, views/darkweb.gd downstairs at the Lucky 14) draws the criminal look the same way: a near black red
+##   header with a red and darker red bar, KASTEL NETWORK. One look at a time; the police look is never asked for on a
+##   phone that is downstairs as KASTEL (a police phone has no KASTEL Network app).
+## - `set_app_label(id, label)` renames an app's icon while it shows (the Dark web is "KASTEL Network" downstairs).
 ## - Contacts, Texts, Police and Records show only while their feature is on (FEATURE_OF).
 ## - A police phone (asked 2026-12-11: "it just looks like a civ phone without any of the illegal gubbins", on duty
 ##   and off): views/police.gd calls `set_police_phone(true)` for anyone in the force. The illegal apps (ILLEGAL_APPS,
@@ -85,6 +89,16 @@ const LOOK_HEADER := "HoodRpLookHeader"
 const POLICE_NAVY := Color(0.06, 0.10, 0.22, 0.96)
 const POLICE_RED := Color(0.86, 0.20, 0.22)
 const POLICE_BLUE := Color(0.22, 0.45, 0.95)
+## The KASTEL look (set_look "kastel"): criminal red with a darker red accent. views/darkweb.gd uses the same three.
+const KASTEL_DARK := Color(0.16, 0.03, 0.04, 0.96)
+const KASTEL_RED := Color(0.86, 0.12, 0.14)
+const KASTEL_DEEP := Color(0.45, 0.04, 0.07)
+const LOOKS := {
+	"police": {"bg": POLICE_NAVY, "border": POLICE_BLUE, "bar": [POLICE_RED, POLICE_BLUE],
+		"title": "POLICE DEPARTMENT", "sub": "On duty. Other apps open off duty."},
+	"kastel": {"bg": KASTEL_DARK, "border": KASTEL_RED, "bar": [KASTEL_RED, KASTEL_DEEP],
+		"title": "KASTEL NETWORK", "sub": "Downstairs at the Lucky 14. The Kastel run this line."},
+}
 ## The grid order. Ids not listed (other mods' apps) keep their place after these.
 const ORDER := ["jobs", "bank", ECONOMY, STATS, "quests", "messages", CONTACTS, TEXTS, "map", TERRITORY, "taxi",
 	DARKWEB,
@@ -402,7 +416,8 @@ func _replaced(id: String) -> bool:
 	return false
 
 
-## The home screen's look: "police" (a navy header with a light bar above the icons) or "" (the game's own).
+## The home screen's look: "police" (a navy header with a light bar above the icons), "kastel" (the same in red) or
+## "" (the game's own).
 func set_look(which: String, on: bool) -> void:
 	var want := which if on else ("" if _look == which else _look)
 	if want == _look:
@@ -429,6 +444,28 @@ func set_police_phone(on: bool) -> void:
 	_apply_all()
 	_show_soon(-1)   # the Coming soon list, with or without its illegal entries
 	police_phone_changed.emit(on)
+
+
+## Rename an app's icon (PhoneWindow.APPS, so a rebuilt grid keeps it, and the label on every built icon now).
+func set_app_label(id: String, label: String) -> void:
+	var old := ""
+	for app: Dictionary in hood.phone.app_list():
+		if String(app.get("id", "")) == id:
+			old = String(app.get("label", ""))
+			if old != label and not hood.phone.app_list().is_read_only():
+				app["label"] = label
+	if old == "" or old == label:
+		return
+	_phones = _phones.filter(func(p) -> bool: return is_instance_valid(p))
+	for phone in _phones:
+		var icon: Node = icon_of(phone, id)
+		if icon == null:
+			continue
+		for node: Node in icon.find_children("*", "Label", true, false):
+			if (node as Label).text == old or (node as Label).text == String(hood.t(old)):
+				(node as Label).text = label
+		if icon is Button and (icon as Button).text == old:
+			(icon as Button).text = label
 
 
 ## True while this is a police phone (set_police_phone). Views hide illegal rows while it is.
@@ -645,26 +682,33 @@ func is_locked(phone, id: String) -> bool:
 	return icon != null and icon.has_meta(LOCK_META)
 
 
-## The police look: a navy header with a red and blue light bar above the icons, in the phone's own font. Put in the
+## The police look: a navy header with a red and blue light bar above the icons, in the phone's own font (the KASTEL
+## look: the same in near black red, red and darker red; LOOKS). Put in the
 ## home screen's column just above the grid; nothing when the grid is not in a box (a game update moved it).
 func _draw_look(phone, grid: Node) -> void:
 	var parent := grid.get_parent()
 	if parent == null:
 		return
 	var header: Control = parent.get_node_or_null(NodePath(LOOK_HEADER)) as Control
-	var want: bool = net.active and _look == "police"
+	var want: bool = net.active and LOOKS.has(_look)
+	if header != null and (not want or String(header.get_meta(&"hood_rp_look", "police")) != _look):
+		_arranging = true
+		parent.remove_child(header)   # another look (or none): drawn again below
+		_arranging = false
+		header.queue_free()
+		header = null
 	if not want:
-		if header != null:
-			header.queue_free()
 		return
 	if header != null or not parent is BoxContainer:
 		return
+	var look: Dictionary = LOOKS[_look]
 	header = PanelContainer.new()
 	header.name = LOOK_HEADER
+	header.set_meta(&"hood_rp_look", _look)
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var style := StyleBoxFlat.new()
-	style.bg_color = POLICE_NAVY
-	style.border_color = POLICE_BLUE
+	style.bg_color = look["bg"]
+	style.border_color = look["border"]
 	style.border_width_bottom = 2
 	style.set_corner_radius_all(4)
 	style.content_margin_left = 8
@@ -676,10 +720,10 @@ func _draw_look(phone, grid: Node) -> void:
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_theme_constant_override("separation", 3)
 	header.add_child(col)
-	var bar := HBoxContainer.new()   # the light bar: red left, blue right
+	var bar := HBoxContainer.new()   # the light bar: red left, blue right (KASTEL: red, darker red)
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_theme_constant_override("separation", 0)
-	for c: Color in [POLICE_RED, POLICE_BLUE]:
+	for c: Color in look["bar"]:
 		var light := ColorRect.new()
 		light.color = c
 		light.custom_minimum_size = Vector2(0, 4)
@@ -687,11 +731,11 @@ func _draw_look(phone, grid: Node) -> void:
 		light.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bar.add_child(light)
 	col.add_child(bar)
-	var title: Label = phone._mono_label(hood.t("POLICE DEPARTMENT"), 14, PhoneWindow.FG)
+	var title: Label = phone._mono_label(hood.t(String(look["title"])), 14, PhoneWindow.FG)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(title)
-	var sub: Label = phone._mono_label(hood.t("On duty. Other apps open off duty."), 11, PhoneWindow.DIM)
+	var sub: Label = phone._mono_label(hood.t(String(look["sub"])), 11, PhoneWindow.DIM)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE

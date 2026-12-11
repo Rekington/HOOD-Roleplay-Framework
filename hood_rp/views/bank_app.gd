@@ -13,8 +13,11 @@ extends Node
 ##     Market    the legal market's own summary and chip (views/market.gd);
 ##     Invoices  "Nothing to pay" / "N to pay"; chip the total owed (yellow), WARRANT (red) or NONE (grey).
 ##   No banner on the hub: the Banking chip says the same in one word.
+##     Stock market (STOCK MARKET section, 2026-12-11) market day and how many companies; chip what your shares
+##               would sell for now (green), NO SHARES (grey), OFF when the server's `stocks` is off.
 ##   Then BUSINESS, COMING SOON (2026-12-11): one row that never presses, for business management over the phone.
-##   So the hub has five rows (Buttons); the four categories keep their indexes 0-3 (parts/selftest_economy.gd).
+##   So the hub has six rows (Buttons); the four categories keep their indexes 0-3, Stock market is 4 and Business 5
+##   (parts/selftest_economy.gd).
 ## - "banking": the big status banner at the very top (above the title), then Pocket cash, Vault cash, Amount (press
 ##   to step $100, $500, $1000, $5000, ALL), Deposit and Withdraw. Moving money works only at the bank or an ATM; the
 ##   server checks where you are, moves it and logs it.
@@ -23,13 +26,20 @@ extends Node
 ##   have no press: nothing moves from the phone. Putting in and taking out happen at the bank counter, by talking to
 ##   the clerk (hood_rp_server/modules/bank_clerk.gd, views/vault_window.gd). No key opens the vault any more (F6 went).
 ## - "market": the legal market (views/market.gd draws its screens, server modules/market.gd).
+## - "stocks" (read only, 2026-12-11): a status line that buying and selling happen at the bank clerk, a row with what
+##   your shares would sell for now, then one row per company (M-VIDI-YAR, BRRT Rockets, OUT-SPEAK) with today's price
+##   as the chip (green up, red down since yesterday) and the move under the name. A company row opens "stock".
+## - "stock" (read only): one company. Its line, Today (price, move), Your holding (shares, value now, what you paid),
+##   a warning row when it is close to its floor, then LAST 7 DAYS (the server's past days, newest first) and NEWS
+##   (the stories that have run for it, newest first). Nothing here trades: the clerk's banker window does
+##   (views/shares.gd). Police see it too (legal), on duty or off.
 ## - "invoices": caption TO PAY with one row per bill (tickets, warrants, impounded cars, leases near their end),
 ##   warrants and the soonest due first, the amount as the chip; a press asks "PAY $X?" on the chip and a second press
 ##   within CONFIRM_SECONDS pays through the module that owns the bill (the row's `pay`: police {op: "pay", id},
 ##   vehicles {op: "release", node}, renew {property_id, days: 1}), from pocket cash. Read only rows (a parking ticket
 ##   timer, a cab deposit held) have no press. Then the caption LAST MOVES: the server's history of your vault cash
 ##   (up to 20, newest first). With the feature `invoices` off the bills part says so; LAST MOVES stays.
-## Back: banking, vault and invoices go to the hub; on a market screen one market screen back (market.gd back), then
+## Back: banking, vault, invoices and stocks go to the hub, a company back to stocks; on a market screen one market screen back (market.gd back), then
 ## the hub; from the hub the phone's menu. Opening the app always starts on the hub. Texts opened from the market come
 ## back here, on the market (phone_layout.gd came_from, market.gd _came_from).
 ## The phone's home screen line "BANK $..." shows the vault cash.
@@ -44,6 +54,13 @@ extends Node
 ##   screen, and shortly after a payment. We never listen to police_state, vehicles_state or police_result (their own
 ##   apps do): the owning modules' refusals come back as their own toasts.
 ## - market_open {market: "legal"} for the Market row; the market's own messages belong to views/market.gd.
+## - stocks_open {} -> stocks_state (hood_rp_server/modules/stocks.gd send_state; read only and answered anywhere):
+##   {ok, day, fee, min_fee, cash, total, at_counter, companies: [{id, name, tag, about, price, prev, change, base,
+##   floor, warn, danger, history: [{day, price, bailout?, low?}], held (thousandths), value, paid}], news: [{day, id,
+##   name, text, up, bailout}]} or {ok: false, reason}. Only today and the past: the server never sends the week
+##   ahead, and nothing here works one out. Asked when the app opens (feature `stocks` on), when Stock market opens
+##   and every STOCKS_POLL while a stock screen is on screen. views/shares.gd hears the same answer and only opens its
+##   window when it asked itself.
 ## - vault_view {} -> vault_list {ok, slots, rows: [{index, id, name, count, missing, wear, bag?}]} or {ok: false,
 ##   reason}: asked when the app opens, when Vault opens and every POLL while Vault is on screen (vault.gd answers at
 ##   most once per 0.8 s, anywhere).
@@ -74,6 +91,11 @@ const MOD := "hood_rp"
 const MARKET := "legal"
 const MARKET_META := &"hood_rp_market"
 const INVOICES_FEATURE := "invoices"
+const STOCKS_FEATURE := "stocks"
+## Seconds between two stocks_open asks while a stock screen is on show (a market day is minutes long).
+const STOCKS_POLL := 5.0
+## Past days shown for a company (modules/stocks.gd SHOWN_DAYS).
+const STOCK_DAYS := 7
 const POLL := 2.0
 ## Seconds between two redraws of the status banner (the live ATM distance).
 const REDRAW_EVERY := 0.25
@@ -106,7 +128,8 @@ const WHAT := {"deposit": "Deposit", "withdraw": "Withdrawal", "pay": "Pay, pock
 ## Invoice row glyphs by the server's `kind`.
 const KIND_GLYPH := {"ticket": &"news", "impound": &"car", "parking": &"car", "lease": &"key", "deposit": &"cash"}
 ## Screen titles.
-const TITLES := {"home": "ECONOMY", "banking": "BANKING", "vault": "VAULT", "invoices": "INVOICES"}
+const TITLES := {"home": "ECONOMY", "banking": "BANKING", "vault": "VAULT", "invoices": "INVOICES",
+	"stocks": "STOCK MARKET", "stock": "STOCK MARKET"}
 
 var hood
 var net: Node
@@ -118,7 +141,11 @@ var _invoices := {}                  # the server's last invoices_state
 var _invoices_ms := -1               # Time.get_ticks_msec() of the last invoices_state (the selftest reads it)
 var _vault_list := {}                # the server's last vault_list (read only)
 var _vault_ms := -1                  # Time.get_ticks_msec() of the last vault_list (the selftest reads it)
-var _mode := "home"                  # "home", "banking", "vault", "market" or "invoices"
+var _stocks := {}                    # the server's last stocks_state (read only)
+var _stocks_ms := -1                 # Time.get_ticks_msec() of the last stocks_state (the selftest reads it)
+var _stock_id := ""                  # the company on the "stock" screen
+var _stocks_poll := 0.0
+var _mode := "home"                  # "home", "banking", "vault", "market", "invoices", "stocks" or "stock"
 var _amount_i := 0
 var _confirm := ""                   # the invoice row waiting for its second press ("kind:id"), "" = none
 var _confirm_left := 0.0
@@ -151,10 +178,13 @@ func setup(api, net_in: Node) -> void:
 	net.on("bank_state", _on_state)
 	net.on("invoices_state", _on_invoices)
 	net.on("vault_list", _on_vault_list)
+	net.on("stocks_state", _on_stocks)
 	net.active_changed.connect(func(on: bool) -> void:
 		_state = {}
 		_invoices = {}
 		_vault_list = {}
+		_stocks = {}
+		_stock_id = ""
 		_mode = "home"
 		_confirm = ""
 		_refresh(true)
@@ -206,6 +236,7 @@ func _on_open(_page: Control, _phone) -> void:
 		_ask()
 		_ask_invoices()
 		_ask_vault()
+		_ask_stocks()
 		net.request("market_open", {"market": MARKET})
 	_refresh(true)
 
@@ -220,6 +251,8 @@ func _on_back(_page: Control, _phone) -> bool:
 			if market == null or not market.back(MARKET):
 				_mode = "home"
 				_ask()
+		"stock":
+			_mode = "stocks"
 		_:
 			_mode = "home"
 	_refresh(true)
@@ -231,6 +264,7 @@ func _process(delta: float) -> void:
 		return
 	_poll += delta
 	_since_ask += delta
+	_stocks_poll += delta
 	_redraw_left -= delta
 	_market_left -= delta
 	if _confirm != "":
@@ -264,6 +298,8 @@ func _process(delta: float) -> void:
 			_ask_invoices()
 		elif _mode == "vault":
 			_ask_vault()
+	if (_mode == "stocks" or _mode == "stock") and _stocks_poll >= STOCKS_POLL:
+		_ask_stocks()
 	_was_near_atm = near
 	for entry: Dictionary in _pages:
 		_banner(entry)
@@ -292,6 +328,20 @@ func _ask_vault() -> void:
 	net.request("vault_view", {})
 
 
+func _ask_stocks() -> void:
+	_stocks_poll = 0.0
+	if net.feature_on(STOCKS_FEATURE):
+		net.request("stocks_open", {})
+
+
+func _on_stocks(data: Variant) -> void:
+	if not data is Dictionary:
+		return
+	_stocks = data
+	_stocks_ms = Time.get_ticks_msec()
+	_refresh()
+
+
 func _on_vault_list(data: Variant) -> void:
 	if not data is Dictionary:
 		return
@@ -317,7 +367,7 @@ func _on_invoices(data: Variant) -> void:
 
 # ------------------------------------------------------------------ for the selftest (parts/selftest_economy.gd)
 
-## The screen on show: "home", "banking", "vault", "market" or "invoices".
+## The screen on show: "home", "banking", "vault", "market", "invoices", "stocks" or "stock".
 func current_mode() -> String:
 	return _mode
 
@@ -340,6 +390,11 @@ func invoices_info() -> Dictionary:
 	return {"state": _invoices.duplicate(true), "ms": _invoices_ms}
 
 
+## The server's last stocks_state and when it came (Time.get_ticks_msec(), -1 = never).
+func stocks_info() -> Dictionary:
+	return {"state": _stocks.duplicate(true), "ms": _stocks_ms}
+
+
 ## The server's last vault_list and when it came (Time.get_ticks_msec(), -1 = never).
 func vault_info() -> Dictionary:
 	return {"list": _vault_list.duplicate(true), "ms": _vault_ms}
@@ -360,7 +415,8 @@ func _refresh(force := false) -> void:
 func _fill(entry: Dictionary) -> void:
 	_banner(entry)
 	var key: Array = [_mode, _state.duplicate(), _invoices.duplicate(), _amount_i, net.active, _market_key(), _confirm,
-		net.feature_on(INVOICES_FEATURE), _vault_list.duplicate()]
+		net.feature_on(INVOICES_FEATURE), _vault_list.duplicate(), _stocks.duplicate(), _stock_id,
+		net.feature_on(STOCKS_FEATURE)]
 	if _mode != "market" and entry["shown"] == key:
 		return   # rebuilding resets the rows' hover, so only when something changed
 	entry["shown"] = key
@@ -389,6 +445,10 @@ func _fill(entry: Dictionary) -> void:
 			_fill_vault(entry)
 		"invoices":
 			_fill_invoices(entry)
+		"stocks":
+			_fill_stocks(entry)
+		"stock":
+			_fill_stock(entry)
 		_:
 			_fill_home(entry)
 	if _mode != "market" and status.text == "":
@@ -408,7 +468,7 @@ func _where() -> String:
 	return String(_state.get("where", "")) if bool(_state.get("ok", false)) else ""
 
 
-## The hub: four category rows in three sections, then the Coming soon business row. Drawn before the server answers
+## The hub: four category rows in three sections, the Stock market row in its own, then the Coming soon business row. Drawn before the server answers
 ## too (the rows then say they are asking).
 func _fill_home(entry: Dictionary) -> void:
 	var ui = entry["ui"]
@@ -450,6 +510,12 @@ func _fill_home(entry: Dictionary) -> void:
 	var inv := _invoice_summary()
 	list.add_child(_Row.make(ui, &"card", hood.t("Invoices"), String(inv["sub"]), String(inv["chip"]),
 		inv["colour"], _go.bind("invoices")))
+	# Stock market (read only; trading is at the bank clerk)
+	list.add_child(_Row.section(ui, hood.t("STOCK MARKET"),
+		hood.t("Today's share prices, the last days and the news. Buy and sell at the bank clerk.")))
+	var st := _stocks_summary()
+	list.add_child(_Row.make(ui, &"bank", hood.t("Stock market"), String(st["sub"]), String(st["chip"]), st["colour"],
+		_go.bind("stocks")))
 	# Business management (coming soon): never presses
 	list.add_child(_Row.section(ui, hood.t("BUSINESS, COMING SOON"),
 		hood.t("Run a business you own from your phone: stock, prices, staff and takings.")))
@@ -481,6 +547,182 @@ func _invoice_summary() -> Dictionary:
 	if warrant:
 		return {"sub": sub, "chip": hood.t("WARRANT"), "colour": CHIP_BAD}
 	return {"sub": sub, "chip": GameState.format_money(total), "colour": CHIP_AMOUNT}
+
+
+## The Stock market row on the hub: {sub, chip, colour}.
+func _stocks_summary() -> Dictionary:
+	if not net.feature_on(STOCKS_FEATURE):
+		return {"sub": hood.t("Stocks and Shares is closed on this server."), "chip": hood.t("OFF"), "colour": CHIP_OFF}
+	if _stocks.is_empty():
+		return {"sub": hood.t("Asking the bank..."), "chip": "...", "colour": CHIP_OFF}
+	if not bool(_stocks.get("ok", false)):
+		return {"sub": String(_stocks.get("reason", hood.t("Stocks and Shares is closed on this server."))),
+			"chip": hood.t("OFF"), "colour": CHIP_OFF}
+	var sub: String = hood.t("Market day %d, %d companies") % [int(_stocks.get("day", 0)), _companies().size()]
+	var total := int(_stocks.get("total", 0))
+	if _holds_any():
+		return {"sub": sub, "chip": GameState.format_money(total), "colour": CHIP_VAULT}
+	return {"sub": sub, "chip": hood.t("NO SHARES"), "colour": CHIP_OFF}
+
+
+## The server's company rows (dictionaries only), in its order.
+func _companies() -> Array:
+	var out: Array = []
+	var rows: Variant = _stocks.get("companies", [])
+	if rows is Array:
+		for row: Variant in rows:
+			if row is Dictionary:
+				out.append(row)
+	return out
+
+
+func _company_of(id: String) -> Dictionary:
+	for c: Dictionary in _companies():
+		if String(c.get("id", "")) == id:
+			return c
+	return {}
+
+
+func _holds_any() -> bool:
+	for c: Dictionary in _companies():
+		if int(c.get("held", 0)) > 0:
+			return true
+	return false
+
+
+## The status line text for the stock screens while the server has not answered ok, "" once it has.
+func _stocks_wait_text() -> String:
+	if not net.feature_on(STOCKS_FEATURE):
+		return hood.t("Stocks and Shares is closed on this server.")
+	if _stocks.is_empty():
+		return hood.t("Asking the bank for today's prices...")
+	if not bool(_stocks.get("ok", false)):
+		return String(_stocks.get("reason", hood.t("Stocks and Shares is closed on this server.")))
+	return ""
+
+
+## Stock market: the clerk line, your shares' worth, then one row per company (press: its own screen).
+func _fill_stocks(entry: Dictionary) -> void:
+	var ui = entry["ui"]
+	var phone = ui.phone
+	var list: VBoxContainer = entry["list"]
+	var status: Label = entry["status"]
+	var wait := _stocks_wait_text()
+	if wait != "":
+		status.text = wait
+		return
+	status.text = hood.t("Buying and selling happen at the bank clerk, with the cash in your vault.")
+	list.add_child(_Row.make(ui, &"bag", hood.t("Your shares"), hood.t("What they would sell for now, after the fee"),
+		GameState.format_money(int(_stocks.get("total", 0))), CHIP_VAULT if _holds_any() else CHIP_OFF, Callable()))
+	list.add_child(_caption(phone, hood.t("MARKET DAY %d") % int(_stocks.get("day", 0))))
+	for c: Dictionary in _companies():
+		var id := String(c.get("id", ""))
+		var sub: String = "%s, %s" % [String(c.get("tag", "")), _move_text(float(c.get("change", 0.0)))]
+		if bool(c.get("danger", false)):
+			sub += hood.t(", near its floor")
+		list.add_child(_Row.make(ui, &"cash", String(c.get("name", id)), sub, _price(float(c.get("price", 0.0))),
+			_move_colour(float(c.get("change", 0.0))), _open_stock.bind(id)))
+
+
+## One company: its line, today, your holding, then its last days and its news (read only).
+func _fill_stock(entry: Dictionary) -> void:
+	var ui = entry["ui"]
+	var phone = ui.phone
+	var list: VBoxContainer = entry["list"]
+	var status: Label = entry["status"]
+	var wait := _stocks_wait_text()
+	if wait != "":
+		status.text = wait
+		return
+	var c := _company_of(_stock_id)
+	if c.is_empty():
+		status.text = hood.t("This company is not on the market.")
+		return
+	var change := float(c.get("change", 0.0))
+	status.text = "%s (%s). %s" % [String(c.get("name", "")), String(c.get("tag", "")), String(c.get("about", ""))]
+	list.add_child(_Row.make(ui, &"cash", hood.t("Today"), hood.t("%s since yesterday") % _move_text(change),
+		_price(float(c.get("price", 0.0))), _move_colour(change), Callable()))
+	var held := int(c.get("held", 0))
+	if held > 0:
+		list.add_child(_Row.make(ui, &"bag", hood.t("Your holding"), hood.t("%s shares, you paid %s") % [
+			_shares_text(held), GameState.format_money(int(c.get("paid", 0)))],
+			GameState.format_money(int(c.get("value", 0))), CHIP_VAULT, Callable()))
+	else:
+		list.add_child(_Row.make(ui, &"bag", hood.t("Your holding"), hood.t("No shares in this company"),
+			hood.t("NONE"), CHIP_OFF, Callable()))
+	if bool(c.get("danger", false)):
+		list.add_child(_Row.make(ui, &"lock", hood.t("Close to its floor"),
+			hood.t("At %s it goes bankrupt and holdings are diluted") % _price(float(c.get("floor", 0.0))),
+			hood.t("RISK"), CHIP_BAD, Callable()))
+	list.add_child(_caption(phone, hood.t("LAST %d DAYS") % STOCK_DAYS))
+	var days: Array = []
+	if c.get("history") is Array:
+		for h: Variant in c["history"]:
+			if h is Dictionary:
+				days.append(h)
+	days = days.slice(maxi(0, days.size() - STOCK_DAYS))
+	if days.is_empty():
+		list.add_child(_dim_line(phone, hood.t("No past days yet.")))
+	var before := -1.0
+	var moves: Array = []   # the move of each day against the day before it, oldest first
+	for h: Dictionary in days:
+		var p := float(h.get("price", 0.0))
+		moves.append((p - before) / before if before > 0.0 else 0.0)
+		before = p
+	for i in range(days.size() - 1, -1, -1):
+		var h: Dictionary = days[i]
+		var bailed := bool(h.get("bailout", false))
+		var sub: String = hood.t("City bailout") if bailed else (_move_text(float(moves[i])) if i > 0
+			else hood.t("Oldest day shown"))
+		var colour: Color = CHIP_AMOUNT if bailed else _move_colour(float(moves[i]))
+		list.add_child(_Row.make(ui, &"news", hood.t("Day %d") % int(h.get("day", 0)), sub,
+			_price(float(h.get("price", 0.0))), colour, Callable()))
+	list.add_child(_caption(phone, hood.t("NEWS")))
+	var shown := 0
+	var news: Variant = _stocks.get("news", [])
+	if news is Array:
+		for n: Variant in news:
+			if not n is Dictionary or String((n as Dictionary).get("id", "")) != _stock_id:
+				continue
+			var row: Dictionary = n
+			var bail := bool(row.get("bailout", false))
+			var mark: String = hood.t("BAILOUT") if bail else (hood.t("UP") if bool(row.get("up", false)) else hood.t("DOWN"))
+			list.add_child(_dim_line(phone, hood.t("Day %d, %s: %s") % [int(row.get("day", 0)), mark,
+				String(row.get("text", ""))]))
+			shown += 1
+	if shown == 0:
+		list.add_child(_dim_line(phone, hood.t("No news about this company yet.")))
+	list.add_child(_dim_line(phone, hood.t("To buy or sell, talk to the clerk at the bank counter.")))
+
+
+func _move_text(change: float) -> String:
+	return "%s%.1f%%" % ["+" if change >= 0.0 else "", change * 100.0]
+
+
+func _move_colour(change: float) -> Color:
+	if is_zero_approx(change):
+		return CHIP_CASH
+	return CHIP_GOOD if change > 0.0 else CHIP_BAD
+
+
+## A share price: whole dollars as the game writes money, else two decimals.
+func _price(amount: float) -> String:
+	if is_equal_approx(amount, floorf(amount)):
+		return GameState.format_money(int(amount))
+	return "$%.2f" % amount
+
+
+## Shares from thousandths (modules/stocks.gd `held`).
+func _shares_text(milli: int) -> String:
+	if milli % 1000 == 0:
+		return str(int(milli / 1000.0))
+	return String.num(float(milli) / 1000.0, 3)
+
+
+func _open_stock(id: String) -> void:
+	_stock_id = id
+	_mode = "stock"
+	_refresh(true)
 
 
 ## The server's invoice rows that are dictionaries with a `pay` dictionary.
@@ -774,6 +1016,8 @@ func _go(mode: String) -> void:
 			_ask_invoices()
 		elif mode == "vault":
 			_ask_vault()
+		elif mode == "stocks":
+			_ask_stocks()
 	_refresh(true)
 
 

@@ -38,7 +38,9 @@ extends Node
 ## tapped; Enter moves on or saves, Esc stops typing.
 ##
 ## Texts: `Engine.get_meta(&"hood_rp_texts")` (views/texts.gd, the `messages` feature) with `open_thread(phone, who)`,
-## `open_inbox(phone)` and, if it has gang threads, `open_gang(phone, gang_id)`. Calls:
+## `open_inbox(phone)`, `open_my_phone(phone)` (the THIS PHONE row: your number and snapping the phone, 2026-12-11,
+## so it is one tap from Contacts and not hidden inside Messages) and, if it has gang threads, `open_gang(phone,
+## gang_id)`. Calls:
 ## `Engine.get_meta(&"hood_rp_calls")` (views/calls.gd), hidden while calls are off.
 ##
 ## Requests: `gang` {op, ...}, `contacts_players` {}, `contacts_recent` {}, `text_contacts` {}, `text_contact`
@@ -54,6 +56,7 @@ const TEXTS_APP := "hood_rp_texts"
 const MOD := "hood_rp"
 const FEATURE := "gangs"
 const TEXTS_FEATURE := "messages"
+const PHONES_FEATURE := "phones"
 const TEXTS_META := &"hood_rp_texts"
 const NAME_MAX := 24
 const RANK_NAME_MAX := 16
@@ -502,6 +505,7 @@ const HOME_HEADINGS := {
 	"dial": ["CALL AND TEXT", "Reach anyone in the city by number or by name."],
 	"players": ["CALL AND TEXT", "Reach anyone in the city by number or by name."],
 	"police": ["POLICE", "Tickets, arrests and the force."],
+	"myphone": ["THIS PHONE", "Its number, and snapping it: a wipe and a clean start."],
 }
 
 
@@ -566,8 +570,12 @@ func _home_entries() -> Array:
 		"press": _go.bind("firmware")})
 	if police_phone():
 		rows = rows.filter(func(r: Dictionary) -> bool: return not POLICE_HIDDEN_ROWS.has(String(r["id"])))
+	var this_phone := _this_phone_row()
 	if _kastel_only:
-		return rows.filter(func(r: Dictionary) -> bool: return KASTEL_SECTIONS.has(String(r["id"])))
+		var kept := rows.filter(func(r: Dictionary) -> bool: return KASTEL_SECTIONS.has(String(r["id"])))
+		if not this_phone.is_empty():
+			kept.append(this_phone)   # snapping is your own hands, not the network: it works downstairs too
+		return kept
 	# the rest
 	if _calls() != null:
 		rows.append({"id": "dial", "glyph": &"plus", "title": hood.t("Dial a number"),
@@ -582,7 +590,27 @@ func _home_entries() -> Array:
 		rows.append({"id": "police", "glyph": &"vest", "title": hood.t("Police"),
 			"sub": hood.t("Tickets, arrests, the force"), "chip": hood.t("OPEN"), "colour": CHIP_WHITE,
 			"press": func() -> void: layout.open_from(_phone_of_pages(), APP_ID, "hood_rp_police")})
+	if not this_phone.is_empty():
+		rows.append(this_phone)
 	return rows
+
+
+## The THIS PHONE row: My phone in views/texts.gd (your number, Snap with a confirm tap). {} while phones or texts
+## are off, or the texts view has no open_my_phone.
+func _this_phone_row() -> Dictionary:
+	var texts = _texts()
+	if texts == null or not texts.has_method(&"open_my_phone") or not net.feature_on(PHONES_FEATURE):
+		return {}
+	return {"id": "myphone", "glyph": &"contact", "title": hood.t("My phone"),
+		"sub": hood.t("Your number. Snap and wipe this phone"), "chip": hood.t("SNAP"), "colour": CHIP_BAD,
+		"press": _open_my_phone}
+
+
+func _open_my_phone() -> void:
+	var texts = _texts()
+	if texts != null and texts.has_method(&"open_my_phone"):
+		_came_from(true)
+		texts.open_my_phone(_phone_of_pages())
 
 
 func _open_messages() -> void:

@@ -53,6 +53,7 @@ const ACTIONS := [
 	["report", KEY_F8, "Report a problem"],
 	["admin", KEY_F9, "Admin menu (staff only)"],
 	["case_open", KEY_O, "Open a cargo case"],
+	["miner_coin", KEY_C, "Change the coin a crypto miner mines"],
 ]
 ## May share a key with a game action (only read when the game's own use can't happen).
 const SHARES_GAME := ["give_up"]

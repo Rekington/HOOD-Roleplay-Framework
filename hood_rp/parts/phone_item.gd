@@ -17,7 +17,7 @@ extends Node
 ##   its owner's, and this node writes the owner's name top left over the game's own name labels while it is open.
 ##   Double-clicking a fried phone shows what is left of it (number, how and when it died, its gang).
 ##   A phone whose number was disabled turns into a fried phone the next time you try to open it ("No signal").
-## - Snapping (Texts > My phone): the server shares `phone_snaps` {"<peer>": "on" | "done"}. While "on", that
+## - Snapping (Contacts > THIS PHONE > My phone, or Contacts > Messages > My phone): the server shares `phone_snaps` {"<peer>": "on" | "done"}. While "on", that
 ##   player's arms play the game's own two-handed hold clip (TP_Hold_Carry) over whatever they are doing; on "done"
 ##   the game's `destroy` sound plays at them.
 ## - The Phone counter (a game window, hood.ui.window): your first phone is free and is handed over anywhere; after
@@ -283,7 +283,7 @@ func _on_pick(data: Variant) -> void:
 	hood.ui.toast(String(d.get("reason", "")), 2)
 
 
-## "No signal. ... Fried phone, was 555-0142. Snapped 2026-12-08 21:04. Gang: Vipers."
+## "No signal. ... Fried phone, was 555-0142. Snapped 2026-12-08 21:04. Gang: Vipers. Belonged to Jo Doe."
 func _fried_text(reason: String, fried: Dictionary) -> String:
 	var parts: Array[String] = []
 	if reason != "":
@@ -301,6 +301,9 @@ func _fried_text(reason: String, fried: Dictionary) -> String:
 			parts.append(hood.t("Taken out of service %s.") % when if when != "" else hood.t("Taken out of service."))
 	var gang := String(fried.get("gang_name", ""))
 	parts.append(hood.t("Gang: %s.") % gang if gang != "" else hood.t("No gang."))
+	var owner_name := String(fried.get("owner_name", ""))
+	if owner_name != "":
+		parts.append(hood.t("Belonged to %s.") % owner_name)
 	return " ".join(PackedStringArray(parts))
 
 

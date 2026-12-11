@@ -8,32 +8,42 @@ extends Node
 ## Checks (CHECKS, normal mode):
 ##   crypto_banker_entry    the Lucky 14 cashier's banker list has CRYPTO live (not coming soon); the bank clerk has
 ##                          no Crypto row (coins are the Lucky 14's).
-##   crypto_items           the three miner items are known here, the game takes each as a printer of its size (the
-##                          client patches are live), as contraband, and with a greyer tint than its printer.
+##   crypto_items           the three miner items and their per coin ids (hood_rp_miner_large_harbourium) are known
+##                          here, the game takes each as a printer of its size (the client patches are live), as
+##                          contraband, and with a greyer tint than its printer.
 ##   crypto_miner_tick      crypto_info: the miner pass runs every 60 s (four times lighter than the printers' 15 s),
-##                          one tick's output per size is per_hour x tick / 3600, and the pass counter moves.
+##                          one tick's output per size and coin is per_hour x tick / 3600, every size and coin is worth
+##                          its value_per_hour at base price, at most half a printer of its size, and the pass counter
+##                          is there.
+##   crypto_coin_key        the coin key: InputMap action hood_rp_miner_coin with a key (C unless binds.json moved it)
+##                          that clashes with no game action, and a miner's look prompt line reads exactly "Press
+##                          [hood_rp_miner_coin] to change coin mining. Head to the Lucky 14 to check the value of your
+##                          coin." (the look prompt draws [action] as the game's keycap).
 ##   crypto_state           crypto_open is answered: ok, the three coins with a price over their floor and a history,
 ##                          and none of the keys that could carry the week ahead anywhere in the message.
 ##   crypto_engine          crypto_selftest: the server's own checks on scratch data all pass: miner_tick,
-##                          coin_output, price_bias, week_drawn_once, buy_sell_round_trip, crash_relaunch,
-##                          future_never_sent.
+##                          miner_rates, coin_switch, coin_output, price_bias, week_drawn_once, buy_sell_round_trip,
+##                          crash_relaunch, future_never_sent, and the exchange's (G2) exchange_moves_price,
+##                          supply_tracking, network_day.
 ##   crypto_trade_refused_away  a buy of 1 coin away from a Lucky 14 cashier is refused with a reason (skipped at one).
 ## Officer mode (OFFICER_CHECKS):
 ##   crypto_police_hidden   on a police phone the Lucky 14 list has no Crypto row, and crypto_open is refused.
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
-const CHECKS := ["crypto_banker_entry", "crypto_items", "crypto_miner_tick", "crypto_state", "crypto_engine",
-	"crypto_trade_refused_away", "crypto_police_hidden"]
+const CHECKS := ["crypto_banker_entry", "crypto_items", "crypto_miner_tick", "crypto_coin_key", "crypto_state",
+	"crypto_engine", "crypto_trade_refused_away", "crypto_police_hidden"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const FEATURE := "crypto"
 const WAIT := 8.0
 const TICK_SECONDS := 60.0
 const IDS := ["kastelkoin", "harbourium", "chromecoin"]
 const SIZES := ["small", "medium", "large"]
+const COIN_LINE := "Press [hood_rp_miner_coin] to change coin mining. Head to the Lucky 14 to check the value of your coin."
 const FUTURE_KEYS := ["week", "steps", "target", "pos", "from", "weeks"]   # modules/crypto.gd FUTURE_KEYS
-const ENGINE_CHECKS := ["miner_tick", "coin_output", "price_bias", "week_drawn_once", "buy_sell_round_trip",
-	"crash_relaunch", "future_never_sent"]
+const ENGINE_CHECKS := ["miner_tick", "miner_rates", "coin_switch", "coin_output", "price_bias", "week_drawn_once",
+	"buy_sell_round_trip", "crash_relaunch", "future_never_sent", "exchange_moves_price", "supply_tracking",
+	"network_day"]
 
 var hood
 var net: Node
@@ -84,6 +94,8 @@ func run_check(check: String) -> Dictionary:
 			return _check_items()
 		"crypto_miner_tick":
 			return await _check_tick()
+		"crypto_coin_key":
+			return _check_coin_key()
 		"crypto_state":
 			return await _check_state()
 		"crypto_engine":
@@ -131,8 +143,9 @@ func _check_entry() -> Dictionary:
 
 func _check_items() -> Dictionary:
 	var rows := {}
-	for size: String in SIZES:
-		var id := StringName("hood_rp_miner_" + size)
+	for one: String in _miner_ids():
+		var id := StringName(one)
+		var size := String(one).trim_prefix("hood_rp_miner_").get_slice("_", 0)
 		var base := StringName("money_printer_" + size)
 		if not ItemDB.has_item(base):
 			return _skip("the game has no %s" % base)
@@ -149,8 +162,19 @@ func _check_items() -> Dictionary:
 		var base_tint: Variant = ItemDB.get_item(base).get(&"tint")
 		if tint is Color and base_tint is Color and (tint as Color).s >= (base_tint as Color).s:
 			return _fail("%s is no greyer than %s" % [id, base], {"tint": str(tint), "printer": str(base_tint)})
-		rows[size] = {"name": String(item.display_name), "tint": str(tint)}
-	return _pass("three miners known, printers of their size here, contraband, greyer than the printers", rows)
+		rows[one] = {"name": String(item.display_name), "tint": str(tint)}
+	return _pass("%d miner ids (three sizes, plain and per coin) known, printers of their size here, contraband, greyer than the printers" %
+		rows.size(), rows)
+
+
+## Every miner id: per size the plain one and one per coin.
+func _miner_ids() -> Array:
+	var out: Array = []
+	for size: String in SIZES:
+		out.append("hood_rp_miner_" + size)
+		for coin: String in IDS:
+			out.append("hood_rp_miner_%s_%s" % [size, coin])
+	return out
 
 
 func _check_tick() -> Dictionary:
@@ -160,18 +184,61 @@ func _check_tick() -> Dictionary:
 	var secs := float(first.get("tick_seconds", 0.0))
 	if absf(secs - TICK_SECONDS) > 0.001:
 		return _fail("the miner tick is %.1f s, want %.0f s" % [secs, TICK_SECONDS], first)
-	var per_hour: Dictionary = first.get("per_hour", {})
-	var per_tick: Dictionary = first.get("per_tick", {})
+	var per_hour: Dictionary = first.get("per_hour", {}) if first.get("per_hour") is Dictionary else {}
+	var per_tick: Dictionary = first.get("per_tick", {}) if first.get("per_tick") is Dictionary else {}
+	var value: Dictionary = first.get("value_per_hour", {}) if first.get("value_per_hour") is Dictionary else {}
+	var printer: Dictionary = first.get("printer_per_hour", {}) if first.get("printer_per_hour") is Dictionary else {}
 	for size: String in SIZES:
-		var want := float(per_hour.get(size, -1.0)) * secs / 3600.0
-		if absf(float(per_tick.get(size, -2.0)) - want) > 1e-9:
-			return _fail("one %s tick is %s, want %.6f" % [size, str(per_tick.get(size)), want], first)
+		if not per_hour.get(size) is Dictionary or not per_tick.get(size) is Dictionary:
+			return _fail("crypto_info has no %s rates per coin (an old server?)" % size, first)
+		var dollars := float(value.get(size, 0.0))
+		if dollars <= 0.0:
+			return _fail("a %s miner is worth nothing an hour" % size, first)
+		var cash := float(printer.get(size, 0.0))
+		if cash > 0.0 and dollars > cash * 0.5 + 0.001:
+			return _fail("a %s miner makes $%.2f an hour, over half a printer's $%.2f" % [size, dollars, cash], first)
+		for coin: String in IDS:
+			var hour := float((per_hour[size] as Dictionary).get(coin, -1.0))
+			var want := hour * secs / 3600.0
+			if hour <= 0.0 or absf(float((per_tick[size] as Dictionary).get(coin, -2.0)) - want) > 1e-9:
+				return _fail("one %s tick on %s is %s, want %.6f" % [size, coin,
+					str((per_tick[size] as Dictionary).get(coin)), want], first)
 	var passes := int(first.get("passes", -1))
 	if passes < 0:
 		return _fail("no pass count", first)
-	return _pass("a miner pass every %.0f s; a tick makes small %.4f, medium %.4f, large %.4f coins; %d passes, %d miners running, %d printers" % [
-		secs, float(per_tick.get("small", 0.0)), float(per_tick.get("medium", 0.0)), float(per_tick.get("large", 0.0)),
-		passes, int(first.get("miners", 0)), int(first.get("printers", 0))], first)
+	var large: Dictionary = per_hour["large"]
+	return _pass("a miner pass every %.0f s; an hour at base prices: small $%d, medium $%d, large $%d; a large miner makes %.2f KKN, %.2f HBR or %.2f CHRM an hour; %d passes, %d miners running, %d printers" % [
+		secs, roundi(float(value.get("small", 0.0))), roundi(float(value.get("medium", 0.0))),
+		roundi(float(value.get("large", 0.0))), float(large.get("kastelkoin", 0.0)), float(large.get("harbourium", 0.0)),
+		float(large.get("chromecoin", 0.0)), passes, int(first.get("miners", 0)), int(first.get("printers", 0))], first)
+
+
+func _check_coin_key() -> Dictionary:
+	var binds = Engine.get_meta(&"hood_rp_binds") if Engine.has_meta(&"hood_rp_binds") else null
+	if binds == null:
+		return _fail("parts/binds.gd is not loaded")
+	if not InputMap.has_action(&"hood_rp_miner_coin"):
+		return _fail("no InputMap action hood_rp_miner_coin")
+	var key: int = int(binds.key_of("miner_coin"))
+	if key == KEY_NONE:
+		return _fail("hood_rp_miner_coin has no key")
+	var clash: Variant = binds.clashes().get("miner_coin", [])
+	var data := {"key": OS.get_keycode_string(key), "default": key == KEY_C, "clash": clash}
+	var clashing: int = (clash as Array).size() if clash is Array else \
+		((clash as PackedStringArray).size() if clash is PackedStringArray else 0)
+	if clashing > 0:
+		return _fail("the coin key %s clashes with %s" % [OS.get_keycode_string(key), str(clash)], data)
+	var miners = Engine.get_meta(&"hood_rp_miners") if Engine.has_meta(&"hood_rp_miners") else null
+	if miners == null:
+		return _fail("parts/miners.gd is not loaded", data)
+	var line := String(miners.switch_line())
+	data["line"] = line
+	if line != COIN_LINE:
+		return _fail("the miner prompt line reads \"%s\"" % line, data)
+	if InputHints.split_keys(line).size() != 3:
+		return _fail("the look prompt does not split the line into text, keycap, text", data)
+	return _pass("coin key on %s, no clash; the miner prompt says: %s" % [OS.get_keycode_string(key),
+		line.replace("[hood_rp_miner_coin]", "[%s]" % OS.get_keycode_string(key))], data)
 
 
 func _check_state() -> Dictionary:

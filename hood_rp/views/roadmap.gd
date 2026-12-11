@@ -150,8 +150,11 @@ const ENTRIES := [
 		],
 	},
 	{
-		"glyph": &"wrench", "title": "Electrician and the power grid", "line": "Keep the city's lights on", "state": "playable",
+		"glyph": &"wrench", "title": "Electrician and the power grid", "line": "Crafting, and the city's lights", "state": "playable",
 		"works": [
+			"The Electrician is the city's crafter: buy junk, break it down at the Recycler, build from the parts.",
+			"Junk comes from the pawn shop, the furniture shop and other players on the Market app.",
+			"The Recycler is free for you; glass panes come only from it.",
 			"A street lamp knocked over by a car stays down for everyone until it is fixed.",
 			"Go on duty in the Jobs app with the Trainee Electrician licence.",
 			"On duty, your phone rings for every light that goes down, with a pin on your map.",
@@ -370,7 +373,7 @@ const ENTRIES := [
 		"works": [],
 		"testing": [
 			"Locksmiths pick street doors, then harder doors, then locked homes, which can trip an alarm.",
-			"The Recycler machine takes Electricians' scrap and Trash Collectors' street bags.",
+			"The Recycler machine breaks down Electricians' junk and takes Trash Collectors' street bags.",
 		],
 		"todo": [],
 	},
@@ -517,7 +520,7 @@ const ENTRIES := [
 		"works": [],
 		"testing": [
 			"Crypto miners: grey cousins of the printer from the Black Market locals, mining coins slowly and quietly.",
-			"They sit in the same racks as printers; a miner's size decides which coin it mines.",
+			"They sit in the same racks as printers; press C on a miner to pick which coin it mines.",
 			"Three coins: KastelKoin, Harbourium and ChromeCoin, traded at the Lucky 14 cashier.",
 			"Coin prices follow the market's daily rhythm, and the more printers run in the city, the more coins are worth.",
 			"An officer who collects a miner's coins seizes them.",

@@ -3,13 +3,15 @@ extends Node
 ## as the bank vault (views/vault_window.gd): a grid of the game's own inventory slots for the stash and, under it,
 ## your pockets. It opens from the cashier's banker list (views/banker.gd "Illegal vault") with stash_open; the server
 ## (hood_rp_server modules/underground.gd) answers only at the cashier's counter, and closes it once you walk away.
+## Since G1 (2026-12-11) also from the KASTEL Network app (views/darkweb.gd, stash_open {app: true}) anywhere
+## downstairs at the Lucky 14; opened that way it closes when you leave the Lucky 14.
 ## - Stash slot, left click: take it into your pockets (stash_take).
 ## - Pocket slot, left click: put that stack in (stash_put). The server checks it: at the counter, the item still in
 ##   that slot, paid for, not cash, the phone or a bag, and a free slot.
 ## Shows and asks only: the server decides.
 ##
 ## Message shapes:
-## - stash_open {} -> stash_contents {holder, slots, rows: [{index, id, name, count, missing, wear}]}
+## - stash_open {app?} -> stash_contents {holder, slots, rows: [{index, id, name, count, missing, wear}]}
 ##   or {closed: true, away}
 ## - stash_take {index, count}
 ## - stash_put {slot, id, count}: count 0 = the whole stack
@@ -55,8 +57,9 @@ func _exit_tree() -> void:
 		Engine.remove_meta(META)
 
 
-## Ask the server for the stash (the banker's "Illegal vault"). The window opens on its answer.
-func ask_open() -> void:
+## Ask the server for the stash (the banker's "Illegal vault"; app true: the KASTEL Network app's Illegal banking,
+## views/darkweb.gd, which the server allows anywhere downstairs). The window opens on its answer.
+func ask_open(app := false) -> void:
 	if not net.active:
 		return
 	if _is_open():
@@ -66,7 +69,7 @@ func ask_open() -> void:
 	if _asked_at >= 0.0 and now - _asked_at < ASK_WAIT:
 		return
 	_asked_at = now
-	net.request("stash_open", {})
+	net.request("stash_open", {"app": true} if app else {})
 
 
 func _build(box: VBoxContainer, _w: Node) -> void:

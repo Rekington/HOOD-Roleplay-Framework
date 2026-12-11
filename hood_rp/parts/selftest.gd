@@ -98,12 +98,14 @@ const CHECKS := [
 	"darkweb_alert_casino",
 	"darkweb_start_gate",
 	"darkweb_legal_serial", "darkweb_illegal_no_serial", "weapons_careers_rows", "weapons_ladder",
-	"weapons_illegal_not_city", "weapons_darkweb_rows", "weapons_radio_perk",
+	"weapons_illegal_not_city", "weapons_darkweb_rows", "weapons_radio_perk", "weapons_shop_catalogue",
+	"weapons_shop_gating", "weapons_specials_need_i1", "weapons_respawn_timer",
 	"economy_categories",
 	"economy_invoices",
 	"economy_vault_refused",
 	"economy_vault_list",
 	"economy_bank_clerk",
+	"economy_stocks",
 	"parking_pin",
 	"parking_attendant",
 	"parking_cars",
@@ -137,8 +139,11 @@ const CHECKS := [
 	"underground_phone_refused",
 	"printers_tick_interval", "printers_per_tick", "printers_running_count", "printers_no_pops", "stocks_banker_entry",
 	"stocks_state", "stocks_engine", "stocks_trade_refused_away", "crypto_banker_entry", "crypto_items",
-	"crypto_miner_tick", "crypto_state", "crypto_engine", "crypto_trade_refused_away",
+	"crypto_miner_tick", "crypto_coin_key", "crypto_state", "crypto_engine", "crypto_trade_refused_away",
+	"kastelapp_swap", "kastelapp_stash", "kastelapp_exchange",
 	"contraband_client_sort", "contraband_server",
+	"phonesnap_entry", "phonesnap_confirm", "phonesnap_server", "itemfacts_server", "itemfacts_lines",
+	"itemfacts_tooltip", "itemfacts_prompt_split",
 ]
 ## --hood-rp-selftest-mode=officer: the tester's account is police (run_tester.py --officer put it on the roster as a
 ## Lieutenant); the police_* checks (parts/selftest_police.gd) test duty at the bank, then leave us standing there so
@@ -158,8 +163,10 @@ const OFFICER_CHECKS := [
 	"police_hammer_no_superior",
 	"police_car_gone_off_duty",
 	"economy_bank_clerk",
+	"economy_stocks",
 	"stocks_round_trip",
 	"crypto_police_hidden",
+	"kastelapp_police",
 	"officer_phone",
 	"services_app",
 	"services_panic",
@@ -179,6 +186,7 @@ const OFFICER_CHECKS := [
 	"kastelnet_lore",
 	"weapons_police_refused",
 	"weapons_radio_perk",
+	"weapons_respawn_timer",
 	"voice_hud_idle",
 	"voice_node_rpcs",
 	"voice_echo_near",
@@ -211,7 +219,7 @@ const NEEDS_JOIN := ["rp_active", "character", "phone_layout", "phone_apps", "te
 	"police_gear_serials", "police_own_item_kept", "police_gear_taken", "police_hammer_no_superior",
 	"police_car_gone_off_duty", "surrender_hold", "surrender_move_refused",
 	"surrender_pull_back", "surrender_release", "menu_opens", "economy_vault_refused", "economy_vault_list",
-	"economy_bank_clerk", "underground_banker_entries", "underground_stash_refused", "underground_phone_refused",
+	"economy_bank_clerk", "economy_stocks", "underground_banker_entries", "underground_stash_refused", "underground_phone_refused",
 	"darkweb_lenny_casino", "darkweb_alert_casino", "darkweb_start_gate", "darkweb_legal_serial",
 	"darkweb_illegal_no_serial", "plate_world_car",
 	"plate_world_lookup_officer", "police_car_refused_away", "police_incident_logged", "police_app_sections",
@@ -220,14 +228,17 @@ const NEEDS_JOIN := ["rp_active", "character", "phone_layout", "phone_apps", "te
 	"interact_no_self", "menu_f5_me", "services_app", "services_achievements", "services_panic", "services_end_reason",
 	"bodybag_state", "bodybag_rules", "bodybag_refused_civilian", "bodybag_officer_no_body", "parking_pin", "parking_attendant",
 	"parking_cars", "parking_bring_refused", "weapons_careers_rows", "weapons_ladder", "weapons_illegal_not_city",
-	"weapons_darkweb_rows", "weapons_police_refused", "weapons_radio_perk", "printers_tick_interval",
+	"weapons_darkweb_rows", "weapons_police_refused", "weapons_radio_perk", "weapons_shop_catalogue",
+	"weapons_shop_gating", "weapons_specials_need_i1", "weapons_respawn_timer", "printers_tick_interval",
 	"printers_per_tick", "printers_running_count", "printers_no_pops", "stocks_banker_entry", "stocks_state",
 	"stocks_engine", "stocks_trade_refused_away", "stocks_round_trip", "crypto_banker_entry", "crypto_items",
 	"crypto_miner_tick", "crypto_state", "crypto_engine", "crypto_trade_refused_away", "crypto_police_hidden",
-	"contraband_client_sort", "contraband_server"]
+	"contraband_client_sort", "contraband_server", "phonesnap_entry", "phonesnap_confirm", "phonesnap_server",
+	"itemfacts_server", "itemfacts_lines", "itemfacts_tooltip", "crypto_coin_key", "kastelapp_swap", "kastelapp_stash",
+	"kastelapp_exchange", "kastelapp_police"]
 ## Checks that live in another piece (parts/selftest_voice.gd, selftest_radio.gd, selftest_calls.gd): name prefix to
 ## the forwarder that runs them. voice_caps stays the last voice check, it uses up the server's voice rate cap.
-const FORWARDED := {"voice_": "_voice_check", "radio_": "_radio_check", "call_": "_calls_check", "plate_": "_plates_check", "trash_": "_trash_check", "cabbie_": "_taxi_check", "kastelnet_": "_kastelnet_check", "jobcore_": "_jobcore_check", "economy_": "_economy_check", "power_": "_power_check", "case_": "_cases_check", "police_": "_police_check", "surrender_": "_surrender_check", "kidnap_": "_kidnap_check", "menu_": "_menu_check", "interact_": "_interact_check", "underground_": "_underground_check", "darkweb_": "_darkweb_check", "services_": "_services_check", "bodybag_": "_bodybag_check", "parking_": "_parking_check", "weapons_": "_licences_check", "printers_": "_printers_check", "stocks_": "_stocks_check", "crypto_": "_crypto_check", "contraband_": "_contraband_check"}
+const FORWARDED := {"voice_": "_voice_check", "radio_": "_radio_check", "call_": "_calls_check", "plate_": "_plates_check", "trash_": "_trash_check", "cabbie_": "_taxi_check", "kastelnet_": "_kastelnet_check", "jobcore_": "_jobcore_check", "economy_": "_economy_check", "power_": "_power_check", "case_": "_cases_check", "police_": "_police_check", "surrender_": "_surrender_check", "kidnap_": "_kidnap_check", "menu_": "_menu_check", "interact_": "_interact_check", "underground_": "_underground_check", "darkweb_": "_darkweb_check", "services_": "_services_check", "bodybag_": "_bodybag_check", "parking_": "_parking_check", "weapons_": "_licences_check", "printers_": "_printers_check", "stocks_": "_stocks_check", "crypto_": "_crypto_check", "contraband_": "_contraband_check", "phonesnap_": "_phonesnap_check", "itemfacts_": "_itemfacts_check", "kastelapp_": "_kastelapp_check"}
 ## Admin checks run_tester.py takes part in: it watches the mods log for "admin step <token> <step> [args]" lines and
 ## then edits rp_admin/staff.json (staff_mod, unstaff) or writes an admin_*.json command file (bring, file_announce,
 ## file_ban). It also checks the server log for the admin_refused / admin_action / admin_command rows afterwards.
@@ -1498,9 +1509,24 @@ func _crypto_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_crypto", check)
 
 
+## parts/selftest_kastelapp.gd (the KASTEL Network app downstairs and the crypto exchange).
+func _kastelapp_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_kastelapp", check)
+
+
 ## parts/selftest_contraband.gd (printers and miners as Black Market contraband, police seizures).
 func _contraband_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_contraband", check)
+
+
+## parts/selftest_phones.gd (snapping a phone: the Contacts entry, the confirm tap, the server's wipe).
+func _phonesnap_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_phones", check)
+
+
+## parts/selftest_item_facts.gd (item facts in the tooltip and look prompt, green and red).
+func _itemfacts_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_item_facts", check)
 
 
 ## parts/selftest_licences.gd (weapon and tool licences).

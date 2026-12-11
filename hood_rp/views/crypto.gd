@@ -7,8 +7,9 @@ extends Node
 ##       reason}. Each coin: today's price, the change since yesterday, the last days, its floor (and a warning near
 ##       it), which miners mine it, your wallet and what it would sell for now.
 ##   crypto_trade {id, side: "buy" | "sell", coins} (sell 0 = all) -> crypto_result {ok, text}, then crypto_state.
-## Buttons: BUY 1, BUY 10, SELL 1, SELL ALL. Cash comes from and goes into your pockets; the server checks the cashier,
-## the price and your cash. The server never sends the week ahead, so nothing here can show it.
+## Buttons: BUY 1, BUY 10, SELL 1, SELL ALL. Cash comes from and goes into your pockets; the server checks you are
+## downstairs, the price and your cash. Each coin also shows its circulating supply, network and the exchange's push
+## (G2); the KASTEL Network app (views/darkweb.gd) shows the same with a quote before every trade. The server never sends the week ahead, so nothing here can show it.
 ##
 ## Hooks: Engine.get_meta(&"hood_rp_crypto") is this node; ask_open() asks the server and opens on the answer.
 ## Game and loader pieces used: hood.ui.window / open / close / title / text / rule / button / toast,
@@ -122,7 +123,7 @@ func _refresh() -> void:
 	if HEAT_LINES.has(heat):
 		_box.add_child(hood.ui.text(String(HEAT_LINES[heat]), true))
 	if not bool(_data.get("at_counter", false)):
-		_box.add_child(_coloured("Come up to a cashier downstairs to buy or sell.", DANGER))
+		_box.add_child(_coloured("Come downstairs to the Lucky 14 to buy or sell.", DANGER))
 	if _last_text != "":
 		_box.add_child(hood.ui.text(_last_text, true))
 	var list := VBoxContainer.new()
@@ -171,6 +172,12 @@ func _coin(list: VBoxContainer, c: Dictionary) -> void:
 	list.add_child(hood.ui.text("Floor %s: at the floor it crashes and is relaunched at %s.%s" % [
 		_money(float(c.get("floor", 0.0))), _money(float(c.get("base", 0.0))),
 		(" Mined by %s miners." % mined_by) if mined_by != "" else ""], true))
+	if c.has("supply"):
+		var pressure := roundi(float(c.get("pressure", 0.0)) * 100.0)
+		list.add_child(hood.ui.text("In wallets: %s %s. Network: %s rigs.%s Every trade moves the price for everyone." % [
+			_coins(int(c.get("supply", 0))), String(c.get("tag", "")), str(snappedf(float(c.get("network", 0.0)), 0.1)),
+			(" Sold off %d%% under where mining holds it." % -pressure) if pressure < 0 else
+			((" Bought up %d%% over it." % pressure) if pressure > 0 else "")], true))
 	if bool(c.get("danger", false)):
 		list.add_child(_coloured("Close to its floor. If it crashes your wallet is swapped down. Sell while you can.",
 			DANGER))

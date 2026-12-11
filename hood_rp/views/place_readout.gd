@@ -55,9 +55,12 @@ const LANDMARKS := {
 }
 const PID_META := &"hood_rp_pid"
 ## The public parking (the Deck Street garage): where stored cars come out (hood_rp_server vehicles.gd
-## PUBLIC_PARKING), pinned while the vehicles feature is on.
+## public_parking), pinned while the vehicles feature is on. The pin stands at the middle of the game's roof-car quest
+## sockets on that garage (PARKING_SOCKETS, the first id the map has, the same rule as the server), on the ground;
+## PARKING_AT only until the world has them. Through v0.2.106 it was (31, 25), a rough heist map hint on another block.
 const PARKING_ID := &"hood_rp_public_parking"
-const PARKING_AT := Vector3(31.0, 0.0, 25.0)
+const PARKING_AT := Vector3(-75.3, 0.0, 114.7)
+const PARKING_SOCKETS: Array[StringName] = [&"downtown_bomb_car", &"bomb_car"]
 const PARKING_TITLE := "Public parking"
 ## The parking attendant on the bottom floor brings your stored cars up (hood_rp_server modules/parking.gd).
 const PARKING_LABEL := "Your cars come out on the top deck. Ask the attendant on the bottom floor."
@@ -72,6 +75,7 @@ var _door_wait := 0.0
 var _map_wait := 0.0
 var _landmarks := {}      # pid -> Node3D at that free place's entrance
 var _parking: Node3D = null
+var _parking_spot := Vector3.INF   # from the quest sockets once found (_parking_at)
 
 
 func setup(api, net_in: Node) -> void:
@@ -257,7 +261,8 @@ func _sync_landmarks() -> void:
 		_parking.name = "HoodRpPublicParking"
 		_parking.add_to_group(PARKING_ID)
 		add_child(_parking)
-		_parking.global_position = PARKING_AT
+	if parking and _parking.global_position != _parking_at():
+		_parking.global_position = _parking_at()
 	elif not parking and _parking != null:
 		if is_instance_valid(_parking):
 			_parking.queue_free()
@@ -277,6 +282,28 @@ func _sync_landmarks() -> void:
 			node.global_position = want[pid]
 	if added > 0:
 		hood.log_info("place readout: %d free places pinned on the map (%d in all)" % [added, _landmarks.size()], MOD)
+
+
+## Where the public parking pin stands: the middle of the first PARKING_SOCKETS id the map has, on the ground (kept
+## once found), else PARKING_AT.
+func _parking_at() -> Vector3:
+	if _parking_spot != Vector3.INF:
+		return _parking_spot
+	if not is_inside_tree():
+		return PARKING_AT
+	for id: StringName in PARKING_SOCKETS:
+		var nodes: Array = QuestSocket.all_of(id, get_tree())
+		if nodes.is_empty():
+			continue
+		var sum := Vector3.ZERO
+		for node: Variant in nodes:
+			sum += (node as Node3D).global_position
+		sum /= float(nodes.size())
+		_parking_spot = Vector3(sum.x, 0.0, sum.z)
+		hood.log_info("place readout: public parking pin at (%.1f, %.1f) from %d %s socket(s)" % [_parking_spot.x,
+			_parking_spot.z, nodes.size(), id], MOD)
+		return _parking_spot
+	return PARKING_AT
 
 
 ## "Leased by Cornilius Reddington, 1d 4h left", "Your place, 1d 4h left", "Leased", "Free to lease, $500 a day".
