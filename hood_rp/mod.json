@@ -1,0 +1,188 @@
+{
+	"id": "hood_rp",
+	"name": "HOOD RP",
+	"version": "0.2.106",
+	"author": "Rekington",
+	"description": "Client side of the HOOD RP framework. Works only on dedicated servers running HOOD RP Server: your RP character and ID card, leased flats and garages, your vault.",
+	"entry": "main.gd",
+	"permissions": [],
+	"patches": [
+		{
+			"script": "res://scripts/world/apartment_zone.gd",
+			"func": "allows_player",
+			"prepend_file": "patches/kastel_no_build.gd",
+			"desc": "HOOD RP: no building inside Kastel HQ on an RP server (the build ghost and SHOP tab follow the server)"
+		},
+		{
+			"script": "res://scripts/ui/atm_window.gd",
+			"func": "_confirm_amount",
+			"prepend_file": "patches/atm_no_deposit.gd",
+			"desc": "HOOD RP: the ATM screen refuses deposits while RP is on, instead of showing Success"
+		},
+		{
+			"script": "res://scripts/autoload/game_state.gd",
+			"func": "_grant_starters",
+			"prepend_file": "patches/crib_grant_starters.gd",
+			"desc": "HOOD RP: The Crib is leased on RP servers, so the player's own starter grant leaves it out (the server's ownership stands)"
+		},
+		{
+			"script": "res://scripts/props/swing_door.gd",
+			"func": "get_prompt",
+			"prepend_file": "patches/door_prompt_locked.gd",
+			"desc": "HOOD RP: a locked leased door says Locked (read from the shared leases table); for its holder from inside too"
+		},
+		{
+			"script": "res://scripts/props/swing_door.gd",
+			"func": "prompt_is_info",
+			"prepend_file": "patches/door_prompt_info.gd",
+			"desc": "HOOD RP: same, shown as information, not an action"
+		},
+		{
+			"script": "res://scripts/ui/world_prompt.gd",
+			"func": "track",
+			"prepend_file": "patches/door_prompt_hint.gd",
+			"desc": "HOOD RP: the holder's [L] Lock / Unlock line under their own leased door's prompt"
+		},
+		{
+			"script": "res://scripts/ui/world_prompt.gd",
+			"func": "track",
+			"prepend_file": "patches/place_readout_prompt.gd",
+			"desc": "HOOD RP: who leases a place (or its price when free) and the time left, in the door prompt's detail and status lines"
+		},
+		{
+			"script": "res://scripts/ui/world_prompt.gd",
+			"func": "track",
+			"prepend_file": "patches/plates_prompt.gd",
+			"desc": "HOOD RP car keys: a plated car's plate in the look prompt's detail line, and [L] Lock / Unlock car for a key holder"
+		},
+		{
+			"script": "res://scripts/autoload/ui_manager.gd",
+			"func": "toggle_phone",
+			"prepend_file": "patches/phones_toggle_gate.gd",
+			"desc": "HOOD RP phones: the phone key opens the phone only if you carry a phone item; without one it opens the Phone counter (first phone free, then buy one at the bank or a hardware store)"
+		},
+		{
+			"script": "res://scripts/ui/inventory_window.gd",
+			"func": "_on_slot_double_clicked",
+			"prepend_file": "patches/phones_double_click.gd",
+			"desc": "HOOD RP phones: double-clicking a phone in your pockets opens that phone (a seized one as its owner's); a fried phone shows what is left of it"
+		},
+		{
+			"script": "res://scripts/ui/juicy_window.gd",
+			"func": "open",
+			"prepend_file": "patches/phones_open_gate.gd",
+			"desc": "HOOD RP phones: the phone window does not open without a phone item (inventory sheet, rings, other apps)"
+		},
+		{
+			"script": "res://scripts/autoload/jobs.gd",
+			"func": "marker_prompt",
+			"prepend_file": "patches/jobs_marker_prompt.gd",
+			"desc": "HOOD RP police jobs: a job marker step may name its own E prompt (rp_prompt), so Door duty's door says Knock on the door"
+		},
+		{
+			"script": "res://scripts/autoload/ui_manager.gd",
+			"func": "player_name",
+			"prepend_file": "patches/police_marker_name.gd",
+			"desc": "HOOD RP police: a dispatch marker pin on the map is labelled with the call (Robbery: <shop>), not a player name"
+		},
+		{
+			"script": "res://scripts/player/player.gd",
+			"func": "downed_ratio",
+			"prepend_file": "patches/downed_ratio.gd",
+			"desc": "HOOD RP downed: the bleed-out ring over a downed body drains over the server's real clock (shared downed_seconds), not the game's 45 s"
+		},
+		{
+			"script": "res://scripts/player/player.gd",
+			"func": "unstuck_blocker",
+			"prepend_file": "patches/stuck_off.gd",
+			"desc": "HOOD RP: I'm Stuck (pause menu, P in a car) is refused on an RP server; /report instead"
+		},
+		{
+			"script": "res://scripts/ui/pause_window.gd",
+			"find": "stuck_button.visible = UIManager.local_player != null",
+			"replace": "stuck_button.visible = UIManager.local_player != null and not (Engine.has_meta(&\"hood_rp_net\") and is_instance_valid(Engine.get_meta(&\"hood_rp_net\")) and bool(Engine.get_meta(&\"hood_rp_net\").active))\n\treport_button.visible = false",
+			"desc": "HOOD RP: the pause menu hides I'm Stuck on an RP server and Report a Bug always (a modded game must not report to the developer)"
+		},
+		{
+			"script": "res://scripts/ui/pause_window.gd",
+			"find": "\tvar ids: Array = Net.peers.keys()\n\tids.sort()",
+			"replace": "\tvar ids: Array = Net.peers.keys()\n\tif Engine.has_meta(&\"hood_rp_net\") and is_instance_valid(Engine.get_meta(&\"hood_rp_net\")) and bool(Engine.get_meta(&\"hood_rp_net\").active):\n\t\tids.erase(1)\n\tids.sort()",
+			"desc": "HOOD RP: the pause menu's player list leaves out the dedicated server's own hidden body (peer 1)",
+			"optional": true
+		},
+		{
+			"script": "res://scripts/ui/hud.gd",
+			"find": "\t\trows.append([\"car_unstuck\", \"I'm Stuck\"])",
+			"replace": "\t\tif not (Engine.has_meta(&\"hood_rp_net\") and is_instance_valid(Engine.get_meta(&\"hood_rp_net\")) and bool(Engine.get_meta(&\"hood_rp_net\").active)):\n\t\t\trows.append([\"car_unstuck\", \"I'm Stuck\"])",
+			"desc": "HOOD RP: no I'm Stuck key hint in a car on an RP server"
+		},
+		{
+			"script": "res://scripts/ui/main_menu.gd",
+			"find": "\trow.add_child(_report_button)",
+			"replace": "\trow.add_child(_report_button)\n\t_report_button.visible = false",
+			"desc": "HOOD RP: the title screen's Report a Bug is hidden (a modded game must not report to the developer)"
+		},
+		{
+			"script": "res://scripts/ui/main_menu.gd",
+			"find": "\tout.append(_report_button)",
+			"replace": "\tif _report_button.visible:\n\t\tout.append(_report_button)",
+			"desc": "HOOD RP: the arrow keys skip the hidden Report a Bug"
+		},
+		{
+			"script": "res://scripts/ui/boot_intro.gd",
+			"func": "_finish",
+			"prepend_file": "patches/splash_hold.gd",
+			"optional": true,
+			"desc": "HOOD RP: the game's intro card waits for the HOOD RP splash before the city load starts (no splash if this is missing)"
+		},
+		{
+			"script": "res://scripts/props/money_printer_rack.gd",
+			"func": "_play_print_pops",
+			"prepend_file": "patches/printers_quiet.gd",
+			"optional": true,
+			"desc": "HOOD RP printers: no green dollar pop up and no printing sound from money printers on an RP server"
+		},
+		{
+			"script": "res://scripts/props/money_printer_catalog.gd",
+			"func": "is_printer",
+			"prepend_file": "patches/miners_is_printer.gd",
+			"optional": true,
+			"desc": "HOOD RP crypto: a crypto miner mounts in a printer rack like a printer (parts/miners.gd)"
+		},
+		{
+			"script": "res://scripts/props/money_printer_catalog.gd",
+			"func": "size_of",
+			"prepend_file": "patches/miners_size_of.gd",
+			"optional": true,
+			"desc": "HOOD RP crypto: a crypto miner shows its printer's model in a rack (parts/miners.gd greys it)"
+		},
+		{
+			"script": "res://scripts/props/money_printer_rack.gd",
+			"func": "cash_total",
+			"prepend_file": "patches/miners_cash_total.gd",
+			"optional": true,
+			"desc": "HOOD RP crypto: a crypto miner's coins never show as rack cash"
+		},
+		{
+			"script": "res://scripts/props/money_printer.gd",
+			"func": "status_text",
+			"prepend_file": "patches/miners_status.gd",
+			"optional": true,
+			"desc": "HOOD RP crypto: a crypto miner's status line (Mining, Tray full, Needs Power)"
+		},
+		{
+			"script": "res://scripts/props/money_printer.gd",
+			"func": "status_color",
+			"prepend_file": "patches/miners_status_color.gd",
+			"optional": true,
+			"desc": "HOOD RP crypto: a crypto miner's status colour"
+		},
+		{
+			"script": "res://scripts/props/money_printer.gd",
+			"func": "readout_text",
+			"prepend_file": "patches/miners_readout.gd",
+			"optional": true,
+			"desc": "HOOD RP crypto: a crypto miner's readout shows its coins"
+		}
+	]
+}

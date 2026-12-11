@@ -1,0 +1,558 @@
+extends Node
+## The HOOD RP menu (F3). MIT, by Rekington. Design: docs/research/menus_voice_hud_and_kastel_quest.md section 1.
+##
+## The one form menu (docs/interact_menu.md "Where everything lives"): out of character things that are better as a
+## form. What your character does in the world is on the phone, on the Z radial or on a key of its own (H, L, F2,
+## F7), not here. Four tabs:
+##   ME        your character's name and card number, how strangers see you, EDIT DESCRIPTION (views/intros.gd,
+##             feature `intros`; its only home since 2026-12-10), MY ID CARD (a link to the F7 card, views/id_card.gd)
+##             and a few numbers (stats_get / stats, feature `statistics`). F5 opens the menu on this tab (the F5
+##             "You" window was folded in here on 2026-12-10: everything in it had a home already).
+##   CONTROLS  every HOOD RP key, what it does, and CHANGE / RESET ALL (parts/binds.gd build_keys).
+##   GUIDE     a short plain explanation per system (GUIDE), written for players.
+##   REPORT    a one line report to the staff, sent as the chat line "/report <text>" (the server's reports module
+##             keeps it out of the chat, saves it and answers with a toast). F8 opens the menu on this tab.
+## The radio's settings have one home, the radio window (F2, views/radio.gd); the RADIO tab that only opened it is
+## gone, the GUIDE says where it is. Every function key stays a shortcut to its own screen.
+##
+## F3 and the game's debug menu: the game binds F3 to its action debug_menu, which only opens the debug window with
+## Settings "Debug Tools" on (autoload/dev_tools.gd: debug_menu pressed and GameConfig.debug_tools_on()). With Debug
+## Tools on, a press of our key that is also debug_menu is left alone (not handled), so the debug menu keeps working
+## for staff; the first time this happens a toast says the menu also opens from F8 and can be moved in CONTROLS.
+## parts/binds.gd lets main_menu share F3 with debug_menu only (SHARES_GAME_ACTION), so F3 is not shown red.
+##
+## Only on an RP server (net.active), like every other HOOD RP key. Keys are the InputMap actions hood_rp_main_menu
+## (F3), hood_rp_interact (F5, ME) and hood_rp_report (F8, REPORT) (parts/binds.gd, rebindable).
+##
+## For the self-test and other views: Engine.get_meta(&"hood_rp_main_menu") is this node.
+##   open_tab(tab)   open the menu on a tab ("me", "controls", "guide", "report")
+##   tab -> String   the tab shown
+##
+## Game pieces used: hood.ui.window / open / close / toast / rule (loader api/ui.gd, the game's JuicyWindow);
+## UITheme labels, item rows and text buttons, JuicyButton (ui/ui_theme.gd, ui/juicy_button.gd), the same pieces as
+## the admin and interact windows; UIManager.find_window / gameplay_has_focus / is_chat_composing /
+## submit_player_chat (autoload/ui_manager.gd); GameConfig.debug_tools_on() (autoload/game_config.gd).
+
+const MOD := "hood_rp"
+const WINDOW := &"hood_rp_main_menu"
+const ACTION := &"hood_rp_main_menu"     # F3 by default (parts/binds.gd)
+const REPORT_ACTION := &"hood_rp_report" # F8 by default
+const ME_ACTION := &"hood_rp_interact"   # F5 by default: the ME tab
+const GAME_DEBUG_ACTION := &"debug_menu"
+const DESCRIBE_WINDOW := &"hood_rp_describe"   # views/intros.gd
+const TABS := [["me", "ME"], ["controls", "CONTROLS"], ["guide", "GUIDE"], ["report", "REPORT"]]
+## The game's chat line is 140 characters (hud_chat.gd MAX_CHARS); "/report " takes 8.
+const REPORT_MAX := 130
+## The numbers on the ME tab, from the Statistics app's answer: [stat, label].
+const ME_STATS := [["playtime", "Playtime"], ["money_earned", "Money earned"], ["jobs_done", "Jobs done"],
+	["distance_driven", "Distance driven"]]
+## What each key does, under its row in CONTROLS. Ids from parts/binds.gd ACTIONS; a key without a line here just
+## shows its name.
+const ABOUT := {
+	"main_menu": "This menu: your character, keys, the guide and reports.",
+	"interact": "This menu on ME: your character and how strangers see you.",
+	"quick": "Hold on the player in front of you: introduce yourself, show your card, give your number and more.",
+	"id_card": "Your ID card. SHOW holds it out to the nearest player.",
+	"hands_up": "Tap: hands up or down (you can only walk). Hold: surrender. Mash while held: struggle free.",
+	"door_lock": "Lock or unlock the door of a place you lease, or your car.",
+	"give_up": "Hold it while down to give up and respawn, after a short wait.",
+	"radio_menu": "The radio window: channels, mute and volume. The only place for radio settings.",
+	"voice_ptt": "Hold to talk to the people near you.",
+	"radio_ptt": "Hold to talk on your radio channel.",
+	"report": "Report a problem to the staff (the REPORT tab of this menu).",
+	"admin": "The staff panel. Staff only.",
+	"case_open": "Open a cargo case you look at, if you hold its access.",
+}
+## The GUIDE tab: [title, lines]. Plain words for players: what it is and how to start. No dashes.
+const GUIDE := [
+	["Jobs", [
+		"Open the Jobs app on your phone to pick a legal job: Courier, Electrician, Trash Collector, Locksmith or Cabbie.",
+		"Each job has three levels. Work earns XP, and each level opens better work and pay.",
+		"Each level needs its licence from Careers. Your first licence is free.",
+		"Collect the work vehicle at the job's depot and bring it back to get paid.",
+	]],
+	["Leases", [
+		"Rent a flat or a garage in the Leases app, paid with the cash in your pockets, one game day at a time.",
+		"Renew to add days. You can hold two places at once.",
+		"Press L at the door to lock or unlock it. Only you build inside and open its storage.",
+		"When a lease ends, what was inside goes to your vault at the bank.",
+	]],
+	["Police", [
+		"The police are players. NPC police are gone.",
+		"Join from Contacts with a clean record and no gang. Go on and off duty in the Police app.",
+		"On duty, officers get a uniform, a radio, a car and their work apps, and are paid by rank.",
+		"Officers write tickets, serve warrants, cuff and arrest. Unpaid tickets become warrants.",
+	]],
+	["EMS", [
+		"When you are hurt badly you go down instead of dying, for about five minutes.",
+		"EMS or police on duty can get you up. After a short wait you can hold the give up key to respawn.",
+		"Join EMS from the Police app with a clean record. On duty, every downed player rings your phone.",
+	]],
+	["Gangs", [
+		"Start a gang from Contacts with pocket cash and invite people who are online.",
+		"The Boss names the ranks and gives them their powers.",
+		"Members see each other by gang nickname. Joining a gang costs every legal weapon licence for good and keeps you out of the police and EMS for a while.",
+	]],
+	["Dark web", [
+		"The Dark web app is the city's hidden side: criminal contracts, heists and the Black Market.",
+		"Sign up for contracts alone or for your gang; a draw hands them out.",
+		"Gangs plan heists there and run them as a crew. The loot is split evenly.",
+		"Police can't use it.",
+	]],
+	["Taxi", [
+		"Call a taxi from the Services app. A player driver on duty takes your call; the meter charges by distance.",
+		"New characters ride free for their first two hours: the city pays the driver.",
+		"Cabbies go on duty from the taxi job in Jobs, in a proper taxi, and get NPC fares between player calls.",
+	]],
+	["Phone", [
+		"Your phone is an item with its own number. No phone in your pockets, no apps. Your first one is free.",
+		"Text and call players by number, and save them in Contacts.",
+		"A phone taken off someone opens as theirs. Buy a new one at the bank or a hardware store for a new number.",
+	]],
+	["Vault at the bank", [
+		"Your vault is your safe storage, kept at the bank.",
+		"Talk to the clerk at the bank counter to open it.",
+		"The bank refuses guns, ammo, drugs, contraband and unpaid goods.",
+		"Pay that doesn't fit in your pockets, things from an ended lease and lost cases end up here.",
+	]],
+	["Duty at the bank", [
+		"Police and EMS wages, and other duty pay, go into your bank, not your pockets.",
+		"Bodycam fines for officers come out of the bank too.",
+		"Take cash out at the bank or a working ATM in the Economy app.",
+	]],
+	["Surrender", [
+		"Tap the hands up key to put your hands up or down. With them up you can only walk, unarmed.",
+		"Hold it to surrender: you stay in place and can't act until you hold it again.",
+		"With your hands up, downed or cuffed you can be searched with your yes, robbed or arrested.",
+	]],
+	["Radio", [
+		"Radios are issued to the police and EMS on duty; anyone else only has one if they took it.",
+		"Press F2 to open your radio: pick what you hear, which channel you talk on, and the volume.",
+		"Hold Caps Lock to talk on it. Hold V to talk to the people near you.",
+	]],
+	["Courier work", [
+		"Couriers move other players' cargo cases. Everything for it is on your phone: Jobs, Courier.",
+		"My cases lists your own cases: report one stolen, or buy a new one.",
+		"Hires shows offers to move cases. Accept, carry the cases to the customer's marker, and get paid on arrival.",
+	]],
+	["Grabbed", [
+		"GRAB on the Z menu takes hold of a player with hands up, surrendered or cuffed.",
+		"The one holding walks; they can use you as a human shield, put you in a car or let go.",
+		"Held? Mash the hands up key to struggle free once they're hurt or after a while.",
+	]],
+	["Gun shops", [
+		"The legal gun shop is the street building the black market left. A gun from its dealer carries a serial in your name.",
+		"A serial stays on the gun whoever holds it later, and police see your registered guns on your record.",
+		"The black market dealer and Lenny are in the old market downstairs. Nothing they sell has a serial.",
+	]],
+	["Licences", [
+		"Six weapon licences. Legal ones from Careers: Pistol, then Shotgun, then Rifle.",
+		"The legal line needs a clean record. An arrest, a felony or joining a gang takes every legal licence for good.",
+		"Illegal ones from the Dark web app: Explosives, Terror and Safecracking. Police never see them.",
+		"Each shop asks for the licence that covers what you buy.",
+	]],
+	["Lucky 14", [
+		"The casino downstairs, by the gardener in the sewers. The other side of the city does business there.",
+		"Only the Kastel network works down there. Other calls can't get through, and texts wait until you come back up.",
+		"Police radios and phones are jammed downstairs.",
+		"The cashiers keep a stash for what the bank refuses: guns, ammo, drugs and contraband.",
+	]],
+	["Reports and staff", [
+		"Something broken, or someone breaking the rules? Use the REPORT tab, or type /report in chat.",
+		"Say what you did, what you expected and what happened. Staff see where you were when you sent it.",
+	]],
+]
+
+var hood
+var net: Node
+var tab := "me"
+var _box: VBoxContainer
+var _page: VBoxContainer
+var _report_edit: LineEdit
+var _stats := {}                # the last `stats` answer
+var _debug_hint_shown := false
+var _Stats: Script              # views/stats.gd, for its number format
+
+
+func setup(api, net_in: Node) -> void:
+	hood = api
+	net = net_in
+	Engine.set_meta(&"hood_rp_main_menu", self)
+	var stats_path := (get_script() as Script).resource_path.get_base_dir().path_join("stats.gd")
+	if FileAccess.file_exists(stats_path):
+		_Stats = load(stats_path)
+	hood.ui.window(WINDOW, "HOOD RP", _build, {"width": 640, "on_open": _on_open, "on_close": _on_close})
+	net.on("stats", func(data: Variant) -> void:
+		if data is Dictionary and bool((data as Dictionary).get("ok", false)):
+			_stats = data
+			if _is_open() and tab == "me":
+				_refresh())
+	net.on("char_result", func(_d: Variant) -> void:
+		if _is_open() and tab == "me":
+			_refresh.call_deferred())   # views/id_card.gd stores the card first
+	net.active_changed.connect(func(on: bool) -> void:
+		if not on:
+			_stats = {}
+			hood.ui.close(WINDOW))
+
+
+func _exit_tree() -> void:
+	if Engine.has_meta(&"hood_rp_main_menu") and Engine.get_meta(&"hood_rp_main_menu") == self:
+		Engine.remove_meta(&"hood_rp_main_menu")
+
+
+# ------------------------------------------------------------------ for other views and the self-test
+
+func open_tab(which: String) -> void:
+	tab = which if _tab_known(which) else "me"
+	if _is_open():
+		_refresh()
+	else:
+		hood.ui.open(WINDOW)
+
+
+func is_open() -> bool:
+	return _is_open()
+
+
+# ------------------------------------------------------------------ keys
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not net.active:
+		return
+	var menu_key := InputMap.has_action(ACTION) and event.is_action_pressed(ACTION)
+	var report_key := InputMap.has_action(REPORT_ACTION) and event.is_action_pressed(REPORT_ACTION)
+	var me_key := InputMap.has_action(ME_ACTION) and event.is_action_pressed(ME_ACTION) and not event.is_echo()
+	if not menu_key and not report_key and not me_key:
+		return
+	if menu_key and _debug_menu_wants(event):
+		if not _debug_hint_shown:
+			_debug_hint_shown = true
+			hood.ui.toast(hood.t("Debug Tools are on, so %s opens the game's debug menu. The HOOD RP menu also opens with %s; move its key in CONTROLS.")
+				% [_key_text("main_menu", "F3"), _key_text("report", "F8")], 0)
+		return   # not handled: the game's debug menu takes it
+	var want := "report" if report_key and not menu_key else ("me" if me_key and not menu_key else "")
+	if _is_open():
+		if want == "" or tab == want:
+			hood.ui.close(WINDOW)
+		else:
+			_show(want)
+		get_viewport().set_input_as_handled()
+		return
+	if UIManager.is_chat_composing() or not UIManager.gameplay_has_focus() or _phone_typing():
+		return
+	get_viewport().set_input_as_handled()
+	open_tab(want if want != "" else tab)
+
+
+## The same press is the game's debug menu key and the game would open its debug window (Debug Tools on).
+func _debug_menu_wants(event: InputEvent) -> bool:
+	if not InputMap.has_action(GAME_DEBUG_ACTION) or not event.is_action_pressed(GAME_DEBUG_ACTION):
+		return false
+	return GameConfig != null and GameConfig.has_method(&"debug_tools_on") and bool(GameConfig.debug_tools_on())
+
+
+func _phone_typing() -> bool:
+	var keys = Engine.get_meta(&"hood_rp_phone_keys") if Engine.has_meta(&"hood_rp_phone_keys") else null
+	return keys != null and keys.has_method(&"typing") and bool(keys.typing())
+
+
+# ------------------------------------------------------------------ the window
+
+func _build(box: VBoxContainer, _w: Node) -> void:
+	_box = box
+
+
+func _on_open(_w: Node) -> void:
+	_refresh()
+	if tab == "me":
+		_ask_stats()
+
+
+func _on_close(_w: Node) -> void:
+	var binds := _binds()
+	if binds != null and binds.has_method(&"cancel_capture"):
+		binds.call(&"cancel_capture")
+	_report_edit = null
+
+
+func _show(which: String) -> void:
+	var binds := _binds()
+	if binds != null and binds.has_method(&"cancel_capture"):
+		binds.call(&"cancel_capture")
+	tab = which
+	_refresh()
+	if which == "me":
+		_ask_stats()
+
+
+func _ask_stats() -> void:
+	if net.active and net.feature_on("statistics"):
+		net.request("stats_get", {})
+
+
+func _refresh() -> void:
+	if not is_instance_valid(_box):
+		return
+	for child in _box.get_children():
+		_box.remove_child(child)
+		child.queue_free()
+	_report_edit = null
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 18)
+	for t: Array in TABS:
+		var b := _text_button(hood.t(String(t[1])), _show.bind(String(t[0])))
+		b.add_theme_color_override("font_color", UITheme.ACCENT_BRIGHT if tab == t[0] else UITheme.TEXT_MUTED)
+		head.add_child(b)
+	_box.add_child(head)
+	_box.add_child(hood.ui.rule())
+	_page = VBoxContainer.new()
+	_page.add_theme_constant_override("separation", 8)
+	_box.add_child(_page)
+	match tab:
+		"controls":
+			_controls_page()
+		"guide":
+			_guide_page()
+		"report":
+			_report_page()
+		_:
+			_me_page()
+	_box.add_child(hood.ui.rule())
+	var foot := HBoxContainer.new()
+	var hint := _label(hood.t("Out of character. %s or Esc closes") % _key_text("main_menu", "F3"), UITheme.FONT_SM,
+		UITheme.TEXT_MUTED)
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	foot.add_child(hint)
+	_box.add_child(foot)
+
+
+# ------------------------------------------------------------------ ME
+
+func _me_page() -> void:
+	var card := _own_card()
+	if card.is_empty():
+		_page.add_child(_head("Character", hood.t("No character yet")))
+	else:
+		_page.add_child(_head("Character", "%s %s" % [String(card.get("first", "?")), String(card.get("last", "?"))]))
+		if String(card.get("number", "")) != "":
+			_page.add_child(_label(hood.t("ID card number: %s") % String(card["number"]), UITheme.FONT_SM, UITheme.TEXT_DIM))
+	var id_view: Object = _meta(&"hood_rp_id_card")
+	var short := String(id_view.get(&"_desc_short")) if id_view != null and id_view.get(&"_desc_short") != null else ""
+	var sentence := String(id_view.get(&"_desc_text")) if id_view != null and id_view.get(&"_desc_text") != null else ""
+	if net.feature_on("intros"):
+		_page.add_child(_label(hood.t("HOW STRANGERS SEE YOU"), UITheme.FONT_SM, UITheme.TEXT_MUTED, true))
+		var desc := _label(sentence if sentence != "" else (short if short != "" else hood.t("No description yet.")),
+			UITheme.FONT_MD, UITheme.TEXT)
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc.custom_minimum_size = Vector2(560, 0)
+		_page.add_child(desc)
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 16)
+	if net.feature_on("intros"):
+		buttons.add_child(_text_button(hood.t("EDIT DESCRIPTION"), func() -> void:
+			hood.ui.close(WINDOW)
+			hood.ui.open(DESCRIBE_WINDOW)))
+	buttons.add_child(_text_button(hood.t("MY ID CARD (%s)") % _key_text("id_card", "F7"), func() -> void:
+		hood.ui.close(WINDOW)
+		var v: Object = _meta(&"hood_rp_id_card")
+		if v != null and v.has_method(&"open_own"):
+			v.call(&"open_own")))
+	_page.add_child(buttons)
+	_page.add_child(hood.ui.rule())
+	_page.add_child(_label(hood.t("YOUR NUMBERS"), UITheme.FONT_SM, UITheme.TEXT_MUTED, true))
+	if not net.feature_on("statistics"):
+		_page.add_child(_label(hood.t("Statistics are off on this server."), UITheme.FONT_SM, UITheme.TEXT_DIM))
+		return
+	var values: Dictionary = _stats.get("values", {}) if _stats.get("values") is Dictionary else {}
+	var units: Dictionary = _stats.get("units", {}) if _stats.get("units") is Dictionary else {}
+	if values.is_empty():
+		_page.add_child(_label(hood.t("Asking the server..."), UITheme.FONT_SM, UITheme.TEXT_DIM))
+		return
+	for s: Array in ME_STATS:
+		var id := String(s[0])
+		var row := HBoxContainer.new()
+		var name_label := _label(hood.t(String(s[1])), UITheme.FONT_MD, UITheme.TEXT)
+		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(name_label)
+		row.add_child(_label(_number(float(values.get(id, 0)), String(units.get(id, ""))), UITheme.FONT_MD,
+			UITheme.ACCENT_BRIGHT, true))
+		_page.add_child(row)
+	var achievements: Array = _stats.get("achievements", []) if _stats.get("achievements") is Array else []
+	if not achievements.is_empty():
+		var earned := achievements.filter(func(a: Variant) -> bool: return a is Dictionary and bool(a.get("earned", false))).size()
+		_page.add_child(_label(hood.t("Achievements earned: %d of %d") % [earned, achievements.size()], UITheme.FONT_SM,
+			UITheme.TEXT_DIM))
+	_page.add_child(_label(hood.t("Everything else is in the Services app on your phone."), UITheme.FONT_SM,
+		UITheme.TEXT_MUTED))
+
+
+func _number(value: float, unit: String) -> String:
+	if _Stats != null:
+		return String(_Stats.call(&"_format", value, unit))
+	return str(roundi(value))
+
+
+func _own_card() -> Dictionary:
+	var v: Object = _meta(&"hood_rp_id_card")
+	var mine: Variant = v.get(&"_mine") if v != null else null
+	return mine if mine is Dictionary else {}
+
+
+# ------------------------------------------------------------------ CONTROLS
+
+func _controls_page() -> void:
+	var intro := _label(hood.t("Every HOOD RP key and what it does. The function keys are shortcuts; this menu reaches the same screens. Debug Tools on? Then the game's debug menu keeps F3."),
+		UITheme.FONT_SM, UITheme.TEXT_DIM)
+	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	intro.custom_minimum_size = Vector2(560, 0)
+	_page.add_child(intro)
+	var hud: Object = _meta(&"hood_rp_voice_hud")   # views/voice_hud.gd: the mic test, nothing sent
+	if hud != null and hud.has_method(&"mic_test_box"):
+		_page.add_child(hud.call(&"mic_test_box"))
+		_page.add_child(hood.ui.rule())
+	var binds := _binds()
+	if binds == null or not binds.has_method(&"build_keys"):
+		_page.add_child(_label(hood.t("The keys list is not loaded."), UITheme.FONT_MD, UITheme.ERROR))
+		return
+	var keys := VBoxContainer.new()
+	keys.add_theme_constant_override("separation", 6)
+	keys.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll(420).add_child(keys)
+	binds.call(&"build_keys", keys, ABOUT)
+
+
+# ------------------------------------------------------------------ GUIDE
+
+func _guide_page() -> void:
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 10)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll(420).add_child(list)
+	for entry: Array in GUIDE:
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 2)
+		v.add_child(_label(hood.t(String(entry[0])).to_upper(), UITheme.FONT_MD, UITheme.ACCENT_BRIGHT, true))
+		for line: String in entry[1]:
+			var l := _label(hood.t(line), UITheme.FONT_SM, UITheme.TEXT)
+			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			l.custom_minimum_size = Vector2(540, 0)
+			v.add_child(l)
+		list.add_child(v)
+
+
+## The guide's topic titles, in order (for the self-test).
+func guide_titles() -> Array:
+	var out: Array = []
+	for entry: Array in GUIDE:
+		out.append(String(entry[0]))
+	return out
+
+
+# ------------------------------------------------------------------ REPORT
+
+func _report_page() -> void:
+	var text := _label(hood.t("Tell the staff about a problem: what you did, what you expected, what happened. They see where you were when you sent it. One line; send more for a longer report. /report in chat does the same."),
+		UITheme.FONT_MD, UITheme.TEXT)
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.custom_minimum_size = Vector2(560, 0)
+	_page.add_child(text)
+	_report_edit = LineEdit.new()
+	_report_edit.max_length = REPORT_MAX
+	_report_edit.placeholder_text = hood.t("pressed E at my door, expected it to open, it said Locked")
+	_report_edit.custom_minimum_size = Vector2(560, 0)
+	_report_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_report_edit.text_submitted.connect(func(_t: String) -> void: _send_report())
+	_page.add_child(_report_edit)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	row.add_child(_text_button(hood.t("SEND"), _send_report))
+	var also := _label(hood.t("Shortcut: %s") % _key_text("report", "F8"), UITheme.FONT_SM, UITheme.TEXT_MUTED)
+	also.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(also)
+	_page.add_child(row)
+	_report_edit.grab_focus.call_deferred()
+
+
+func _send_report() -> void:
+	if not is_instance_valid(_report_edit):
+		return
+	var body := _report_edit.text.strip_edges()
+	if body == "":
+		hood.ui.toast(hood.t("Write what happened first."), 2)
+		return
+	if UIManager == null or not UIManager.has_method(&"submit_player_chat"):
+		hood.ui.toast(hood.t("Type /report in chat instead."), 2)
+		return
+	UIManager.submit_player_chat("/report " + body.left(REPORT_MAX))   # the server answers with a toast
+	hood.log_info("main menu: report sent (%d characters)" % body.length(), MOD)
+	_report_edit.text = ""
+
+
+# ------------------------------------------------------------------ pieces (the game's own)
+
+func _is_open() -> bool:
+	var w = UIManager.find_window(WINDOW) if UIManager != null else null
+	return w != null and w.is_open
+
+
+func _tab_known(which: String) -> bool:
+	for t: Array in TABS:
+		if t[0] == which:
+			return true
+	return false
+
+
+func _binds() -> Object:
+	return _meta(&"hood_rp_binds")
+
+
+func _meta(key: StringName) -> Object:
+	var v: Variant = Engine.get_meta(key) if Engine.has_meta(key) else null
+	return v if v is Object and is_instance_valid(v) else null
+
+
+func _key_text(id: String, fallback: String) -> String:
+	var binds := _binds()
+	return String(binds.call(&"key_text", id)) if binds != null and binds.has_method(&"key_text") else fallback
+
+
+func _scroll(height: float) -> ScrollContainer:
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, height)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_page.add_child(scroll)
+	return scroll
+
+
+## Caption over a line, like the admin window's head.
+func _head(caption: String, line: String) -> Control:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	v.add_child(_label(hood.t(caption).to_upper(), UITheme.FONT_SM, UITheme.TEXT_MUTED, true))
+	var l := _label(line, UITheme.FONT_LG, UITheme.ACCENT_BRIGHT, true)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(l)
+	return v
+
+
+## The game's text button (UITheme.apply_text_button).
+func _text_button(text: String, on_press: Callable) -> Button:
+	var b := JuicyButton.new()
+	b.text = text
+	b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	b.focus_mode = Control.FOCUS_NONE
+	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	UITheme.apply_text_button(b, UITheme.FONT_MD)
+	b.add_theme_stylebox_override("focus", UITheme.empty())
+	b.pressed.connect(on_press)
+	return b
+
+
+func _label(text: String, size: int, color: Color, title := false) -> Label:
+	var l := UITheme.make_label(text, size, color, title)
+	l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
