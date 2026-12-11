@@ -106,6 +106,9 @@ const CHECKS := [
 	"economy_vault_list",
 	"economy_bank_clerk",
 	"economy_stocks",
+	"atm_patch_live",
+	"atm_balance_server",
+	"atm_refused",
 	"parking_pin",
 	"parking_attendant",
 	"parking_cars",
@@ -144,6 +147,7 @@ const CHECKS := [
 	"contraband_client_sort", "contraband_server",
 	"phonesnap_entry", "phonesnap_confirm", "phonesnap_server", "itemfacts_server", "itemfacts_lines",
 	"itemfacts_tooltip", "itemfacts_prompt_split",
+	"atm_withdraw",   # last: run_tester.py brings us beside an ATM
 ]
 ## --hood-rp-selftest-mode=officer: the tester's account is police (run_tester.py --officer put it on the roster as a
 ## Lieutenant); the police_* checks (parts/selftest_police.gd) test duty at the bank, then leave us standing there so
@@ -235,10 +239,10 @@ const NEEDS_JOIN := ["rp_active", "character", "phone_layout", "phone_apps", "te
 	"crypto_miner_tick", "crypto_state", "crypto_engine", "crypto_trade_refused_away", "crypto_police_hidden",
 	"contraband_client_sort", "contraband_server", "phonesnap_entry", "phonesnap_confirm", "phonesnap_server",
 	"itemfacts_server", "itemfacts_lines", "itemfacts_tooltip", "crypto_coin_key", "kastelapp_swap", "kastelapp_stash",
-	"kastelapp_exchange", "kastelapp_police"]
+	"kastelapp_exchange", "kastelapp_police", "atm_patch_live", "atm_balance_server", "atm_refused", "atm_withdraw"]
 ## Checks that live in another piece (parts/selftest_voice.gd, selftest_radio.gd, selftest_calls.gd): name prefix to
 ## the forwarder that runs them. voice_caps stays the last voice check, it uses up the server's voice rate cap.
-const FORWARDED := {"voice_": "_voice_check", "radio_": "_radio_check", "call_": "_calls_check", "plate_": "_plates_check", "trash_": "_trash_check", "cabbie_": "_taxi_check", "kastelnet_": "_kastelnet_check", "jobcore_": "_jobcore_check", "economy_": "_economy_check", "power_": "_power_check", "case_": "_cases_check", "police_": "_police_check", "surrender_": "_surrender_check", "kidnap_": "_kidnap_check", "menu_": "_menu_check", "interact_": "_interact_check", "underground_": "_underground_check", "darkweb_": "_darkweb_check", "services_": "_services_check", "bodybag_": "_bodybag_check", "parking_": "_parking_check", "weapons_": "_licences_check", "printers_": "_printers_check", "stocks_": "_stocks_check", "crypto_": "_crypto_check", "contraband_": "_contraband_check", "phonesnap_": "_phonesnap_check", "itemfacts_": "_itemfacts_check", "kastelapp_": "_kastelapp_check"}
+const FORWARDED := {"voice_": "_voice_check", "radio_": "_radio_check", "call_": "_calls_check", "plate_": "_plates_check", "trash_": "_trash_check", "cabbie_": "_taxi_check", "kastelnet_": "_kastelnet_check", "jobcore_": "_jobcore_check", "economy_": "_economy_check", "power_": "_power_check", "case_": "_cases_check", "police_": "_police_check", "surrender_": "_surrender_check", "kidnap_": "_kidnap_check", "menu_": "_menu_check", "interact_": "_interact_check", "underground_": "_underground_check", "darkweb_": "_darkweb_check", "services_": "_services_check", "bodybag_": "_bodybag_check", "parking_": "_parking_check", "weapons_": "_licences_check", "printers_": "_printers_check", "stocks_": "_stocks_check", "crypto_": "_crypto_check", "contraband_": "_contraband_check", "phonesnap_": "_phonesnap_check", "itemfacts_": "_itemfacts_check", "kastelapp_": "_kastelapp_check", "atm_": "_atm_check"}
 ## Admin checks run_tester.py takes part in: it watches the mods log for "admin step <token> <step> [args]" lines and
 ## then edits rp_admin/staff.json (staff_mod, unstaff) or writes an admin_*.json command file (bring, file_announce,
 ## file_ban). It also checks the server log for the admin_refused / admin_action / admin_command rows afterwards.
@@ -1472,6 +1476,16 @@ func _police_check(check: String) -> Dictionary:
 		node.set(&"step_fn", _step)
 		node.set(&"has_token", _announce_token != "")
 	return await _piece_check("selftest_police", check)
+
+
+## parts/selftest_atm.gd (G12, the ATMs on the vault). atm_withdraw needs our run_tester.py step line (the bring
+## to an ATM): handed over first, as for the police checks.
+func _atm_check(check: String) -> Dictionary:
+	var node: Object = _view("selftest_atm")
+	if node != null:
+		node.set(&"step_fn", _step)
+		node.set(&"has_token", _announce_token != "")
+	return await _piece_check("selftest_atm", check)
 
 
 ## parts/selftest_surrender.gd.
