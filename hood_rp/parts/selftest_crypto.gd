@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for Crypto (client parts/miners.gd, views/crypto.gd and views/banker.gd, server modules/crypto.gd),
-## run by parts/selftest.gd. MIT License, Copyright (c) 2026 Rekington. Docs: docs/crypto.md.
+## run by parts/selftest.gd. Copyright (c) 2026 Rekington. Docs: docs/crypto.md.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check(). Every check skips while the server has `crypto` off.

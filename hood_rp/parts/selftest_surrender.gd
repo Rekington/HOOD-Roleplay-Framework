@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for surrender (hold H; server modules/hands_up.gd, client views/hands_up.gd, docs/robbery.md
-## "Surrender"), run by parts/selftest.gd through its has_check and run_check. MIT, by Rekington. Same shape as
+## "Surrender"), run by parts/selftest.gd through its has_check and run_check. By Rekington. All rights reserved (private test build, see LICENSE). Same shape as
 ## parts/selftest_trash.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers

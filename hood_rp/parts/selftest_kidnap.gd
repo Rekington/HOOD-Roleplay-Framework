@@ -1,7 +1,7 @@
 extends Node
 ## Tester checks for hands up (walk only) and grabbing (server modules/hands_up.gd and kidnap.gd, client
 ## views/hands_up.gd and kidnap.gd, docs/robbery.md "Hands up", docs/kidnap.md), run by parts/selftest.gd through its
-## has_check and run_check. MIT, by Rekington. Same shape as parts/selftest_surrender.gd.
+## has_check and run_check. By Rekington. All rights reserved (private test build, see LICENSE). Same shape as parts/selftest_surrender.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check(). The tester is alone on the server, so a real grab (it needs a second player) is out of reach; these

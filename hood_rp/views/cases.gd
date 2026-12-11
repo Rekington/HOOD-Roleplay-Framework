@@ -1,5 +1,5 @@
 extends Node
-## Cargo cases and courier hires on the client (features `cargo_cases`, `courier_hire`). MIT, by Rekington.
+## Cargo cases and courier hires on the client (features `cargo_cases`, `courier_hire`). By Rekington. All rights reserved (private test build, see LICENSE).
 ## Server side: hood_rp_server/modules/cases.gd and courier_hire.gd (message shapes there). Design: docs/cases.md.
 ## Shows and asks only: the server checks every request.
 ##

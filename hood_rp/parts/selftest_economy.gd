@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the Economy app's four categories (views/bank_app.gd, server modules/economy.gd), run by
-## parts/selftest.gd. MIT, by Rekington. Design: docs/research/jobs_rework/5-economy-app.md. Same shape as
+## parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Design: docs/research/jobs_rework/5-economy-app.md. Same shape as
 ## parts/selftest_calls.gd.
 ##
 ## Inert for players: it does anything only when the game was started with --hood-rp-selftest, and only answers

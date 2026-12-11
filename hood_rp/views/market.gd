@@ -1,5 +1,5 @@
 extends Node
-## The two phone markets' screens, drawn inside other apps. Copyright (c) 2026 Rekington. MIT licence.
+## The two phone markets' screens, drawn inside other apps. Copyright (c) 2026 Rekington. All rights reserved (private test build, see LICENSE).
 ## Server: hood_rp_server/modules/market.gd (it decides everything); design and test list: docs/market.md.
 ##   - "legal": the Market, Economy > Market (views/bank_app.gd; it was in Contacts until 2026-12-08).
 ##   - "black": the Black Market, Dark web > Black Market (views/darkweb.gd, feature `darkweb`).

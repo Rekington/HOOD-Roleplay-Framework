@@ -1,5 +1,5 @@
 extends Node
-## Phone calls, client side (server feature `voice_calls`, with `voice`). MIT, by Rekington. Shows and asks; the
+## Phone calls, client side (server feature `voice_calls`, with `voice`). By Rekington. All rights reserved (private test build, see LICENSE). Shows and asks; the
 ## server (hood_rp_server modules/calls.gd) decides everything. Design: docs/research/voice_radio_admin.md, part A
 ## 4.5 and part B 5. See docs/calls.md.
 ##

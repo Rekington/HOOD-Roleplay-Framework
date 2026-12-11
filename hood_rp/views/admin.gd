@@ -1,5 +1,5 @@
 extends Node
-## Admin menu, client side (F9). MIT, by Rekington. Design: docs/research/voice_radio_admin.md part C section 1.
+## Admin menu, client side (F9). By Rekington. All rights reserved (private test build, see LICENSE). Design: docs/research/voice_radio_admin.md part C section 1.
 ## Server: hood_rp_server modules/staff.gd (who is staff) and modules/admin_actions.gd (every action, every check).
 ##
 ## Shows and asks; never decides. The server sends `admin_me` {role, ops} (on join, when staff.json changes, and

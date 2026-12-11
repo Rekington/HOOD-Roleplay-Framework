@@ -1,5 +1,5 @@
 extends Node
-## HOOD RP keys: one place for every key the mod listens to. MIT, by Rekington.
+## HOOD RP keys: one place for every key the mod listens to. By Rekington. All rights reserved (private test build, see LICENSE).
 ## Design: docs/research/voice_radio_admin.md part C section 2.
 ##
 ## At start each action in ACTIONS becomes a real InputMap action "hood_rp_<id>" (InputMap.add_action is allowed at

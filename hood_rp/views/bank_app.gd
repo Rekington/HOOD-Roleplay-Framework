@@ -1,6 +1,6 @@
 extends Node
 ## The phone's Economy app on HOOD RP servers (2026-12-08: the Bank app became Economy; 2026-12-09: four categories).
-## Copyright (c) 2026 Rekington. MIT licence. Design and test lists: docs/vault_bank.md, docs/market.md,
+## Copyright (c) 2026 Rekington. All rights reserved (private test build, see LICENSE). Design and test lists: docs/vault_bank.md, docs/market.md,
 ## docs/phones.md, docs/research/jobs_rework/5-economy-app.md.
 ## On an RP server the vanilla Bank icon is hidden (views/phone_layout.gd HIDDEN_ON_RP) and this app takes its place,
 ## with the vanilla Bank glyph, so the phone keeps nine icons. Off RP the Bank icon and its vanilla page are back.

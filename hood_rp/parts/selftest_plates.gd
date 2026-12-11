@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for car keys and licence plates (views/plates.gd, server modules/plates.gd), run by
-## parts/selftest.gd. MIT, by Rekington. Design: docs/research/car_keys_plates.md. Same shape as
+## parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Design: docs/research/car_keys_plates.md. Same shape as
 ## parts/selftest_calls.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers

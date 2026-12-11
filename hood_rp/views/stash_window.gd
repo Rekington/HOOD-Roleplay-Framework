@@ -1,5 +1,5 @@
 extends Node
-## The illegal vault ("the stash") at the casino downstairs (docs/underground.md). MIT, by Rekington. The same window
+## The illegal vault ("the stash") at the casino downstairs (docs/underground.md). By Rekington. All rights reserved (private test build, see LICENSE). The same window
 ## as the bank vault (views/vault_window.gd): a grid of the game's own inventory slots for the stash and, under it,
 ## your pockets. It opens from the cashier's banker list (views/banker.gd "Illegal vault") with stash_open; the server
 ## (hood_rp_server modules/underground.gd) answers only at the cashier's counter, and closes it once you walk away.

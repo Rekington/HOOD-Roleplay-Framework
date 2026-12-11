@@ -1,5 +1,5 @@
 extends Node
-## Crypto miners on this client (server: hood_rp_server modules/crypto.gd, feature `crypto`). MIT License,
+## Crypto miners on this client (server: hood_rp_server modules/crypto.gd, feature `crypto`). All rights reserved (private test build, see LICENSE).,
 ## Copyright (c) 2026 Rekington. Docs: docs/crypto.md.
 ##
 ## - Registers the items hood_rp_miner_small / _medium / _large, derived from the game's money printers, the same way

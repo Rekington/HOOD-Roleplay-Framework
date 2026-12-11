@@ -1,6 +1,6 @@
 extends Node
 ## EMS screens inside the Police app (feature switch `ems`; server: hood_rp_server modules/ems.gd, design in
-## docs/ems.md). MIT, by Rekington. Not an app of its own: the phone keeps its nine icons and Police lives inside
+## docs/ems.md). By Rekington. All rights reserved (private test build, see LICENSE). Not an app of its own: the phone keeps its nine icons and Police lives inside
 ## Contacts, so views/police.gd draws an "EMS" row on its home screen (add_rows) and hands its screen to this view
 ## whenever its mode starts with "ems" (fill, back). Engine meta `hood_rp_ems_view`.
 ##

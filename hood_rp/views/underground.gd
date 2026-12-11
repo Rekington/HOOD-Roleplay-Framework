@@ -1,5 +1,5 @@
 extends Node
-## The phone on the Kastel network downstairs at the casino (docs/underground.md). MIT, by Rekington.
+## The phone on the Kastel network downstairs at the casino (docs/underground.md). By Rekington. All rights reserved (private test build, see LICENSE).
 ## The server (hood_rp_server modules/underground.gd) sends underground_state {inside, network, jammed, text} when you
 ## go downstairs, when you go on or off duty there, and when you come back up. Downstairs the casino is the Kastel
 ## network's own area: the phone switches to it. A layer over the phone's screen (the phone's own screen root,

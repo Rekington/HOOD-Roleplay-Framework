@@ -1,6 +1,6 @@
 extends Node
 ## Cuffs, client side (docs/cuffs.md; server: hood_rp_server modules/cuffs.gd, which decides everything). Copyright
-## (c) 2026 Rekington. MIT licence. Follows the server's `police` feature switch.
+## (c) 2026 Rekington. All rights reserved (private test build, see LICENSE). Follows the server's `police` feature switch.
 ##
 ## - Z radial (views/interact.gd), aimed at a player: CUFF / UNCUFF sends cuff {target}. The server checks that you are
 ##   an officer on duty, that they have their hands up or are down, the distance, and answers with an alert.

@@ -1,5 +1,5 @@
 extends Node
-## Tester checks for HOOD RP voice (parts/voice.gd, server modules/voice.gd), run by parts/selftest.gd. MIT, by
+## Tester checks for HOOD RP voice (parts/voice.gd, server modules/voice.gd), run by parts/selftest.gd. All rights reserved, by
 ## Rekington. Design: docs/research/voice_radio_admin.md, part A 5 (echo mode).
 ##
 ## Inert for players: it only answers run_check(), which the selftest calls when the game was started with

@@ -1,5 +1,5 @@
 extends Node
-## Police and EMS jobs in the service apps (client). Copyright (c) 2026 Rekington. MIT licence. Server: hood_rp_server
+## Police and EMS jobs in the service apps (client). Copyright (c) 2026 Rekington. All rights reserved (private test build, see LICENSE). Server: hood_rp_server
 ## modules/police_jobs.gd; design and test list: docs/police_jobs.md.
 ##
 ## Not an app of its own: views/police.gd puts these rows in its Job Listings section while the officer is on duty, by

@@ -1,6 +1,6 @@
 extends Node
 ## Kidnapping and escorts, client side (docs/kidnap.md; server: hood_rp_server modules/kidnap.gd, which decides
-## everything). Copyright (c) 2026 Rekington. MIT licence. Shows and asks.
+## everything). Copyright (c) 2026 Rekington. All rights reserved (private test build, see LICENSE). Shows and asks.
 ##
 ## - Z radial (views/interact.gd add()), aimed at a player: GRAB sends kidnap {op: "grab", target}. While you hold
 ##   someone the entry reads RELEASE (the same request lets go), and HUMAN SHIELD / SHIELD OFF (op "shield") and

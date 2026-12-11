@@ -1,6 +1,6 @@
 extends Node
 ## Give up while downed, client side (server: hood_rp_server modules/downed.gd `_on_give_up`; docs/downed.md).
-## MIT, by Rekington. Shows and asks; the server decides.
+## By Rekington. All rights reserved (private test build, see LICENSE). Shows and asks; the server decides.
 ##
 ## Down outside a heist (Player.is_session_downed) for `give_up_after` seconds (the server says how long with
 ## `downed_state` when you go down; 30 by default): the game's own toast says "Hold R to give up and respawn.". Holding

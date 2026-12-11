@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the Services app (views/stats.gd) and calls for service (server modules/service_calls.gd), run
-## by parts/selftest.gd. MIT, by Rekington. Design: docs/services.md. Same shape as parts/selftest_kastel.gd.
+## by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Design: docs/services.md. Same shape as parts/selftest_kastel.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check().

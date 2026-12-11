@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for police duty at the bank and city gear (server modules/police.gd), run by parts/selftest.gd in
-## officer mode. MIT, by Rekington. Same shape as parts/selftest_plates.gd.
+## officer mode. By Rekington. All rights reserved (private test build, see LICENSE). Same shape as parts/selftest_plates.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check(). Needs feature `police`, the tester's account on the roster as a Lieutenant (run_tester.py --officer:

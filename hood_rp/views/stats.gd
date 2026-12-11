@@ -1,6 +1,6 @@
 extends Node
 ## Services app on the in-game phone (v0.2.104; it was the Statistics app and keeps its id `hood_rp_stats` and icon
-## slot, so the phone keeps nine icons). MIT, by Rekington. Design: docs/services.md. Drawn like the Leases app
+## slot, so the phone keeps nine icons). By Rekington. All rights reserved (private test build, see LICENSE). Design: docs/services.md. Drawn like the Leases app
 ## (phone_row.gd: a glyph, a title over a dim line, a chip). It only asks and shows; the server decides everything.
 ##
 ## The first page has four sections:

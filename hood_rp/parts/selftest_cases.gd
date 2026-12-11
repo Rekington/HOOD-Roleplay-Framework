@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for cargo cases and courier hires (views/cases.gd, parts/binds.gd, server modules/cases.gd and
-## courier_hire.gd), run by parts/selftest.gd. MIT, by Rekington. Same shape as parts/selftest_calls.gd.
+## courier_hire.gd), run by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Same shape as parts/selftest_calls.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check(). Checks that need a server feature skip (with the reason) while that feature is off.

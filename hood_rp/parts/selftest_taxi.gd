@@ -1,7 +1,7 @@
 extends Node
 ## Tester checks for player taxis (server modules/taxi.gd, docs/taxi.md "Listings, price levels and free rides"),
 ## run by parts/selftest.gd through its has_check and run_check (prefix cabbie_; taxi_ was taken by an older check).
-## MIT, by Rekington. Same shape as parts/selftest_trash.gd.
+## By Rekington. All rights reserved (private test build, see LICENSE). Same shape as parts/selftest_trash.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check(). Nothing here changes the world: a refused request changes nothing, and anything that did go through

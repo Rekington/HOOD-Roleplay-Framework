@@ -1,6 +1,6 @@
 extends Node
 ## Car keys and licence plates on the client (feature switch `car_keys`; server: hood_rp_server modules/plates.gd,
-## design in docs/research/car_keys_plates.md). MIT, by Rekington. It only shows and asks; the server decides.
+## design in docs/research/car_keys_plates.md). By Rekington. All rights reserved (private test build, see LICENSE). It only shows and asks; the server decides.
 ##
 ## Not an app of its own (the phone keeps its nine icons):
 ## - Look prompt: looking at any part of a plated car (a door, the trunk, the hood: the car's own Interactables) puts

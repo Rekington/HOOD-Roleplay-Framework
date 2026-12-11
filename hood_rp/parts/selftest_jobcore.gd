@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the job core of the jobs rework (server modules/job_levels.gd, job_tools.gd, job_depots.gd,
-## data/job_kinds.gd), run by parts/selftest.gd. MIT, by Rekington. Design:
+## data/job_kinds.gd), run by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Design:
 ## docs/research/jobs_rework/7-build-contract.md, "B4 Job core". Same shape as parts/selftest_calls.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers

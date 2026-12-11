@@ -1,5 +1,5 @@
 extends RefCounted
-## What the Coming soon app shows (views/phone_layout.gd). MIT, by Rekington. One entry per feature, in order of
+## What the Coming soon app shows (views/phone_layout.gd). By Rekington. All rights reserved (private test build, see LICENSE). One entry per feature, in order of
 ## state. Each says what works in the game today, what is being tested right now, and what is left. Keep it true:
 ## update it with every dev cycle note (docs/devcycle) and test run. Lines are player facing and semantic only.
 ##

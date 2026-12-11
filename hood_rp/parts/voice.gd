@@ -1,5 +1,5 @@
 extends Node
-## HOOD RP voice, client side (Phase 2: transport and proximity voice; server feature `voice`). MIT, by Rekington.
+## HOOD RP voice, client side (Phase 2: transport and proximity voice; server feature `voice`). By Rekington. All rights reserved (private test build, see LICENSE).
 ## Design: docs/research/voice_radio_admin.md, part A. The server (hood_rp_server modules/voice.gd) decides who hears
 ## whom; this file only captures, sends, receives and plays.
 ##

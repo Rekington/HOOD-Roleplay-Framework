@@ -1,5 +1,5 @@
 extends Node
-## The HOOD RP menu (F3). MIT, by Rekington. Design: docs/research/menus_voice_hud_and_kastel_quest.md section 1.
+## The HOOD RP menu (F3). By Rekington. All rights reserved (private test build, see LICENSE). Design: docs/research/menus_voice_hud_and_kastel_quest.md section 1.
 ##
 ## The one form menu (docs/interact_menu.md "Where everything lives"): out of character things that are better as a
 ## form. What your character does in the world is on the phone, on the Z radial or on a key of its own (H, L, F2,

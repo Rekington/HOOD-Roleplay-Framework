@@ -1,5 +1,5 @@
 extends Node
-## Body bags, client side (server: hood_rp_server modules/body_bags.gd, docs/body_bags.md). MIT, by Rekington.
+## Body bags, client side (server: hood_rp_server modules/body_bags.gd, docs/body_bags.md). By Rekington. All rights reserved (private test build, see LICENSE).
 ## Asks only; the server checks the duty, the distance and the body.
 ##
 ## - Z at a dead NPC body (no player in front) while the server says we may bag (`body_bag_state` {can_bag}: police on

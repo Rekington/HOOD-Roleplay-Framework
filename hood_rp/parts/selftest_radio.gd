@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the HOOD RP police and EMS radio (views/radio.gd, parts/voice.gd, server modules/radio.gd and
-## modules/voice.gd), run by parts/selftest.gd. MIT, by Rekington. Design: docs/research/voice_radio_admin.md part B 7.
+## modules/voice.gd), run by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Design: docs/research/voice_radio_admin.md part B 7.
 ##
 ## Inert for players: it only answers run_check(), which the selftest calls when the game was started with
 ## --hood-rp-selftest; it listens to the server's radio messages only then. Needs the server features voice and

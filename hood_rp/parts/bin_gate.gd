@@ -1,5 +1,5 @@
 extends Node
-## Dumpster window gate (feature `job_tools`, server modules/job_tools.gd, docs/job_tools.md "Bins"). MIT, by
+## Dumpster window gate (feature `job_tools`, server modules/job_tools.gd, docs/job_tools.md "Bins"). All rights reserved, by
 ## Rekington. It only shows less; the server decides.
 ##
 ## E on a dumpster: the game opens the loot window on this client at once (gameplay/interactable.gd `activate_local`,

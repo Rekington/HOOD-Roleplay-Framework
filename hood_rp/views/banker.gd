@@ -1,6 +1,6 @@
 extends Node
 ## Banker conversation (docs/underground.md, design: docs/research/menus_voice_hud_and_kastel_quest.md section 9).
-## MIT, by Rekington. Talking to a banker NPC (E) opens a short list of what that banker offers, drawn like the
+## By Rekington. All rights reserved (private test build, see LICENSE). Talking to a banker NPC (E) opens a short list of what that banker offers, drawn like the
 ## interact menu (views/interact.gd): the game's window, its item rows and JuicyButton sounds.
 ##
 ## The server opens it: banker_open {kind}. Kinds:

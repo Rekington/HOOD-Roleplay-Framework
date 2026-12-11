@@ -1,5 +1,5 @@
 extends Node
-## Voice on screen (client only): you can see that your mic works and who you hear. MIT, by Rekington.
+## Voice on screen (client only): you can see that your mic works and who you hear. By Rekington. All rights reserved (private test build, see LICENSE).
 ## Design: docs/research/menus_voice_hud_and_kastel_quest.md section 6 and the answers from Rekington under it.
 ## Reads parts/voice.gd (sending, mic_level, heard), views/radio.gd (talkers, state), views/calls.gd (last_state)
 ## and parts/names.gd (name_of_peer, knows_peer, sees_peer). It sends nothing and decides nothing.

@@ -1,5 +1,5 @@
 extends Node
-## Tester checks for HOOD RP phone calls (views/calls.gd, server modules/calls.gd), run by parts/selftest.gd. MIT, by
+## Tester checks for HOOD RP phone calls (views/calls.gd, server modules/calls.gd), run by parts/selftest.gd. All rights reserved, by
 ## Rekington. Design: docs/research/voice_radio_admin.md, part B 7. Same shape as parts/selftest_voice.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers

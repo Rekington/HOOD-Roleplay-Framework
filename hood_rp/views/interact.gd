@@ -1,5 +1,5 @@
 extends Node
-## The Z radial: RP actions on another player (docs/interact_menu.md). MIT, by Rekington. Design:
+## The Z radial: RP actions on another player (docs/interact_menu.md). By Rekington. All rights reserved (private test build, see LICENSE). Design:
 ## docs/research/menus_voice_hud_and_kastel_quest.md sections 2 and 3.
 ##
 ## - Z (hold): the RP actions radial, aimed at the player you look at (within REACH metres, in front of the camera).

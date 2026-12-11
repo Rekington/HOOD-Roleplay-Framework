@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the weapon and tool licences (server modules/careers.gd, data/weapon_licences.gd; design in
-## docs/careers.md "Weapon and tool licences"), run by parts/selftest.gd. MIT, by Rekington. Same shape as
+## docs/careers.md "Weapon and tool licences"), run by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Same shape as
 ## parts/selftest_jobcore.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers

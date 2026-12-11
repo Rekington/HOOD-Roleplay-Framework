@@ -1,6 +1,6 @@
 extends Node
 ## Stocks and Shares (legal): the window the bank clerk's banker list opens (views/banker.gd "STOCKS AND SHARES").
-## MIT License, Copyright (c) 2026 Rekington. Server: hood_rp_server modules/stocks.gd. Docs: docs/stocks.md.
+## Copyright (c) 2026 Rekington. Server: hood_rp_server modules/stocks.gd. Docs: docs/stocks.md.
 ##
 ## Shows what the server sends and asks only:
 ##   stocks_open {} -> stocks_state {ok, at_counter, day, fee, min_fee, cash, total, companies, news} or {ok: false,

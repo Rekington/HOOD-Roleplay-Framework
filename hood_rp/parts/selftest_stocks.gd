@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for Stocks and Shares (client views/shares.gd and views/banker.gd, server modules/stocks.gd and
-## data/price_engine.gd), run by parts/selftest.gd. MIT License, Copyright (c) 2026 Rekington. Docs: docs/stocks.md.
+## data/price_engine.gd), run by parts/selftest.gd. Copyright (c) 2026 Rekington. Docs: docs/stocks.md.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check(). Every check skips while the server has `stocks` off.

@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the trash shift (server modules/trash_shift.gd, docs/trash_shift.md), run by parts/selftest.gd
-## through its has_check and run_check. MIT, by Rekington. Same shape as parts/selftest_calls.gd.
+## through its has_check and run_check. By Rekington. All rights reserved (private test build, see LICENSE). Same shape as parts/selftest_calls.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check(). Nothing here changes the world: a shift the tester clocks on is clocked off again at once.

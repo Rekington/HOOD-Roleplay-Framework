@@ -1,7 +1,7 @@
 extends Node
 ## Tester checks for the RP menus (views/interact.gd: the Z radial, and no second home for "self" rows since F5 folded
 ## into the F3 menu; views/jobs_levels.gd: the courier's cases and hires pages in the phone's Jobs app), run by
-## parts/selftest.gd. MIT, by Rekington. Design:
+## parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Design:
 ## docs/interact_menu.md, docs/research/menus_voice_hud_and_kastel_quest.md sections 2 and 3. Same shape as
 ## parts/selftest_economy.gd.
 ##

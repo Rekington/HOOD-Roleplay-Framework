@@ -1,5 +1,5 @@
 extends Node
-## Police, EMS and street radio, client side (Phase 3, server feature `voice_radio`). MIT, by Rekington.
+## Police, EMS and street radio, client side (Phase 3, server feature `voice_radio`). By Rekington. All rights reserved (private test build, see LICENSE).
 ## Design: docs/research/voice_radio_admin.md part B (phase 1). Server: hood_rp_server modules/radio.gd, which decides
 ## everything (who has a working radio, which channels, who may talk); this file shows and asks.
 ##

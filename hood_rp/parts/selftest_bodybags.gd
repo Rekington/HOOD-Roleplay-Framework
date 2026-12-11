@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for body bags (server modules/body_bags.gd, docs/body_bags.md), run by parts/selftest.gd through
-## its has_check and run_check. MIT, by Rekington. Same shape as parts/selftest_trash.gd.
+## its has_check and run_check. By Rekington. All rights reserved (private test build, see LICENSE). Same shape as parts/selftest_trash.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check(). Nothing here changes the world: no body is bagged (the tester stands at the bank; bodies now stay
