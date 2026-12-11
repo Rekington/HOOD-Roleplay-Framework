@@ -1,6 +1,6 @@
 extends Node
-## Tester checks for printers and miners as Black Market contraband (server modules/market.gd and
-## modules/contraband.gd, client views/market.gd and views/police.gd), run by parts/selftest.gd. MIT License,
+## Tester checks for printers and miners as Black Market contraband, searches and seizure rewards (server
+## modules/market.gd and modules/contraband.gd, client views/market.gd and views/police.gd), run by parts/selftest.gd. MIT License,
 ## Copyright (c) 2026 Rekington. Docs: docs/market.md "Printers and miners", docs/police.md "Searches".
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
@@ -12,7 +12,9 @@ extends Node
 ##                           market view.
 ##   contraband_server       contraband_selftest: the server's own checks all pass: black_market_only (classify),
 ##                           legal_refused, kept_listings (a printer and, with crypto on, a miner always on the Black
-##                           Market), kept_never_expires, seized_kinds (police seize printers and miners).
+##                           Market), kept_never_expires, found_kinds (a search finds printers, miners, guns and drugs
+##                           with their reward kind, and not legal goods), reward_rules (no reward for your own goods,
+##                           from police, the same goods twice, a gun serial twice or past the hourly cap).
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
@@ -20,7 +22,8 @@ const CHECKS := ["contraband_client_sort", "contraband_server"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const WAIT := 8.0
 const SIZES := ["small", "medium", "large"]
-const SERVER_CHECKS := ["black_market_only", "legal_refused", "kept_listings", "kept_never_expires", "seized_kinds"]
+const SERVER_CHECKS := ["black_market_only", "legal_refused", "kept_listings", "kept_never_expires", "found_kinds",
+	"reward_rules"]
 
 var hood
 var net: Node

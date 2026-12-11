@@ -31,5 +31,6 @@ Problems that aren't in a check: start the line with `EXTRA`.
 
 ## Credits
 
-HOOD RP by Rekington, MIT licence (see LICENSE). Thanks to JuCyCaaT for the HOOD Mod Loader and its Dedicated
+HOOD RP by Rekington. This test build is private, all rights reserved (see LICENSE); HOOD RP becomes MIT when it is
+released to the public. Thanks to JuCyCaaT for the HOOD Mod Loader and its Dedicated
 Server mode, and to AOZ for HOOD, built on the Godot engine.

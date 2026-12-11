@@ -26,7 +26,9 @@ extends Node
 ##   fine     a few fines inside that offence's range; pick one to give the ticket
 ##   arrest   players near the officer with WARRANT / CAUGHT chips; pick one to arrest
 ##   search   (2026-12-11) "The nearest vehicle" (op search_car) then players near the officer; pick one (op search
-##            {target}). The server needs cause (cuffed, wanted, caught), seizes printers and miners and names the rest
+##            {target}). The server needs cause (cuffed, wanted, caught) and answers police_search
+##   found    what the search turned up (police_search rows): SEIZE on each (op seize {search, row}), SEIZED once taken.
+##            Nothing is taken unless the officer taps it; a seizure may pay a city reward (police_result says)
 ##   mine     my unpaid tickets and warrants; pick one to pay from pocket cash
 ##   check    the phone checking its owner (police_phone from the server): big words, game sounds, then home
 ##   ranks    the rank ladder and what each rank unlocks at the armoury (officers)
@@ -168,6 +170,7 @@ var _nearby: Array = []              # last police_nearby players
 var _ranges := {"ticket_range": 5.0, "arrest_range": 3.0}   # metres, from police_nearby
 var _mode := "home"
 var _target := {}                    # the player picked for a ticket or arrest
+var _found := {}                     # the last police_search: {id, kind, who, rows: [{row, item, name, count, where, why, kind, seized}], left}
 var _offence := {}                   # the offence picked
 var _status := ""
 var _restricted := false
@@ -230,6 +233,7 @@ func setup(api, net_in: Node) -> void:
 			_on_rp_changed())
 	net.on("police_state", _on_state)
 	net.on("police_nearby", _on_nearby)
+	net.on("police_search", _on_found)
 	net.on("police_result", _on_result)
 	net.on("police_phone", _on_phone_check)
 	net.on("police_roster", _on_roster)
@@ -286,7 +290,7 @@ func _on_back(_page: Control, _phone) -> bool:
 			return true
 		"ticket", "arrest", "search", "mine", "ranks", "roster", "promos", "teams", "warrants", "incident", "jobs_done":
 			_mode = "home"
-		"bodycam":
+		"bodycam", "found":
 			_mode = "home"
 		"promote":
 			_open_roster()
@@ -380,13 +384,22 @@ func _on_state(data: Variant) -> void:
 	if _on() and _check.is_empty() and bool(_state.get("officer", false)) != was_officer 			and bool(_state.get("officer", false)) != _device_locked:
 		_device_hold = _device_locked   # a check is coming: switch apps at its flip step, not now
 		_await_until = Time.get_ticks_msec() + int(AWAIT_CHECK * 1000.0)
-	if not bool(_state.get("officer", false)) and _mode in ["ticket", "offence", "fine", "arrest", "search", "ranks", "roster",
+	if not bool(_state.get("officer", false)) and _mode in ["ticket", "offence", "fine", "arrest", "search", "found", "ranks", "roster",
 			"promote", "promos", "promo", "teams", "team", "team_pick", "warrants", "incident", "incident_text",
 			"jobs_done", "bodycam"] or (not bool(_state.get("officer", false)) \
 			and (_mode.begins_with("ems") or _mode.begins_with("orders"))):
 		_mode = "home"
 	_apply_duty()
 	_apply_device()
+	_refresh()
+
+
+## A search's finds (server police.gd _search / _search_car / _seize): opens the FOUND screen.
+func _on_found(data: Variant) -> void:
+	if not data is Dictionary or (data as Dictionary).is_empty():
+		return
+	_found = data
+	_mode = "found"
 	_refresh()
 
 
@@ -819,6 +832,8 @@ func _fill(entry: Dictionary) -> void:
 			_fill_jobs_done(entry)
 		"bodycam":
 			_fill_bodycam(entry)
+		"found":
+			_fill_found(entry)
 		_:
 			if _mode.begins_with("orders") and _jobs_view() != null:
 				_jobs_view().call(&"fill", entry, _mode)
@@ -997,7 +1012,7 @@ func _report_rows() -> Array:
 		_row(&"news", hood.t("Ticket"), hood.t("A player near you"), hood.t("FINE"), CHIP_YELLOW, _go_nearby.bind("ticket")),
 		_row(&"lock", hood.t("Arrest"), hood.t("Warrant, or caught at a crime"), hood.t("JAIL"), CHIP_BAD,
 			_go_nearby.bind("arrest")),
-		_row(&"person", hood.t("Search"), hood.t("A person or the nearest vehicle: cuffed, wanted or caught"),
+		_row(&"person", hood.t("Search"), hood.t("A person or the nearest vehicle: cuffed, wanted or caught; seize what you find"),
 			hood.t("SEARCH"), CHIP_YELLOW, _go_nearby.bind("search")),
 		_row(&"news", hood.t("Incident log"), hood.t("Log what you did, against someone or nobody"), hood.t("LOG"),
 			CHIP_WHITE, _open_incident),
@@ -1404,7 +1419,7 @@ func _fill_nearby(entry: Dictionary) -> void:
 	var line: String = hood.t("Who? Get within %.0f m.") % float(_ranges["arrest_range" if arrest else "ticket_range"])
 	if search:
 		list.add_child(_Row.make(ui, &"lock", hood.t("The nearest vehicle"),
-			hood.t("Trunk and cargo bay, within 6 m; printers and miners are seized"), hood.t("SEARCH"), CHIP_YELLOW,
+			hood.t("Trunk and cargo bay, within 6 m: see what is illegal, seize what you choose"), hood.t("SEARCH"), CHIP_YELLOW,
 			func() -> void:
 				_status = ""
 				net.request("police", {"op": "search_car"})
@@ -1441,6 +1456,35 @@ func _fill_nearby(entry: Dictionary) -> void:
 		list.add_child(_Row.make(ui, &"person", String(p.get("name", "?")), sub, chip, colour, _pick_target.bind(p)))
 	if incident:
 		_add_logged_rows(ui, list)
+
+
+## FOUND: what a search turned up, each with SEIZE (op seize {search, row}) or SEIZED. Nothing is taken unless the
+## officer taps it; the server pays any city reward and says so in police_result.
+func _fill_found(entry: Dictionary) -> void:
+	var ui = entry["ui"]
+	var list: VBoxContainer = entry["list"]
+	(entry["title"] as Label).text = "FOUND"
+	var rows: Array = _found.get("rows", [])
+	var who := String(_found.get("who", "?"))
+	(entry["status"] as Label).text = _status if _status != "" else (hood.t("Nothing illegal on %s.") % who
+		if rows.is_empty() else hood.t("On %s. Seize what you choose; leaving it is fine too.") % who)
+	for raw: Variant in rows:
+		if not raw is Dictionary:
+			continue
+		var r: Dictionary = raw
+		var n := int(r.get("count", 1))
+		var title := String(r.get("name", "?")) if n == 1 else "%d %s" % [n, String(r.get("name", "?"))]
+		var sub := "%s, %s" % [hood.t(String(r.get("where", ""))), hood.t(String(r.get("why", "")))]
+		if bool(r.get("seized", false)):
+			list.add_child(_Row.make(ui, &"lock", title, sub, hood.t("SEIZED"), CHIP_GREY, Callable()))
+		else:
+			list.add_child(_Row.make(ui, &"lock", title, sub, hood.t("SEIZE"), CHIP_YELLOW,
+				_seize.bind(int(_found.get("id", 0)), int(r.get("row", -1)))))
+
+
+func _seize(search_id: int, row: int) -> void:
+	_status = ""
+	net.request("police", {"op": "seize", "search": search_id, "row": row})
 
 
 ## The officer's newest incident logs (server police_state incidents), under the incident picker.
