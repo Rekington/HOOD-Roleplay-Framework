@@ -1,7 +1,7 @@
 extends Node
 ## The illegal vault ("the stash") at the casino downstairs (docs/underground.md). By Rekington. All rights reserved (private test build, see LICENSE). The same window
 ## as the bank vault (views/vault_window.gd): a grid of the game's own inventory slots for the stash and, under it,
-## your pockets. It opens from the cashier's banker list (views/banker.gd "Illegal vault") with stash_open; the server
+## your pockets. It opens when you ask the cashier "Show me the vault." (server banker_talk.gd), with stash_open; the server
 ## (hood_rp_server modules/underground.gd) answers only at the cashier's counter, and closes it once you walk away.
 ## Since G1 (2026-12-11) also from the KASTEL Network app (views/darkweb.gd, stash_open {app: true}) anywhere
 ## downstairs at the Lucky 14; opened that way it closes when you leave the Lucky 14.
@@ -57,7 +57,7 @@ func _exit_tree() -> void:
 		Engine.remove_meta(META)
 
 
-## Ask the server for the stash (the banker's "Illegal vault"; app true: the KASTEL Network app's Illegal banking,
+## Ask the server for the stash (the cashier's "Show me the vault." asks on the server; app true: the KASTEL Network app's Illegal banking,
 ## views/darkweb.gd, which the server allows anywhere downstairs). The window opens on its answer.
 func ask_open(app := false) -> void:
 	if not net.active:

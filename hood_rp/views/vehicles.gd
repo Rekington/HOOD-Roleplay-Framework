@@ -4,18 +4,21 @@ extends Node
 ## like the Leases app with the shared row (phone_row.gd). It only shows and asks; the server checks everything.
 ##
 ## Screens (`_mode`):
-##   home    your cars, each with one state from the server (`status`): OUT, TICKETED (the time left to move it),
-##           STORED (bring it out, free), IMPOUNDED (the release fee); and for an officer on duty a row to the cars
-##           parked nearby
+##   home    WHILE YOU WERE AWAY (the server's `notices`: a car of yours put away or towed while you were offline,
+##           newest first), then your cars, each with one state from the server (`status`): OUT, TICKETED (the time
+##           left to move it), STORED (bring it out, free), IMPOUNDED (the release fee); and for an officer on duty a
+##           row to the cars parked nearby
 ##   car     one of your cars: what is going on with it, and Bring out / Pay and get it back
 ##   nearby  officer on duty: player-owned cars around you; TICKET, the time left (tap: the server refuses with the
-##           time), or IMPOUND once it ran out
+##           time), or IMPOUND once it ran out; a car whose owner is away shows how long until it is put away (a
+##           ticketed one is towed to the pound then)
 ##   keys*   car keys: giving a spare key to a player next to you, drawn by views/plates.gd (fill / back); the car
 ##           screen and home also get rows from it (car_rows, home_rows), feature car_keys
 ## The phone's back button steps back through these (loader api/phone.gd `on_back`).
 ##
 ## Requests: `vehicles` {op: state | bring {node} | release {node} | ticket {node} | impound {node}}.
-## Replies: `vehicles_state` {ok, on, cars, fee, cash, officer, nearby, ticket_range}, `vehicles_result` {ok, reason}.
+## Replies: `vehicles_state` {ok, on, cars, fee, cash, officer, nearby, ticket_range, notices, away_minutes},
+## `vehicles_result` {ok, reason}.
 ## Each car: {node, name, state, status, left, due, fee, where, ticket?} (docs/vehicles.md, Messages).
 
 const APP_ID := "hood_rp_vehicles"
@@ -213,6 +216,17 @@ func _fill_home(entry: Dictionary) -> void:
 		list.add_child(_Row.section(ui, hood.t("PATROL"), hood.t("Ticket or tow badly parked cars near you.")))
 		list.add_child(_Row.make(ui, &"vest", hood.t("Parked cars nearby"), hood.t("Tickets and impounds"),
 			"%d" % nearby.size(), CHIP_WHITE, _go.bind("nearby", "")))
+	var notices: Array = _state.get("notices", []) if _state.get("notices") is Array else []
+	if not notices.is_empty():
+		list.add_child(_Row.section(ui, hood.t("WHILE YOU WERE AWAY"),
+			hood.t("What happened to your cars while you were offline.")))
+		for n: Variant in notices:
+			if not n is Dictionary:
+				continue
+			var kind := String((n as Dictionary).get("kind", "info"))
+			list.add_child(_Row.make(ui, &"car", hood.t("Towed") if kind == "bad" else hood.t("Put away"),
+				String((n as Dictionary).get("text", "")), _ago(int((n as Dictionary).get("at", 0))),
+				CHIP_BAD if kind == "bad" else CHIP_GREY, Callable()))
 	if _plates_view() != null:   # cars you hold a spare key to (views/plates.gd)
 		_plates_view().call(&"home_rows", ui, list)
 	var cars: Array = _state.get("cars", [])
@@ -245,7 +259,7 @@ func _fill_car(entry: Dictionary) -> void:
 	match String(car.get("state", "")):
 		"stored":
 			list.add_child(_Row.make(ui, &"garage", hood.t("Bring it out"),
-				hood.t("Outside your garage, or at the public parking"), hood.t("GO"), CHIP_GOOD,
+				hood.t("Outside your garage, or at the public parking (lowest free floor)"), hood.t("GO"), CHIP_GOOD,
 				_send.bind("bring", _node)))
 		"impounded":
 			var fee := int(car.get("fee", 0))
@@ -273,6 +287,9 @@ func _fill_nearby(entry: Dictionary) -> void:
 	for car: Dictionary in nearby:
 		var node := String(car.get("node", ""))
 		var sub := "%s, %.0f m" % [String(car.get("owner", "")), float(car.get("distance", 0.0))]
+		if car.has("away"):   # the owner is offline: put away (or towed, if ticketed) when this runs out
+			var away := maxi(int(car["away"]) - int((Time.get_ticks_msec() - _state_ms) / 1000), 0)
+			sub += hood.t(", owner away: %d:%02d left") % [away / 60, away % 60]
 		var text: String = hood.t("TICKET")
 		var color := CHIP_YELLOW
 		var press := _send.bind("ticket", node)
@@ -396,6 +413,16 @@ func _left(t: Dictionary) -> int:
 func _clock(game_seconds: int) -> String:
 	var real := maxi(ceili(game_seconds / float(GAME_PER_REAL)), 0)
 	return "%d:%02d" % [real / 60, real % 60]
+
+
+## "5m ago", "2h ago", "1d ago" from a unix time.
+func _ago(at: int) -> String:
+	var s := maxi(int(Time.get_unix_time_from_system()) - at, 0)
+	if s < 3600:
+		return "%dm ago" % maxi(s / 60, 1)
+	if s < 86400:
+		return "%dh ago" % (s / 3600)
+	return "%dd ago" % (s / 86400)
 
 
 func _money(amount: int) -> String:

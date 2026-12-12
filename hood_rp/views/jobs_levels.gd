@@ -1019,7 +1019,7 @@ func _cases_page(ui: RowUI) -> Array[Control]:
 			"%d slots  ·  cash from your pockets\nSet down next to you" % int(cases.call(&"rows_of", size)),
 			"SURE?" if sure else "$%d" % int(prices.get(size, 0)), CHIP_COOLING if sure else CHIP_INFO,
 			_twice.bind(key, func() -> void: cases.call(&"buy", buy_size))))
-	out.append(_text(ui.phone, "E picks a case up, G sets it down, %s opens it. To let someone else open it: hold Z on them, GIVE CASE ACCESS."
+	out.append(_text(ui.phone, "E picks a case up, G sets it down, %s opens it. To let someone else open it: hold Z on them, INTERACT, GIVE CASE ACCESS."
 		% String(cases.call(&"open_key_text"))))
 	return out
 

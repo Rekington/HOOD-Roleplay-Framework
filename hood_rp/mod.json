@@ -1,7 +1,7 @@
 {
 	"id": "hood_rp",
 	"name": "HOOD RP",
-	"version": "0.2.107",
+	"version": "0.2.108",
 	"author": "Rekington",
 	"description": "Client side of the HOOD RP framework. Works only on dedicated servers running HOOD RP Server: your RP character and ID card, leased flats and garages, your vault.",
 	"entry": "main.gd",
@@ -142,6 +142,75 @@
 			"desc": "HOOD RP: I'm Stuck (pause menu, P in a car) is refused on an RP server; /report instead"
 		},
 		{
+			"script": "res://scripts/player/player.gd",
+			"append_file": "patches/kit_helpers.gd",
+			"desc": "HOOD RP kit: helpers for civilian mode: stowed gear in the selected slot, and the guns drawn on the body minus stowed gear (docs/kit.md); with no stow meta they give the game's own answer"
+		},
+		{
+			"script": "res://scripts/player/player.gd",
+			"func": "is_weapon_holstered",
+			"prepend_file": "patches/kit_holstered.gd",
+			"desc": "HOOD RP kit: stowed gear in the selected slot counts as holstered, so nothing is drawn, shot, swung, thrown or used from it (here and on the server, which loads this mod too)"
+		},
+		{
+			"script": "res://scripts/ui/hud.gd",
+			"append_file": "patches/kit_hud_helpers.gd",
+			"desc": "HOOD RP kit: helper that holds the game's own wanted meter on while you are kitted, with the time before you may put your gear away under it (docs/kit.md)"
+		},
+		{
+			"script": "res://scripts/ui/hud.gd",
+			"func": "_update_police_hud",
+			"prepend_file": "patches/kit_hud_wanted.gd",
+			"desc": "HOOD RP kit: while kitted the game's wanted meter stays on, full (helper in patches/kit_hud_helpers.gd); otherwise the game's own police HUD"
+		},
+		{
+			"script": "res://scripts/ui/inventory_window.gd",
+			"append_file": "patches/kit_inventory_helpers.gd",
+			"desc": "HOOD RP kit: the inventory's Kit (cog) and Disguise (face) tabs: pages of the game's own slots that name the pieces worn at kit up (docs/kit.md)"
+		},
+		{
+			"script": "res://scripts/ui/inventory_window.gd",
+			"find": "\t\t_tab_tiles.append(tile)\n\t_sync_tab_tiles()",
+			"replace": "\t\t_tab_tiles.append(tile)\n\t__hood_rp_kit_tabs(row)\n\t_sync_tab_tiles()",
+			"desc": "HOOD RP kit: the Kit and Disguise pages and tiles are built after the game's Pockets and Character tiles"
+		},
+		{
+			"script": "res://scripts/ui/inventory_window.gd",
+			"find": "\tif sheet_tabs != null and sheet_tabs.current_tab == CHARACTER_TAB:\n\t\treturn false",
+			"replace": "\tif sheet_tabs != null and sheet_tabs.current_tab >= CHARACTER_TAB:\n\t\treturn false",
+			"desc": "HOOD RP kit: no drop key on the Kit and Disguise tabs (as on Character)"
+		},
+		{
+			"script": "res://scripts/ui/inventory_window.gd",
+			"find": "\treturn _tab != Tab.INVENTORY or sheet_tabs == null or sheet_tabs.current_tab == CHARACTER_TAB",
+			"replace": "\treturn _tab != Tab.INVENTORY or sheet_tabs == null or sheet_tabs.current_tab >= CHARACTER_TAB",
+			"desc": "HOOD RP kit: the Kit and Disguise tabs show your body beside the sheet (as on Character)"
+		},
+		{
+			"script": "res://scripts/ui/inventory_window.gd",
+			"find": "\tvar pockets := _tab == Tab.INVENTORY and (sheet_tabs == null or sheet_tabs.current_tab != CHARACTER_TAB)",
+			"replace": "\tvar pockets := _tab == Tab.INVENTORY and (sheet_tabs == null or sheet_tabs.current_tab < CHARACTER_TAB)",
+			"desc": "HOOD RP kit: the drop hint shows on Pockets only"
+		},
+		{
+			"script": "res://scripts/ui/inventory_window.gd",
+			"func": "_sync_footer",
+			"prepend_file": "patches/kit_inventory_footer.gd",
+			"desc": "HOOD RP kit: the Kit and Disguise tabs' footer"
+		},
+		{
+			"script": "res://scripts/ui/inventory_window.gd",
+			"func": "_on_before_open",
+			"prepend_file": "patches/kit_inventory_open.gd",
+			"desc": "HOOD RP kit: Kit and Disguise tiles only on an RP server; the Character tab hides Mask, Chest armor and Legs armor there"
+		},
+		{
+			"script": "res://scripts/ui/inventory_window.gd",
+			"func": "_refresh_worn_slots",
+			"prepend_file": "patches/kit_inventory_refresh.gd",
+			"desc": "HOOD RP kit: the Kit and Disguise pages refresh with the worn slots"
+		},
+		{
 			"script": "res://scripts/ui/pause_window.gd",
 			"find": "stuck_button.visible = UIManager.local_player != null",
 			"replace": "stuck_button.visible = UIManager.local_player != null and not (Engine.has_meta(&\"hood_rp_net\") and is_instance_valid(Engine.get_meta(&\"hood_rp_net\")) and bool(Engine.get_meta(&\"hood_rp_net\").active))\n\treport_button.visible = false",
@@ -268,7 +337,7 @@
 			"func": "shop_locked",
 			"prepend_file": "patches/gun_shop_locked.gd",
 			"optional": true,
-			"desc": "HOOD RP: gun dealer rows the player has no licence for are drawn locked (views/gun_shops.gd); the server refuses the sale itself"
+			"desc": "HOOD RP: gun dealer rows the player has no licence for, and skate shop boards without the unlock, are drawn locked (views/gun_shops.gd); the server refuses the sale itself"
 		},
 		{
 			"script": "res://scripts/ui/shop_window.gd",
@@ -290,6 +359,20 @@
 			"replace": "\t## HOOD RP (gun markets): the licensed gun shop's own people (hood_rp_server modules/gun_markets.gd spawns them).\n\t&\"rp_gun_guard\": {\n\t\t\"display_name\": \"Security\",\n\t\t\"model\": \"res://assets/Characters/BaseCharacterPSX.glb\",\n\t\t\"look\": \"random\",\n\t\t\"tint\": Color.WHITE,\n\t\t\"height\": 1.84,\n\t\t\"walk_speed\": 1.2,\n\t\t\"wander_radius\": 0.0,\n\t\t\"pinned\": true,\n\t\t\"spots_guns\": false,\n\t\t\"max_health\": 120.0,\n\t\t\"armed\": true,\n\t\t\"worn\": [\n\t\t\t\"2:suit_jacket_navy,3:suit_pants_navy,4:dress_shoes_brown,8:sunglasses\",\n\t\t\t\"2:suit_jacket_navy,3:suit_pants_navy,4:dress_shoes_black,8:sunglasses,7:leather_gloves\",\n\t\t],\n\t\t\"greeting\": [\"Welcome in. Weapons stay holstered inside.\", \"Licensed store. Everything's on camera.\",\n\t\t\t\"Counter's upstairs. Have your licence ready.\"],\n\t\t\"ambient\": [\n\t\t\t\"All quiet.\",\n\t\t\t\"Holstered or outside. Store policy.\",\n\t\t\t\"Lovely day for paperwork.\",\n\t\t],\n\t\t\"options\": [\n\t\t\t{\"id\": &\"chat\", \"label\": \"Busy today?\"},\n\t\t\t{\"id\": &\"leave\", \"label\": \"Leave\"},\n\t\t],\n\t},\n\t&\"rp_gun_buyer\": {\n\t\t\"display_name\": \"Customer\",\n\t\t\"model\": \"res://assets/Characters/BaseCharacterPSX.glb\",\n\t\t\"look\": \"random\",\n\t\t\"tint\": Color.WHITE,\n\t\t\"height\": 1.76,\n\t\t\"walk_speed\": 0.9,\n\t\t\"wander_radius\": 1.5,\n\t\t\"spots_guns\": false,\n\t\t\"max_health\": 60.0,\n\t\t\"worn\": [\n\t\t\t\"2:denim_jacket,3:khakis,4:boots_suede\",\n\t\t\t\"2:puffer_jacket,3:jeans_light,4:sneakers_white\",\n\t\t\t\"2:jacket,3:jeans_dark,4:boots_black\",\n\t\t\t\"2:flannel_green,3:jeans_dark,4:boots_black\",\n\t\t\t\"2:trench_coat,3:khakis,4:dress_shoes_brown\",\n\t\t],\n\t\t\"greeting\": [\"Oh, I've always felt safer with the second amendment!\",\n\t\t\t\"Three forms and a coffee, but I'm licensed now.\",\n\t\t\t\"I'm only here for the helmet. Cycling is dangerous.\",\n\t\t\t\"They put my name on it before I even held it. Very efficient.\"],\n\t\t\"ambient\": [\n\t\t\t\"Do they do gift wrapping?\",\n\t\t\t\"I read the whole safety leaflet. Twice.\",\n\t\t\t\"Which one comes in blue?\",\n\t\t\t\"My wife says a vest is a sensible birthday present.\",\n\t\t],\n\t\t\"options\": [\n\t\t\t{\"id\": &\"chat\", \"label\": \"Shopping?\"},\n\t\t\t{\"id\": &\"leave\", \"label\": \"Leave\"},\n\t\t],\n\t},\n\t&\"blackmarket_guard\": {",
 			"optional": true,
 			"desc": "HOOD RP: the legal gun shop's Security and Customer archetypes, so their suits, names and lines show (hood_rp_server modules/gun_markets.gd)"
+		},
+		{
+			"script": "res://scripts/npc/npc.gd",
+			"func": "price_of",
+			"prepend_file": "patches/skate_price.gd",
+			"optional": true,
+			"desc": "HOOD RP: the skate shop charges and shows the RP board price (hood_rp_server modules/skate.gd hook skate_price on the server, views/gun_shops.gd on a client); this prepend runs on the server too"
+		},
+		{
+			"script": "res://scripts/gameplay/skate_controller.gd",
+			"func": "handle_use",
+			"prepend_file": "patches/skate_ride_block.gd",
+			"optional": true,
+			"desc": "HOOD RP: stepping on a board this character hasn't unlocked is refused with the server's reason (views/gun_shops.gd); the server steps a rider off by itself"
 		}
 	]
 }

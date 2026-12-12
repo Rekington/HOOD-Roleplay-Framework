@@ -55,6 +55,9 @@ const CHECKS := [
 	"interact_radial_player",
 	"interact_no_self",
 	"interact_phone_rows",
+	"interact_ring_top",
+	"interact_ring_more",
+	"interact_ring_rules",
 	"admin_denied",
 	"admin_mod",
 	"admin_view",
@@ -99,20 +102,29 @@ const CHECKS := [
 	"darkweb_start_gate",
 	"darkweb_legal_serial", "darkweb_illegal_no_serial", "weapons_careers_rows", "weapons_ladder",
 	"weapons_illegal_not_city", "weapons_darkweb_rows", "weapons_radio_perk", "weapons_shop_catalogue",
-	"weapons_shop_gating", "weapons_specials_need_i1", "weapons_respawn_timer",
+	"weapons_shop_gating", "weapons_specials_need_i1", "weapons_respawn_timer", "weapons_car_pick",
+	"weapons_dealer_pin", "weapons_blackmarket_pin",
+	"skate_catalogue", "skate_gating", "skate_shop_price",
 	"economy_categories",
 	"economy_invoices",
 	"economy_vault_refused",
 	"economy_vault_list",
 	"economy_bank_clerk",
 	"economy_stocks",
+	"economy_bank_read_only",
 	"atm_patch_live",
 	"atm_balance_server",
 	"atm_refused",
+	"banker_options",
+	"banker_legal_clean",
+	"banker_cross_refused",
+	"banker_teller_amount",
 	"parking_pin",
 	"parking_attendant",
 	"parking_cars",
 	"parking_bring_refused",
+	"parking_bottom_first",
+	"parking_away_rules",
 	"power_state",
 	"power_repair_refused_off_duty",
 	"power_lamps_seen",
@@ -143,11 +155,15 @@ const CHECKS := [
 	"printers_tick_interval", "printers_per_tick", "printers_running_count", "printers_no_pops", "stocks_banker_entry",
 	"stocks_state", "stocks_engine", "stocks_trade_refused_away", "crypto_banker_entry", "crypto_items",
 	"crypto_miner_tick", "crypto_coin_key", "crypto_state", "crypto_engine", "crypto_trade_refused_away",
-	"kastelapp_swap", "kastelapp_stash", "kastelapp_exchange",
+	"kastelapp_swap", "kastelapp_stash", "kastelapp_exchange", "kastelapp_views", "kastelapp_stocks",
+	"kastelapp_stocks_engine",
 	"contraband_client_sort", "contraband_server",
 	"phonesnap_entry", "phonesnap_confirm", "phonesnap_server", "itemfacts_server", "itemfacts_lines",
 	"itemfacts_tooltip", "itemfacts_prompt_split",
+	"kit_bind", "kit_patch_live", "kit_server", "kit_round_trip",   # round trip leaves the tester kitted
+	"heistdoors_table", "heistdoors_sealed",
 	"atm_withdraw",   # last: run_tester.py brings us beside an ATM
+	"banker_show_vault",   # after it: run_tester.py brings us to a Lucky 14 cashier
 ]
 ## --hood-rp-selftest-mode=officer: the tester's account is police (run_tester.py --officer put it on the roster as a
 ## Lieutenant); the police_* checks (parts/selftest_police.gd) test duty at the bank, then leave us standing there so
@@ -172,6 +188,10 @@ const OFFICER_CHECKS := [
 	"crypto_police_hidden",
 	"kastelapp_police",
 	"officer_phone",
+	"interact_radial_player",
+	"interact_ring_top",
+	"interact_ring_more",
+	"interact_ring_rules",
 	"services_app",
 	"services_panic",
 	"services_end_reason",
@@ -191,6 +211,11 @@ const OFFICER_CHECKS := [
 	"weapons_police_refused",
 	"weapons_radio_perk",
 	"weapons_respawn_timer",
+	"weapons_car_pick",
+	"weapons_dealer_pin",
+	"weapons_blackmarket_pin",
+	"skate_catalogue",
+	"skate_gating",
 	"voice_hud_idle",
 	"voice_node_rpcs",
 	"voice_echo_near",
@@ -210,6 +235,7 @@ const OFFICER_CHECKS := [
 const NEEDS_JOIN := ["rp_active", "character", "phone_layout", "phone_apps", "territory_icon", "pause_players",
 	"server_body_hidden", "kastel_no_build", "announce", "officer_phone", "admin_denied", "admin_mod", "admin_view",
 	"admin_reports", "admin_teleport", "admin_file_route", "interact_radial_player", "interact_phone_rows",
+	"interact_ring_top", "interact_ring_more", "interact_ring_rules",
 	"voice_node_rpcs", "voice_echo_near", "voice_echo_far", "voice_hud_idle", "voice_caps", "radio_channels_by_duty",
 	"radio_echo", "radio_tx_refused", "call_self_refused", "call_no_answer", "voice_hud_talking", "radio_hud_callsign",
 	"call_states", "plate_lookup_refused_civilian", "plate_assigned", "plate_lookup_officer", "trash_state",
@@ -223,7 +249,7 @@ const NEEDS_JOIN := ["rp_active", "character", "phone_layout", "phone_apps", "te
 	"police_gear_serials", "police_own_item_kept", "police_gear_taken", "police_hammer_no_superior",
 	"police_car_gone_off_duty", "surrender_hold", "surrender_move_refused",
 	"surrender_pull_back", "surrender_release", "menu_opens", "economy_vault_refused", "economy_vault_list",
-	"economy_bank_clerk", "economy_stocks", "underground_banker_entries", "underground_stash_refused", "underground_phone_refused",
+	"economy_bank_clerk", "economy_stocks", "economy_bank_read_only", "underground_banker_entries", "underground_stash_refused", "underground_phone_refused",
 	"darkweb_lenny_casino", "darkweb_alert_casino", "darkweb_start_gate", "darkweb_legal_serial",
 	"darkweb_illegal_no_serial", "plate_world_car",
 	"plate_world_lookup_officer", "police_car_refused_away", "police_incident_logged", "police_app_sections",
@@ -231,18 +257,22 @@ const NEEDS_JOIN := ["rp_active", "character", "phone_layout", "phone_apps", "te
 	"kidnap_release", "call_contacts_sections", "call_texts_no_calls", "call_gang_no_number", "call_firmware_count",
 	"interact_no_self", "menu_f5_me", "services_app", "services_achievements", "services_panic", "services_end_reason",
 	"bodybag_state", "bodybag_rules", "bodybag_refused_civilian", "bodybag_officer_no_body", "parking_pin", "parking_attendant",
-	"parking_cars", "parking_bring_refused", "weapons_careers_rows", "weapons_ladder", "weapons_illegal_not_city",
+	"parking_cars", "parking_bring_refused", "parking_bottom_first", "parking_away_rules", "weapons_careers_rows", "weapons_ladder", "weapons_illegal_not_city",
 	"weapons_darkweb_rows", "weapons_police_refused", "weapons_radio_perk", "weapons_shop_catalogue",
-	"weapons_shop_gating", "weapons_specials_need_i1", "weapons_respawn_timer", "printers_tick_interval",
+	"weapons_shop_gating", "weapons_specials_need_i1", "weapons_respawn_timer", "weapons_car_pick", "weapons_dealer_pin", "weapons_blackmarket_pin", "skate_catalogue", "skate_gating",
+	"skate_shop_price", "printers_tick_interval",
 	"printers_per_tick", "printers_running_count", "printers_no_pops", "stocks_banker_entry", "stocks_state",
 	"stocks_engine", "stocks_trade_refused_away", "stocks_round_trip", "crypto_banker_entry", "crypto_items",
 	"crypto_miner_tick", "crypto_state", "crypto_engine", "crypto_trade_refused_away", "crypto_police_hidden",
 	"contraband_client_sort", "contraband_server", "phonesnap_entry", "phonesnap_confirm", "phonesnap_server",
 	"itemfacts_server", "itemfacts_lines", "itemfacts_tooltip", "crypto_coin_key", "kastelapp_swap", "kastelapp_stash",
-	"kastelapp_exchange", "kastelapp_police", "atm_patch_live", "atm_balance_server", "atm_refused", "atm_withdraw"]
+	"kastelapp_exchange", "kastelapp_views", "kastelapp_stocks", "kastelapp_stocks_engine", "kastelapp_police",
+	"atm_patch_live", "atm_balance_server", "atm_refused", "atm_withdraw",
+	"kit_bind", "kit_patch_live", "kit_server", "kit_round_trip", "banker_options", "banker_legal_clean",
+	"banker_cross_refused", "banker_teller_amount", "banker_show_vault"]
 ## Checks that live in another piece (parts/selftest_voice.gd, selftest_radio.gd, selftest_calls.gd): name prefix to
 ## the forwarder that runs them. voice_caps stays the last voice check, it uses up the server's voice rate cap.
-const FORWARDED := {"voice_": "_voice_check", "radio_": "_radio_check", "call_": "_calls_check", "plate_": "_plates_check", "trash_": "_trash_check", "cabbie_": "_taxi_check", "kastelnet_": "_kastelnet_check", "jobcore_": "_jobcore_check", "economy_": "_economy_check", "power_": "_power_check", "case_": "_cases_check", "police_": "_police_check", "surrender_": "_surrender_check", "kidnap_": "_kidnap_check", "menu_": "_menu_check", "interact_": "_interact_check", "underground_": "_underground_check", "darkweb_": "_darkweb_check", "services_": "_services_check", "bodybag_": "_bodybag_check", "parking_": "_parking_check", "weapons_": "_licences_check", "printers_": "_printers_check", "stocks_": "_stocks_check", "crypto_": "_crypto_check", "contraband_": "_contraband_check", "phonesnap_": "_phonesnap_check", "itemfacts_": "_itemfacts_check", "kastelapp_": "_kastelapp_check", "atm_": "_atm_check"}
+const FORWARDED := {"voice_": "_voice_check", "radio_": "_radio_check", "call_": "_calls_check", "plate_": "_plates_check", "trash_": "_trash_check", "cabbie_": "_taxi_check", "kastelnet_": "_kastelnet_check", "jobcore_": "_jobcore_check", "economy_": "_economy_check", "power_": "_power_check", "case_": "_cases_check", "police_": "_police_check", "surrender_": "_surrender_check", "kidnap_": "_kidnap_check", "menu_": "_menu_check", "interact_": "_interact_check", "underground_": "_underground_check", "darkweb_": "_darkweb_check", "services_": "_services_check", "bodybag_": "_bodybag_check", "parking_": "_parking_check", "weapons_": "_licences_check", "printers_": "_printers_check", "stocks_": "_stocks_check", "crypto_": "_crypto_check", "contraband_": "_contraband_check", "phonesnap_": "_phonesnap_check", "itemfacts_": "_itemfacts_check", "kastelapp_": "_kastelapp_check", "atm_": "_atm_check", "skate_": "_skate_check", "kit_": "_kit_check", "heistdoors_": "_heistdoors_check", "banker_": "_bankers_check"}
 ## Admin checks run_tester.py takes part in: it watches the mods log for "admin step <token> <step> [args]" lines and
 ## then edits rp_admin/staff.json (staff_mod, unstaff) or writes an admin_*.json command file (bring, file_announce,
 ## file_ban). It also checks the server log for the admin_refused / admin_action / admin_command rows afterwards.
@@ -1488,6 +1518,16 @@ func _atm_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_atm", check)
 
 
+## parts/selftest_bankers.gd (I3, the bankers' talk). banker_show_vault needs our run_tester.py step line (the bring
+## to a cashier): handed over first, as for the police checks.
+func _bankers_check(check: String) -> Dictionary:
+	var node: Object = _view("selftest_bankers")
+	if node != null:
+		node.set(&"step_fn", _step)
+		node.set(&"has_token", _announce_token != "")
+	return await _piece_check("selftest_bankers", check)
+
+
 ## parts/selftest_surrender.gd.
 func _surrender_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_surrender", check)
@@ -1528,6 +1568,16 @@ func _kastelapp_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_kastelapp", check)
 
 
+## parts/selftest_kit.gd (civilian and kitted modes: stowed gear, WANTED, the kit timers).
+func _kit_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_kit", check)
+
+
+## parts/selftest_heistdoors.gd (heist sites HOOD RP does not use: their doors are plain locked doors).
+func _heistdoors_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_heistdoors", check)
+
+
 ## parts/selftest_contraband.gd (printers and miners as Black Market contraband, police seizures).
 func _contraband_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_contraband", check)
@@ -1546,6 +1596,11 @@ func _itemfacts_check(check: String) -> Dictionary:
 ## parts/selftest_licences.gd (weapon and tool licences).
 func _licences_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_licences", check)
+
+
+## parts/selftest_skate.gd (the skateboard paywall, H5).
+func _skate_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_skate", check)
 
 
 func _menu_check(check: String) -> Dictionary:

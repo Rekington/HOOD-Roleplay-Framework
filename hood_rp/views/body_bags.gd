@@ -2,9 +2,10 @@ extends Node
 ## Body bags, client side (server: hood_rp_server modules/body_bags.gd, docs/body_bags.md). By Rekington. All rights reserved (private test build, see LICENSE).
 ## Asks only; the server checks the duty, the distance and the body.
 ##
-## - Z at a dead NPC body (no player in front) while the server says we may bag (`body_bag_state` {can_bag}: police on
-##   duty) sends body_bags {op: "bag"}. Registered with views/interact.gd on_no_target, so Z still means the RP
-##   actions radial whenever a player is in front. The server's answer (`body_bag_result` {ok, reason}) is shown as
+## - INTERACT on the Z ring at a dead NPC body (no player in front) while the server says we may bag
+##   (`body_bag_state` {can_bag}: police on duty) sends body_bags {op: "bag"}. Registered with views/interact.gd
+##   on_no_target (with _can_bag_now, so INTERACT is not greyed out), so INTERACT still opens the RP actions
+##   whenever a player is in front. The server's answer (`body_bag_result` {ok, reason}) is shown as
 ##   a toast when it refuses; the rest comes as the server's own alerts.
 ## - Carrying, loading and handing in use the game's own carry (LMB/E on the bag) and the car's trunk: nothing here.
 ##
@@ -36,15 +37,20 @@ func setup(api, net_in: Node) -> void:
 func _register() -> void:
 	var menu = Engine.get_meta(&"hood_rp_interact") if Engine.has_meta(&"hood_rp_interact") else null
 	if menu != null and menu.has_method(&"on_no_target"):
-		menu.on_no_target("body_bags", _on_z)
+		menu.on_no_target("body_bags", _on_z, _can_bag_now)
 
 
-## Z with nobody in front: a dead body there and we may bag it, then ask the server. True = Z was used.
+## INTERACT (Z ring) with nobody in front: a dead body there and we may bag it, then ask the server. True = used.
 func _on_z() -> bool:
-	if not _can_bag or not net.feature_on("body_bags") or _body_in_front() == null:
+	if not _can_bag_now():
 		return false
 	net.request("body_bags", {"op": "bag"})
 	return true
+
+
+## A dead body in front that we may bag: INTERACT on the Z ring is not greyed out.
+func _can_bag_now() -> bool:
+	return _can_bag and net.feature_on("body_bags") and _body_in_front() != null
 
 
 func _body_in_front() -> Node:

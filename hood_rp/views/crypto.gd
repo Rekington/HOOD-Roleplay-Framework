@@ -1,5 +1,5 @@
 extends Node
-## Crypto: the window the Lucky 14 cashier's banker list opens (views/banker.gd "CRYPTO"). All rights reserved (private test build, see LICENSE).,
+## Crypto: a coin window (since I3 the cashier only points to the KASTEL Network app, so nothing opens it). All rights reserved (private test build, see LICENSE).,
 ## Copyright (c) 2026 Rekington. Server: hood_rp_server modules/crypto.gd. Docs: docs/crypto.md.
 ##
 ## Shows what the server sends and asks only:

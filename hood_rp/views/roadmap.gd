@@ -36,7 +36,7 @@ const ENTRIES := [
 			"You describe your look with a word bank, no typing.",
 			"Until you meet, people see your description, not your name.",
 			"F7 opens your card. SHOW holds it out to the nearest player, who then knows your name.",
-			"Hold Z on a player: introduce yourself, show your card, give your number.",
+			"Hold Z on a player, INTERACT: introduce yourself, show your card, give your number.",
 			"Introductions stick, even after a restart. Only an admin can change your character.",
 		],
 		"testing": [],
@@ -211,7 +211,7 @@ const ENTRIES := [
 		"works": [
 			"Tap H for hands up: you can only walk.",
 			"Hold H to surrender and stay where you are.",
-			"Hold Z on someone who gave up: grab them and walk them, use them as a shield, or put them in a car.",
+			"Hold Z on someone who gave up, INTERACT: grab them and walk them, use them as a shield, or put them in a car.",
 			"Let go and they are free again; you can't grab someone from too far away.",
 		],
 		"testing": [],
@@ -350,7 +350,8 @@ const ENTRIES := [
 		"testing": [
 			"The public parking on Deck Street has its own map and compass marker.",
 			"On its bottom floor an attendant (E) lists your stored cars.",
-			"Pick one and it comes out on the top deck.",
+			"Pick one and it comes out in a free spot, ground floor first, the roof last.",
+			"A car you leave behind when you log off stays out 5 minutes, longer while someone uses it.",
 			"The Vehicles screen in Leases still brings a stored car out by your garage.",
 		],
 		"todo": [],
@@ -381,7 +382,7 @@ const ENTRIES := [
 		"glyph": &"truck", "title": "Hiring a courier", "line": "A player moves your cases", "state": "testing",
 		"works": [],
 		"testing": [
-			"Set a marker, hold Z on a Courier, HIRE TO MOVE with a price.",
+			"Set a marker, hold Z on a Courier, INTERACT, HIRE TO MOVE with a price.",
 			"The price is held until they deliver; it comes back if they don't.",
 			"The courier carries your cases but can't open them.",
 			"Done at your marker: the courier gets paid plus XP.",

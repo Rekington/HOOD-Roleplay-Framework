@@ -24,6 +24,16 @@ extends Node
 ##                               with it none is locked; no special waits for another.
 ##   weapons_respawn_timer       (both) gun_shops_state: the guards' respawn window (respawn_min..respawn_max, watch
 ##                               range) is sane and every waiting respawn on both shops is within it.
+##   weapons_car_pick            (both) car_pick_check: picking a car lock is refused exactly when no Street pistol
+##                               licence (or higher) is held, and an advanced lockpick also passes with Safecracking;
+##                               the refusal names Street pistol. Police hold no street licence, so always refused.
+##   weapons_dealer_pin          (both) the server shares gun_dealer {on, at, post, door} (gun_markets.gd) and the map
+##                               and compass list a "Gun Dealer" pin (views/place_readout.gd GUN_ID) within 10 m (flat)
+##                               of the shop's street door (`at`; the dealer post when the server found no door, said
+##                               in the detail) and within 40 m of the dealer post. Police see it too (legal).
+##   weapons_blackmarket_pin     (both) on a police phone no BLACK MARKET pin (the game's blackmarket_vendor pin) is
+##                               listed, and every black market dealer in this client's world is hidden by us; on a
+##                               civilian phone none of them is hidden by us (the game's own pin, as before).
 ##   weapons_police_refused      (officer) weapon_licences_get is refused for police ("Police can't buy here.").
 ##   weapons_radio_perk          (both) the street radio perk of the top illegal level (server modules/radio.gd):
 ##                               normal: the Dark web's Safecracking row names the radio perk (skipped with darkweb
@@ -35,7 +45,8 @@ extends Node
 
 const CHECKS := ["weapons_careers_rows", "weapons_ladder", "weapons_illegal_not_city", "weapons_darkweb_rows",
 	"weapons_police_refused", "weapons_radio_perk", "weapons_shop_catalogue", "weapons_shop_gating",
-	"weapons_specials_need_i1", "weapons_respawn_timer"]
+	"weapons_specials_need_i1", "weapons_respawn_timer", "weapons_car_pick", "weapons_dealer_pin",
+	"weapons_blackmarket_pin"]
 const MODE_ARG := "--hood-rp-selftest-mode="
 const CREW := "crew"
 const SELFTEST_ARG := "--hood-rp-selftest="
@@ -70,6 +81,7 @@ var _results: Array = []     # every careers_result
 var _dark: Array = []        # every weapon_licences
 var _locks: Array = []       # every gun_shop_locks
 var _shops: Array = []       # every gun_shops_state
+var _picks: Array = []       # every car_pick_state
 
 
 func setup(api, net_in: Node) -> void:
@@ -101,6 +113,9 @@ func setup(api, net_in: Node) -> void:
 	net.on("gun_shops_state", func(d: Variant) -> void:
 		if d is Dictionary:
 			_shops.append((d as Dictionary).duplicate(true)))
+	net.on("car_pick_state", func(d: Variant) -> void:
+		if d is Dictionary:
+			_picks.append((d as Dictionary).duplicate(true)))
 
 
 func has_check(check: String) -> bool:
@@ -133,6 +148,12 @@ func run_check(check: String) -> Dictionary:
 			return await _check_specials()
 		"weapons_respawn_timer":
 			return await _check_respawn()
+		"weapons_car_pick":
+			return await _check_car_pick()
+		"weapons_dealer_pin":
+			return await _check_dealer_pin()
+		"weapons_blackmarket_pin":
+			return await _check_blackmarket_pin()
 	return _fail("no licence check named " + check)
 
 
@@ -358,6 +379,36 @@ func _check_respawn() -> Dictionary:
 		int(float(rule.get("watch", 0.0))), waits.size()], st)
 
 
+func _check_car_pick() -> Dictionary:
+	var st := await _ask(_picks, "car_pick_check")
+	if st.is_empty():
+		return _fail("no car_pick_state within %d s (old server?)" % int(WAIT))
+	if not bool(st.get("ok", false)):
+		return _skip("careers has no weapon licences on the server", st)
+	if not bool(st.get("on", true)):
+		return _skip("setting weapons.car_pick_licence is off", st)
+	var owned: Variant = await _owned_ids()
+	if owned == null:
+		return _fail("no careers_state within %d s" % int(WAIT))
+	var held: Array = owned
+	var basic: bool = _covered(held, "street_pistol")
+	var advanced: bool = basic or held.has("safecracking")
+	var plain := String(st.get("lockpick", ""))
+	var adv := String(st.get("advanced", ""))
+	if _mode == "officer" and (plain == "" or adv == ""):
+		return _fail("an officer may pick a car lock", st)
+	if (plain == "") != basic:
+		return _fail("a lockpick is %s, but the held licences %s say %s" % ["allowed" if plain == "" else "refused",
+			held, "allowed" if basic else "refused"], st)
+	if (adv == "") != advanced:
+		return _fail("an advanced lockpick is %s, but the held licences %s say %s" % ["allowed" if adv == "" else
+			"refused", held, "allowed" if advanced else "refused"], st)
+	if plain != "" and not plain.contains("Street pistol"):
+		return _fail("the refusal does not name Street pistol: %s" % plain, st)
+	return _pass("car lockpick: lockpick %s, advanced %s (held: %s)" % ["ok" if basic else "refused",
+		"ok" if advanced else "refused", held], st)
+
+
 ## The weapon licences the character holds now (both lines), or null without an answer.
 func _owned_ids() -> Variant:
 	var held: Array = []
@@ -403,6 +454,87 @@ func _wait(done: Callable) -> bool:
 		await get_tree().create_timer(0.25, true, false, true).timeout
 		waited += 0.25
 	return bool(done.call())
+
+
+func _check_dealer_pin() -> Dictionary:
+	if not net.feature_on("gun_markets"):
+		return _skip("the gun_markets feature is off")
+	var info: Dictionary = {}
+	var waited := 0.0
+	while waited < 10.0:
+		var v: Variant = net.shared("gun_dealer", {})
+		if v is Dictionary and bool((v as Dictionary).get("on", false)):
+			info = v
+			break
+		await get_tree().create_timer(0.5).timeout
+		waited += 0.5
+	if info.is_empty():
+		return _fail("the server shares no gun_dealer pin within 10 s (gun_markets.gd _share_pin)")
+	var door: Variant = _vec3(info.get("at"))
+	var post: Variant = _vec3(info.get("post"))
+	if door == null or post == null:
+		return _fail("gun_dealer has no at or post", info)
+	var seen: Array = []
+	waited = 0.0
+	while waited < 8.0:
+		seen.clear()
+		for mark: Dictionary in CompassCatalog.places(get_tree()):
+			if StringName(mark.get("kind", &"")) != &"hood_rp_gun_dealer":
+				continue
+			var at: Vector3 = mark.get("world", Vector3.ZERO)
+			seen.append({"title": String(mark.get("title", "")), "at": [at.x, at.y, at.z]})
+			var off := Vector2(at.x - (door as Vector3).x, at.z - (door as Vector3).z).length()
+			var from_post := Vector2(at.x - (post as Vector3).x, at.z - (post as Vector3).z).length()
+			if String(mark.get("title", "")) == "Gun Dealer" and off <= 10.0 and from_post <= 40.0:
+				return _pass("\"Gun Dealer\" pinned %.1f m from the %s, %.1f m from the dealer post" % [off,
+					"street door" if bool(info.get("door", false)) else "dealer post (no door node found)", from_post],
+					{"info": info, "marks": seen})
+		await get_tree().create_timer(0.5).timeout
+		waited += 0.5
+	if seen.is_empty():
+		return _fail("no Gun Dealer pin on the map or compass within 8 s", info)
+	return _fail("a Gun Dealer pin is listed but not titled Gun Dealer within 10 m of the door", {"info": info,
+		"marks": seen})
+
+
+func _check_blackmarket_pin() -> Dictionary:
+	var main_node := get_parent()
+	var views: Variant = main_node.get(&"views") if main_node != null else null
+	var got: Variant = (views as Dictionary).get("place_readout") if views is Dictionary else null
+	var readout: Object = got if got is Object else null
+	if readout == null or not readout.has_method(&"pin_hidden"):
+		return _fail("views/place_readout.gd has no pin_hidden (an old build)")
+	await get_tree().create_timer(1.5).timeout   # a pass of place_readout (every 0.5 s)
+	var phone = Engine.get_meta(&"hood_rp_phone") if Engine.has_meta(&"hood_rp_phone") else null
+	var police: bool = phone != null and phone.has_method(&"police_phone") and bool(phone.police_phone())
+	var dealers: Array = []
+	for node: Node in get_tree().get_nodes_in_group(Npc.GROUP):
+		if node is Npc and (node as Npc).archetype == &"blackmarket_vendor":
+			dealers.append(node)
+	var listed := 0
+	for mark: Dictionary in CompassCatalog.places(get_tree()):
+		if StringName(mark.get("kind", &"")) == &"blackmarket_vendor":
+			listed += 1
+	var hidden := 0
+	for npc: Node in dealers:
+		if bool(readout.call(&"pin_hidden", npc)):
+			hidden += 1
+	var data := {"police": police, "dealers": dealers.size(), "listed": listed, "hidden": hidden}
+	if police:
+		if listed > 0 or hidden < dealers.size():
+			return _fail("a police phone still lists %d BLACK MARKET pin(s)" % listed, data)
+		return _pass("police phone: no BLACK MARKET pin (%d dealer(s) in this world, all hidden)" % dealers.size(), data)
+	if hidden > 0:
+		return _fail("a civilian phone has the black market dealer's pin hidden", data)
+	if dealers.is_empty():
+		return _skip("civilian phone; no black market dealer in this client's world right now (the game pins him only near)", data)
+	return _pass("civilian phone: the game's BLACK MARKET pin as before (%d listed)" % listed, data)
+
+
+func _vec3(v: Variant) -> Variant:
+	if v is Array and (v as Array).size() == 3:
+		return Vector3(float(v[0]), float(v[1]), float(v[2]))
+	return null
 
 
 func _pass(detail: String, data: Variant = {}) -> Dictionary:

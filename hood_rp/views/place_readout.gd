@@ -59,11 +59,26 @@ const PID_META := &"hood_rp_pid"
 ## sockets on that garage (PARKING_SOCKETS, the first id the map has, the same rule as the server), on the ground;
 ## PARKING_AT only until the world has them. Through v0.2.106 it was (31, 25), a rough heist map hint on another block.
 const PARKING_ID := &"hood_rp_public_parking"
+## The licensed Gun Dealer (2026-12-12; I4 playtest "no marker for the new legal gunstore"): hood_rp_server
+## modules/gun_markets.gd shares GUN_KEY {on, name, at, post, door} with the street building's door; a pin there for
+## everyone (legal, police too). The game's own "Gun shop" pin of the dealer NPC near it (gun_vendor within GUN_NEAR
+## metres of the post) is hidden so the shop has one pin, not two.
+## The black market dealer downstairs (blackmarket_vendor) keeps the game's own BLACK MARKET pin, as it always had
+## (only while that NPC is in this client's world), except on a police phone (police phones show nothing illegal):
+## there it is hidden. Hiding uses the meta the game's compass_catalog.gd `places` skips (`build_ghost`), set and
+## cleared only by us (HIDE_META marks the ones we set).
+const GUN_ID := &"hood_rp_gun_dealer"
+const GUN_KEY := "gun_dealer"
+const GUN_TITLE := "Gun Dealer"
+const GUN_LABEL := "Licensed guns, legal. Each one gets a serial in your name."
+const GUN_NEAR := 25.0
+const GHOST_META := &"build_ghost"
+const HIDE_META := &"hood_rp_pin_hidden"
 const PARKING_AT := Vector3(-75.3, 0.0, 114.7)
 const PARKING_SOCKETS: Array[StringName] = [&"downtown_bomb_car", &"bomb_car"]
 const PARKING_TITLE := "Public parking"
 ## The parking attendant on the bottom floor brings your stored cars up (hood_rp_server modules/parking.gd).
-const PARKING_LABEL := "Your cars come out on the top deck. Ask the attendant on the bottom floor."
+const PARKING_LABEL := "Your cars come out on the lowest free floor. Ask the attendant on the ground floor."
 
 var hood
 var net: Node
@@ -75,6 +90,7 @@ var _door_wait := 0.0
 var _map_wait := 0.0
 var _landmarks := {}      # pid -> Node3D at that free place's entrance
 var _parking: Node3D = null
+var _gun: Node3D = null       # the Gun Dealer pin (GUN_ID)
 var _parking_spot := Vector3.INF   # from the quest sockets once found (_parking_at)
 
 
@@ -222,6 +238,12 @@ func _update_map() -> void:
 			map.call(&"_show_tip", pin)
 
 
+## Is the game's own pin of this NPC hidden by us (a gun_vendor at our Gun Dealer pin, or the black market dealer on a
+## police phone)? For the tester.
+func pin_hidden(npc: Node) -> bool:
+	return npc != null and is_instance_valid(npc) and npc.has_meta(HIDE_META)
+
+
 ## The landmark sources, once per game run (CompassCatalog keeps registered sources in a static list).
 func _register_landmarks() -> void:
 	var have := {}
@@ -233,6 +255,9 @@ func _register_landmarks() -> void:
 			continue
 		CompassCatalog.register({"id": look["id"], "group": look["id"], "color": CompassCatalog.FLAT_COLOR,
 			"glyph": look["glyph"], "title": look["label"], "label": look["label"], "far": look["far"]})
+	if not have.has(GUN_ID):
+		CompassCatalog.register({"id": GUN_ID, "group": GUN_ID, "color": Color(0.86, 0.28, 0.24), "glyph": &"gun",
+			"title": GUN_TITLE, "label": GUN_LABEL, "far": 60.0})
 	if not have.has(PARKING_ID):
 		CompassCatalog.register({"id": PARKING_ID, "group": PARKING_ID, "color": Color(0.36, 0.62, 0.95),
 			"glyph": &"car", "title": PARKING_TITLE, "label": PARKING_LABEL, "far": 60.0})
@@ -267,6 +292,7 @@ func _sync_landmarks() -> void:
 		if is_instance_valid(_parking):
 			_parking.queue_free()
 		_parking = null
+	_sync_gun_pin()
 	var added := 0
 	for pid: String in want:
 		var node: Node3D = _landmarks.get(pid)
@@ -282,6 +308,55 @@ func _sync_landmarks() -> void:
 			node.global_position = want[pid]
 	if added > 0:
 		hood.log_info("place readout: %d free places pinned on the map (%d in all)" % [added, _landmarks.size()], MOD)
+
+
+## The Gun Dealer pin from the server's GUN_KEY, and which of the game's own vendor pins are hidden (see GUN_ID).
+func _sync_gun_pin() -> void:
+	var info: Variant = net.shared(GUN_KEY, {}) if _active() else {}
+	var at := Vector3.INF
+	if info is Dictionary and bool((info as Dictionary).get("on", false)) and (info as Dictionary).get("at") is Array \
+			and ((info as Dictionary)["at"] as Array).size() == 3:
+		var a: Array = (info as Dictionary)["at"]
+		at = Vector3(float(a[0]), float(a[1]), float(a[2]))
+	if at != Vector3.INF:
+		if _gun == null or not is_instance_valid(_gun):
+			_gun = Node3D.new()
+			_gun.name = "HoodRpGunDealer"
+			_gun.add_to_group(GUN_ID)
+			add_child(_gun)
+			hood.log_info("place readout: Gun Dealer pinned at (%.1f, %.1f, %.1f)" % [at.x, at.y, at.z], MOD)
+		if _gun.global_position != at:
+			_gun.global_position = at
+	elif _gun != null:
+		if is_instance_valid(_gun):
+			_gun.queue_free()
+		_gun = null
+	var post := at
+	if info is Dictionary and (info as Dictionary).get("post") is Array and ((info as Dictionary)["post"] as Array).size() == 3:
+		var p: Array = (info as Dictionary)["post"]
+		post = Vector3(float(p[0]), float(p[1]), float(p[2]))
+	var police := _police_phone()
+	for node: Node in get_tree().get_nodes_in_group(Npc.GROUP):
+		var npc := node as Npc
+		if npc == null or not is_instance_valid(npc):
+			continue
+		var hidden_pin := false
+		if npc.archetype == &"gun_vendor":
+			hidden_pin = post != Vector3.INF and npc.global_position.distance_to(post) <= GUN_NEAR
+		elif npc.archetype == &"blackmarket_vendor":
+			hidden_pin = police
+		if hidden_pin and not npc.has_meta(GHOST_META):
+			npc.set_meta(GHOST_META, true)
+			npc.set_meta(HIDE_META, true)
+		elif not hidden_pin and npc.has_meta(HIDE_META):
+			npc.remove_meta(GHOST_META)
+			npc.remove_meta(HIDE_META)
+
+
+## Is this a police phone (views/phone_layout.gd police_phone: police phones show nothing illegal)?
+func _police_phone() -> bool:
+	var phone = Engine.get_meta(&"hood_rp_phone") if Engine.has_meta(&"hood_rp_phone") else null
+	return phone != null and phone.has_method(&"police_phone") and bool(phone.police_phone())
 
 
 ## Where the public parking pin stands: the middle of the first PARKING_SOCKETS id the map has, on the ground (kept

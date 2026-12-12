@@ -1,5 +1,5 @@
 extends Node
-## Stocks and Shares (legal): the window the bank clerk's banker list opens (views/banker.gd "STOCKS AND SHARES").
+## Stocks and Shares (legal): the window the bank clerk's "Show me the market." opens (banker_run, views/banker.gd).
 ## Copyright (c) 2026 Rekington. Server: hood_rp_server modules/stocks.gd. Docs: docs/stocks.md.
 ##
 ## Shows what the server sends and asks only:

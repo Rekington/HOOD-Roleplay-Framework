@@ -9,8 +9,13 @@ extends Node
 ## only, nothing for jammed police) is the server's call, not this view's. Leaving removes the layer: nothing on the
 ## phone changed. No new art and no shader: plain ColorRects and a Label.
 ##
+## One header only (Rekington, v0.2.107 playtest: "Stop the double header"): while the phone wears the KASTEL look
+## (views/phone_layout.gd look() == "kastel", the red header the KASTEL Network app asks for) the banner strip is
+## hidden and only the glitch shows; the red header is the one header. Jammed police (no KASTEL look) keep the strip.
+##
 ## For other screens and the tester: Engine.get_meta(&"hood_rp_underground") is this node; inside() -> bool,
-## network() -> String ("KASTEL NETWORK" downstairs, else ""), jammed() -> bool, glitching() -> bool.
+## network() -> String ("KASTEL NETWORK" downstairs, else ""), jammed() -> bool, glitching() -> bool,
+## banner_wanted() -> bool (the strip shows: downstairs and the phone has no KASTEL look).
 ##
 ## Game pieces used: UIManager.find_window(&"phone") and its `_screen_fx` (ui/phone_window.gd: the Control every
 ## phone page is built in, SCREEN_SIZE), UITheme.make_label / FONT_SM / font_title.
@@ -75,6 +80,14 @@ func glitching() -> bool:
 	return _inside and _glitch_left > 0.0
 
 
+## The KASTEL NETWORK strip shows: downstairs, unless the phone wears the KASTEL look (its red header says it once).
+func banner_wanted() -> bool:
+	if not _inside:
+		return false
+	var layout = Engine.get_meta(&"hood_rp_phone") if Engine.has_meta(&"hood_rp_phone") else null
+	return _jammed or layout == null or not layout.has_method(&"look") or String(layout.look()) != "kastel"
+
+
 func _on_state(data: Variant) -> void:
 	if not data is Dictionary:
 		return
@@ -116,6 +129,8 @@ func _process(delta: float) -> void:
 		_build_layer(screen)
 	if _layer.get_index() != screen.get_child_count() - 1:
 		screen.move_child(_layer, -1)   # pages added later stay under the banner
+	if is_instance_valid(_banner):
+		_banner.visible = banner_wanted()
 	if _jammed:
 		_jam_left -= delta
 		if _jam_left <= 0.0:

@@ -3,7 +3,7 @@
 The client side of **HOOD RP**, a roleplay framework for HOOD by Rekington. You need it to join the HOOD RP test
 server. This repo is private: please don't share it.
 
-Version: **0.2.107**
+Version: **0.2.108**
 
 ## Install
 

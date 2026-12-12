@@ -21,6 +21,10 @@ extends Node
 ## decline), deal (the drop-off or pickup: time left, call it off), local (a listing For sale by locals: Buy). Accepting
 ## a call or buying from a local closes the phone: the drop-off or pickup is a game job, in the phone's Jobs with the
 ## game's own waypoint and door marker (E to hand over or to pick up and pay), all made by the server.
+## The item screen's count (2026-12-12, Rekington: "I should also be able to type the amount just like everything
+## else"): - and + step it, and the box between them takes a typed number: tap it, type digits (parts/phone_keys.gd,
+## the same typing as Contacts and Texts), Enter or Esc stops; the count follows every key, held between 1 and what
+## you can list. The box is a LineEdit only for its look (never focused).
 ## For sale by locals is one pool per market shared by the whole server: a bought listing is gone for everyone.
 ## Which market an item belongs to is the server's rule (modules/market.gd `classify`), copied here only to draw the
 ## rows: ItemDB.is_contraband (illegal flag, guns, their ammo, money printers) plus the DRUGS list is black market;
@@ -63,6 +67,9 @@ var _numbers := {}      # listing id -> the seller's number, after "I want it"
 var _seen_offer := {}   # market -> the last offer id that rang
 var _seen_deal := {}    # market -> the last deal id shown
 var _confirm := ""      # "<market>|<what>" waiting for a second tap
+var _typing := ""       # the market whose count is being typed, "" = none
+var _typed := ""        # the digits typed so far
+var _cap := {}          # market -> the most the item screen lets you list (from its last draw)
 
 
 func setup(api, net_in: Node) -> void:
@@ -95,6 +102,8 @@ func attach(market: String, redraw: Callable, reopen := Callable()) -> void:
 
 
 func open(market: String) -> void:
+	if _typing != "":
+		_stop_typing()
 	_screen[market] = "offer" if not _offer(market).is_empty() else "front"
 	_status[market] = ""
 	_confirm = ""
@@ -102,6 +111,8 @@ func open(market: String) -> void:
 
 
 func back(market: String) -> bool:
+	if _typing != "":
+		_stop_typing()
 	match String(_screen.get(market, "front")):
 		"front":
 			return false
@@ -350,6 +361,7 @@ func _fill_item(market: String, entry: Dictionary) -> void:
 	var cap := mini(held, WeedClients.JARS_MAX if StringName(id) == WeedDeals.JAR_ITEM else MAX_COUNT)
 	var n := clampi(int(_count.get(market, 1)), 1, cap)
 	_count[market] = n
+	_cap[market] = cap
 	_file_head(phone, list, ItemDB.display_name(StringName(id)))
 	list.add_child(phone._make_id_line(hood.t("Market"), hood.t(String(LABEL[market]))))
 	list.add_child(phone._make_id_line(hood.t("You have"), str(held)))
@@ -357,22 +369,116 @@ func _fill_item(market: String, entry: Dictionary) -> void:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 10)
 	row.add_child(ui.button("-", func() -> void:
+		_stop_typing()
 		_count[market] = maxi(int(_count[market]) - 1, 1)
 		_redraw_market(market)))
-	var count_l: Label = phone._mono_label("%d" % n, 22, PhoneWindow.FG)
-	count_l.custom_minimum_size = Vector2(48, 0)
-	count_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	row.add_child(count_l)
+	row.add_child(_count_box(market, n, entry.get("page")))
 	row.add_child(ui.button("+", func() -> void:
+		_stop_typing()
 		_count[market] = mini(int(_count[market]) + 1, cap)
 		_redraw_market(market)))
 	list.add_child(phone._padded(row, 0, 8, 0, 4))
 	list.add_child(ui.button(hood.t("List %d here") % n, func() -> void:
+		_stop_typing()
 		_status[market] = hood.t("Listing...")
 		net.request("market_list", {"market": market, "item": id, "count": int(_count[market])})
 		_redraw_market(market)))
 	var secs := int((_state[market] as Dictionary).get("listing_secs", 600))
 	list.add_child(_note(phone, hood.t("Up for %d min while it stays with you: in your pockets, or a printer or miner in your hands or close by (your van parked near counts). Players who want it get your number by text: meet and trade in person. NPC buyers call with offers while NPC calls are ON.") % (secs / 60)))
+
+
+## The count box on the item screen: the count, or the digits being typed with a "_" caret. A tap starts typing.
+func _count_box(market: String, n: int, page: Variant) -> Control:
+	var typing: bool = _typing == market and _keys_for_me()
+	var field := LineEdit.new()
+	field.editable = false
+	field.focus_mode = Control.FOCUS_NONE
+	field.selecting_enabled = false
+	field.context_menu_enabled = false
+	field.mouse_default_cursor_shape = Control.CURSOR_IBEAM
+	field.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	field.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	field.custom_minimum_size = Vector2(72, 40)
+	field.add_theme_font_override("font", UIThemeClassic.font_body())
+	field.add_theme_font_size_override("font_size", 22)
+	field.add_theme_color_override("font_color", PhoneWindow.FG)
+	field.add_theme_color_override("font_uneditable_color", PhoneWindow.FG)
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(0, 0, 0, 0)
+	box.border_color = PhoneWindow.OUTLINE if typing else PhoneWindow.DIM
+	box.set_border_width_all(1)
+	field.add_theme_stylebox_override("normal", box)
+	field.add_theme_stylebox_override("read_only", box)
+	field.text = (_typed + "_") if typing else "%d" % n
+	field.tooltip_text = hood.t("Tap and type a number")
+	var on_page: Control = page if page is Control and is_instance_valid(page) else null
+	field.gui_input.connect(func(event: InputEvent) -> void:
+		var mb := event as InputEventMouseButton
+		if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			_start_typing(market, on_page)
+			field.accept_event())
+	return field
+
+
+func _keys():
+	return Engine.get_meta(&"hood_rp_phone_keys") if Engine.has_meta(&"hood_rp_phone_keys") else null
+
+
+func _keys_for_me() -> bool:
+	var keys = _keys()
+	return keys != null and is_instance_valid(keys) and bool(keys.typing_for(self))
+
+
+func _start_typing(market: String, page: Control) -> void:
+	var keys = _keys()
+	if keys == null or not is_instance_valid(keys):
+		_status[market] = hood.t("Typing isn't available: the HOOD RP client is incomplete.")
+		_redraw_market(market)
+		return
+	if not keys.stopped.is_connected(_on_keys_stopped):
+		keys.stopped.connect(_on_keys_stopped)
+	_typing = market
+	_typed = ""
+	keys.begin(self, _count_key, page)
+	_redraw_market(market)
+
+
+func _stop_typing() -> void:
+	var keys = _keys()
+	if keys != null and is_instance_valid(keys):
+		keys.end(self)   # nothing if someone else is typing
+
+
+func _on_keys_stopped(who: Object) -> void:
+	if who != self:
+		return
+	var market := _typing
+	_typing = ""
+	_typed = ""
+	if market != "":
+		_redraw_market(market)
+
+
+## One key on the count box: Enter or Esc stops, digits edit (anything else is dropped); the count follows each key,
+## held between 1 and the screen's cap.
+func _count_key(event: InputEventKey) -> void:
+	var keys = _keys()
+	var market := _typing
+	if market == "" or String(_screen.get(market, "")) != "item" or keys == null or not is_instance_valid(keys):
+		_stop_typing()
+		return
+	if event.keycode in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER]:
+		_stop_typing()
+		return
+	var typed: String = keys.edit(_typed, event, 3)
+	var digits := ""
+	for ch: String in typed:
+		if ch >= "0" and ch <= "9":
+			digits += ch
+	_typed = digits
+	if digits != "":
+		_count[market] = clampi(digits.to_int(), 1, maxi(int(_cap.get(market, 1)), 1))
+	_redraw_market(market)
 
 
 func _fill_mine(market: String, entry: Dictionary) -> void:

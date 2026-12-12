@@ -155,8 +155,11 @@ func _check_refused() -> Dictionary:
 		for e: Dictionary in (menu.call(&"entries", "player") as Array):
 			ids.append(String(e.get("id", "")))
 		data["radial"] = ids
-		if not ids.has("grab"):
+		var police: bool = menu.has_method(&"police_phone") and bool(menu.call(&"police_phone"))
+		if not police and not ids.has("grab"):
 			return _fail("the Z radial has no GRAB entry (views/kidnap.gd)", data)
+		if police and ids.has("grab"):
+			return _fail("GRAB on the Z radial of a police phone (a crime is never offered to the police)", data)
 		if ids.has("kidnap_car") or ids.has("kidnap_shield"):
 			return _fail("PUT IN CAR or HUMAN SHIELD on the radial while we hold nobody", data)
 	return _pass("refused: self (%s), nobody (%s), release (%s); we hold nobody" % [

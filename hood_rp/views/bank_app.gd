@@ -6,21 +6,25 @@ extends Node
 ## with the vanilla Bank glyph, so the phone keeps nine icons. Off RP the Bank icon and its vanilla page are back.
 ##
 ## Screens (`_mode`), all inside this one app, each drawn with the phone's own list row (views/phone_row.gd make):
-## - "home", the hub: the title ECONOMY and four category rows, each opening its screen, grouped in sections with a
-##   short line of context each (MONEY: Banking and Vault; MARKET; BILLS: Invoices; 2026-12-11, phone_row.gd section):
-##     Banking   pocket and vault cash; chip IN RANGE (green) or AWAY (red) from the server's last `where`;
+## - "home", the hub: the money summary first (2026-12-12, Rekington: "all the stats should be at the top clear as
+##   day"), then the category rows, each opening its screen, grouped in sections with a short line of context each
+##   (MONEY: Bank account and Vault; MARKET; BILLS: Invoices; phone_row.gd section).
+##   The summary (_summary, plain labels, never a row): VAULT CASH big and green, then Pocket cash, Shares (what they
+##   would sell for now, from stocks_state), Bills owed (invoices_state total) and Where you are (the server's
+##   `where`: in the bank, at an ATM, or away). A value the server has not sent yet reads "...".
+##     Bank account  "Balance and last moves"; chip the vault cash;
 ##     Vault     your items, kept at the bank; chip "N/48" (slots in use, green) once the list came, else AT BANK;
 ##     Market    the legal market's own summary and chip (views/market.gd);
 ##     Invoices  "Nothing to pay" / "N to pay"; chip the total owed (yellow), WARRANT (red) or NONE (grey).
-##   No banner on the hub: the Banking chip says the same in one word.
 ##     Stock market (STOCK MARKET section, 2026-12-11) market day and how many companies; chip what your shares
 ##               would sell for now (green), NO SHARES (grey), OFF when the server's `stocks` is off.
 ##   Then BUSINESS, COMING SOON (2026-12-11): one row that never presses, for business management over the phone.
 ##   So the hub has six rows (Buttons); the four categories keep their indexes 0-3, Stock market is 4 and Business 5
 ##   (parts/selftest_economy.gd).
-## - "banking": the big status banner at the very top (above the title), then Pocket cash, Vault cash, Amount (press
-##   to step $100, $500, $1000, $5000, ALL), Deposit and Withdraw. Moving money works only at the bank or an ATM; the
-##   server checks where you are, moves it and logs it.
+## - "banking", BANK ACCOUNT (read only since 2026-12-12: deposit and withdraw on the phone are gone, the ATMs took
+##   over): the same money summary at the top, a line saying where money moves, then two rows that each do what they
+##   say: Nearest ATM (marks the nearest working ATM on the map; chip its distance) and Mark the bank (MAP). Then LAST
+##   MOVES: the server's history of your vault cash (up to 20, newest first).
 ## - "vault" (read only, 2026-12-10): a status line, Vault cash, Mark the bank (the bank on the map), then the caption
 ##   IN YOUR VAULT and one row per vault slot (item or bag, the count as the chip), from vault_view anywhere. The rows
 ##   have no press: nothing moves from the phone. Putting in and taking out happen at the bank counter, by talking to
@@ -37,8 +41,8 @@ extends Node
 ##   warrants and the soonest due first, the amount as the chip; a press asks "PAY $X?" on the chip and a second press
 ##   within CONFIRM_SECONDS pays through the module that owns the bill (the row's `pay`: police {op: "pay", id},
 ##   vehicles {op: "release", node}, renew {property_id, days: 1}), from pocket cash. Read only rows (a parking ticket
-##   timer, a cab deposit held) have no press. Then the caption LAST MOVES: the server's history of your vault cash
-##   (up to 20, newest first). With the feature `invoices` off the bills part says so; LAST MOVES stays.
+##   timer, a cab deposit held) have no press. With the feature `invoices` off the page says so. (LAST MOVES moved to
+##   Bank account, 2026-12-12.)
 ## Back: banking, vault, invoices and stocks go to the hub, a company back to stocks; on a market screen one market screen back (market.gd back), then
 ## the hub; from the hub the phone's menu. Opening the app always starts on the hub. Texts opened from the market come
 ## back here, on the market (phone_layout.gd came_from, market.gd _came_from).
@@ -48,7 +52,8 @@ extends Node
 ## - bank_open {} -> bank_state {ok, pocket, vault, where: "bank" | "atm" | "", bank: [x, y, z],
 ##   history: [{amount, what, game, at}]} or {ok: false, reason}. history is newest first; amount is signed
 ##   (+ into the vault); game is game seconds (GameState.clock() * 86400).
-## - bank_move {dir: "deposit" | "withdraw", amount}: amount 0 = all. The server answers with bank_state and an alert.
+## - bank_move is never sent from here any more (2026-12-12): only the game's ATM screen moves money (parts/atm.gd),
+##   and the server refuses a move without the ATM screen's req (economy.gd NO_PHONE_MOVES).
 ## - invoices_open {} -> invoices_state {ok, reason?, total, rows: [{kind, id, title, sub, owed, left, warrant,
 ##   pay: {channel, data} | {}}]}. Asked when the app opens, when Invoices opens, every POLL while Invoices is on
 ##   screen, and shortly after a payment. We never listen to police_state, vehicles_state or police_result (their own
@@ -75,16 +80,8 @@ extends Node
 ## - MapWindow.set_marker(at) (ui/map_window.gd); UIManager.close(&"phone").
 ## - Engine meta `hood_rp_market` (views/market.gd) and `hood_rp_phone` (views/phone_layout.gd open_app).
 ##
-## The status banner (Banking screen only, redrawn every REDRAW_EVERY s while it is on screen):
-## - "INSIDE BANK, STAY CLOSE TO BANK" (green): the server's last `where` is "bank".
-## - "ATM IS [X]M, STAY CLOSE TO BANK" (green): the server's last `where` is "atm" AND the nearest working world ATM
-##   is within ATM_REACH of the local player, measured here; X is that distance, whole metres, live.
-## - "NOT IN RANGE OF BANK OR ATM" (red): anything else.
-## It follows the server's rule (economy.gd where_of: at_bank first, then at_atm). The client can't know the bank's
-## shape, so "bank" is only ever the server's word. ATMs it can measure: same group (ATM_GROUP), same filter (no
-## player-placed prop_item_id, not is_broken) and same reach (ATM_REACH) as economy.gd at_atm. On the Banking screen,
-## when the local measure crosses ATM_REACH the page asks the server again at once (no more often than ASK_GAP)
-## instead of waiting for POLL. The hub keeps the POLL ask so its Banking chip stays right.
+## Typed amounts: this app has no amount to choose any more. The one amount picked inside it, the count on the
+## Market's list-an-item screen, is drawn by views/market.gd and has a typed box there (parts/phone_keys.gd).
 
 const APP_ID := "hood_rp_economy"
 const MOD := "hood_rp"
@@ -97,12 +94,10 @@ const STOCKS_POLL := 5.0
 ## Past days shown for a company (modules/stocks.gd SHOWN_DAYS).
 const STOCK_DAYS := 7
 const POLL := 2.0
-## Seconds between two redraws of the status banner (the live ATM distance).
-const REDRAW_EVERY := 0.25
+## Seconds between two redraws of the Nearest ATM chip (its distance) and the hub's timers.
+const REDRAW_EVERY := 0.5
 ## Seconds between two redraws of a market screen or the Market row while its timers run.
 const MARKET_EVERY := 1.0
-## Shortest gap between two bank_open asks (economy.gd REQUEST_GAP is 0.4 s; closer asks are dropped).
-const ASK_GAP := 0.5
 ## Seconds a "PAY $X?" chip waits for the second press.
 const CONFIRM_SECONDS := 4.0
 ## Seconds after a payment before Economy asks again (the owning module has answered by then).
@@ -112,10 +107,9 @@ const PAY_CHANNELS := ["police", "vehicles", "renew"]
 ## economy.gd ATM_REACH and ATM_GROUP (props/atm.gd Atm.REACH; world ATMs are in group "atm").
 const ATM_REACH := 4.5
 const ATM_GROUP := &"atm"
-const BANNER_SIZE := 20
+const SUMMARY_SIZE := 34
 const CHIP_GOOD := Color(0.36, 0.86, 0.46)
 const CHIP_BAD := Color(0.93, 0.36, 0.30)
-const AMOUNTS := [100, 500, 1000, 5000, 0]   # 0 = all
 const CHIP_CASH := Color(0.93, 0.92, 0.86)
 const CHIP_VAULT := Color(0.36, 0.86, 0.46)
 const CHIP_AMOUNT := Color(0.98, 0.80, 0.16)
@@ -128,13 +122,13 @@ const WHAT := {"deposit": "Deposit", "withdraw": "Withdrawal", "pay": "Pay, pock
 ## Invoice row glyphs by the server's `kind`.
 const KIND_GLYPH := {"ticket": &"news", "impound": &"car", "parking": &"car", "lease": &"key", "deposit": &"cash"}
 ## Screen titles.
-const TITLES := {"home": "ECONOMY", "banking": "BANKING", "vault": "VAULT", "invoices": "INVOICES",
+const TITLES := {"home": "ECONOMY", "banking": "BANK ACCOUNT", "vault": "VAULT", "invoices": "INVOICES",
 	"stocks": "STOCK MARKET", "stock": "STOCK MARKET"}
 
 var hood
 var net: Node
 var _Row: GDScript
-var _pages: Array[Dictionary] = []   # per built phone: {page, ui, list, status, title, banner, banner_box, shown}
+var _pages: Array[Dictionary] = []   # per built phone: {page, ui, list, status, title, shown}
 var _phones: Array = []              # built PhoneWindows: the home screen's BANK line
 var _state := {}
 var _invoices := {}                  # the server's last invoices_state
@@ -146,15 +140,12 @@ var _stocks_ms := -1                 # Time.get_ticks_msec() of the last stocks_
 var _stock_id := ""                  # the company on the "stock" screen
 var _stocks_poll := 0.0
 var _mode := "home"                  # "home", "banking", "vault", "market", "invoices", "stocks" or "stock"
-var _amount_i := 0
 var _confirm := ""                   # the invoice row waiting for its second press ("kind:id"), "" = none
 var _confirm_left := 0.0
 var _reask_left := -1.0              # seconds to a re-ask after a payment, < 0 = none
 var _poll := 0.0
 var _redraw_left := 0.0
 var _market_left := 0.0
-var _since_ask := 0.0
-var _was_near_atm := false
 
 
 func setup(api, net_in: Node) -> void:
@@ -209,12 +200,6 @@ func _open_bank(phone) -> void:
 
 func _build(page: VBoxContainer, ui) -> void:
 	var phone = ui.phone
-	var banner: Label = phone._mono_label("", BANNER_SIZE, CHIP_BAD)
-	banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	banner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var banner_box: Control = phone._padded(banner, 10, 8, 10, 4)
-	banner_box.visible = false
-	page.add_child(banner_box)   # the very top of the page, above the app's title (Banking only)
 	var title: Control = ui.title("ECONOMY")
 	page.add_child(title)
 	var status: Label = phone._mono_label("", 13, PhoneWindow.FG)
@@ -223,8 +208,7 @@ func _build(page: VBoxContainer, ui) -> void:
 	page.add_child(ui.padded(status, 10, 0, 10, 6))
 	var list: VBoxContainer = _Row.list(ui, page)
 	page.add_child(_Row.back_hint(ui))
-	var entry := {"page": page, "ui": ui, "list": list, "status": status, "title": title.get_child(0),
-		"banner": banner, "banner_box": banner_box, "shown": []}
+	var entry := {"page": page, "ui": ui, "list": list, "status": status, "title": title.get_child(0), "shown": []}
 	_pages.append(entry)
 	_fill(entry)
 
@@ -263,7 +247,6 @@ func _process(delta: float) -> void:
 	if not net.active:
 		return
 	_poll += delta
-	_since_ask += delta
 	_stocks_poll += delta
 	_redraw_left -= delta
 	_market_left -= delta
@@ -288,21 +271,16 @@ func _process(delta: float) -> void:
 	_redraw_left = REDRAW_EVERY
 	if _mode == "market" or not _on_screen():
 		return
-	var near := false
-	if _mode == "banking":
-		var dist := _atm_distance()
-		near = dist >= 0.0 and dist <= ATM_REACH
-	if _poll >= POLL or (_mode == "banking" and near != _was_near_atm and _since_ask >= ASK_GAP):
-		_ask()   # where you stand changes as you walk; on Banking, crossing an ATM's reach asks at once
+	if _poll >= POLL:
+		_ask()   # where you stand changes as you walk
 		if _mode == "invoices":
 			_ask_invoices()
 		elif _mode == "vault":
 			_ask_vault()
 	if (_mode == "stocks" or _mode == "stock") and _stocks_poll >= STOCKS_POLL:
 		_ask_stocks()
-	_was_near_atm = near
-	for entry: Dictionary in _pages:
-		_banner(entry)
+	if _mode == "banking":
+		_refresh()   # the Nearest ATM chip's distance (rebuilt only when it changed: _fill's key)
 
 
 ## Is an Economy page on screen?
@@ -315,7 +293,6 @@ func _on_screen() -> bool:
 
 func _ask() -> void:
 	_poll = 0.0
-	_since_ask = 0.0
 	net.request("bank_open", {})
 
 
@@ -413,8 +390,7 @@ func _refresh(force := false) -> void:
 
 
 func _fill(entry: Dictionary) -> void:
-	_banner(entry)
-	var key: Array = [_mode, _state.duplicate(), _invoices.duplicate(), _amount_i, net.active, _market_key(), _confirm,
+	var key: Array = [_mode, _state.duplicate(), _invoices.duplicate(), _atm_chip(), net.active, _market_key(), _confirm,
 		net.feature_on(INVOICES_FEATURE), _vault_list.duplicate(), _stocks.duplicate(), _stock_id,
 		net.feature_on(STOCKS_FEATURE)]
 	if _mode != "market" and entry["shown"] == key:
@@ -477,19 +453,19 @@ func _fill_home(entry: Dictionary) -> void:
 	var wait := _bank_wait_text()
 	status.text = wait
 	status.visible = wait != ""
-	var where := _where()
+	_summary(entry)
 	list.add_child(_Row.section(ui, hood.t("MONEY"),
-		hood.t("Cash on you and in your vault. Money moves only at the bank or an ATM.")))
-	# Banking
-	var bank_sub: String = wait if wait != "" else hood.t("Pocket %s, vault %s") % [
-		GameState.format_money(int(_state.get("pocket", 0))), GameState.format_money(int(_state.get("vault", 0)))]
-	list.add_child(_Row.make(ui, &"atm", hood.t("Banking"), bank_sub,
-		hood.t("IN RANGE") if where != "" else hood.t("AWAY"), CHIP_GOOD if where != "" else CHIP_BAD,
-		_go.bind("banking")))
+		hood.t("Your bank account is the cash in your vault. Deposit and withdraw at any ATM.")))
+	# Bank account (read only)
+	var known_cash := bool(_state.get("ok", false))
+	list.add_child(_Row.make(ui, &"atm", hood.t("Bank account"),
+		wait if wait != "" else hood.t("See your balance and last moves"),
+		GameState.format_money(int(_state.get("vault", 0))) if known_cash else "...",
+		CHIP_VAULT if known_cash else CHIP_OFF, _go.bind("banking")))
 	# Vault
 	var known := bool(_vault_list.get("ok", false)) and _vault_list.get("rows") is Array
 	var used := (_vault_list["rows"] as Array).size() if known else 0
-	list.add_child(_Row.make(ui, &"bag", hood.t("Vault"), hood.t("Your items, kept at the bank"),
+	list.add_child(_Row.make(ui, &"bag", hood.t("Vault"), hood.t("See the items kept at the bank"),
 		"%d/%d" % [used, int(_vault_list.get("slots", 48))] if known else hood.t("AT BANK"),
 		CHIP_VAULT if known else CHIP_OFF, _go.bind("vault")))
 	# Market
@@ -506,7 +482,7 @@ func _fill_home(entry: Dictionary) -> void:
 			CHIP_OFF, Callable()))
 	# Invoices
 	list.add_child(_Row.section(ui, hood.t("BILLS"),
-		hood.t("Tickets, pound fees and rent coming due, and your last money moves.")))
+		hood.t("Tickets, pound fees and rent coming due. Pay them from here.")))
 	var inv := _invoice_summary()
 	list.add_child(_Row.make(ui, &"card", hood.t("Invoices"), String(inv["sub"]), String(inv["chip"]),
 		inv["colour"], _go.bind("invoices")))
@@ -740,29 +716,64 @@ func _invoice_rows() -> Array:
 	return out
 
 
-## Banking: the banner (above the title), pocket and vault cash, amount, deposit, withdraw.
+## Bank account, read only: the summary, where money moves, Nearest ATM and Mark the bank, then LAST MOVES.
 func _fill_banking(entry: Dictionary) -> void:
 	var ui = entry["ui"]
+	var phone = ui.phone
 	var list: VBoxContainer = entry["list"]
 	var status: Label = entry["status"]
 	var wait := _bank_wait_text()
 	if wait != "":
 		status.text = wait
 		return
-	status.visible = false   # the banner at the top says where you stand
-	var can := _where() != ""
-	list.add_child(_Row.make(ui, &"cash", hood.t("Pocket cash"), hood.t("The cash on you"),
-		GameState.format_money(int(_state.get("pocket", 0))), CHIP_CASH, Callable()))
-	list.add_child(_Row.make(ui, &"bank", hood.t("Vault cash"), hood.t("Your account, kept at the bank"),
-		GameState.format_money(int(_state.get("vault", 0))), CHIP_VAULT, Callable()))
-	var amount: int = AMOUNTS[_amount_i]
-	var amount_text: String = hood.t("ALL") if amount == 0 else GameState.format_money(amount)
-	list.add_child(_Row.make(ui, &"card", hood.t("Amount"), hood.t("Press to change"), amount_text, CHIP_AMOUNT,
-		_next_amount))
-	list.add_child(_Row.make(ui, &"atm", hood.t("Deposit"), hood.t("Pocket cash into your vault"),
-		hood.t("DEPOSIT") if can else hood.t("AWAY"), CHIP_VAULT if can else CHIP_OFF, _move.bind("deposit")))
-	list.add_child(_Row.make(ui, &"atm", hood.t("Withdraw"), hood.t("Vault cash into your pockets"),
-		hood.t("WITHDRAW") if can else hood.t("AWAY"), CHIP_CASH if can else CHIP_OFF, _move.bind("withdraw")))
+	_summary(entry)
+	var where := _where()
+	var how: String = hood.t("You're at an ATM: press E on it to deposit or withdraw.") if where == "atm" else (
+		hood.t("You're in the bank: use an ATM here to deposit or withdraw.") if where == "bank"
+		else hood.t("Deposit and withdraw at any ATM. Nothing moves from the phone."))
+	list.add_child(_dim_line(phone, how))
+	var chip := _atm_chip()
+	list.add_child(_Row.make(ui, &"map", hood.t("Nearest ATM"), hood.t("Put it on your map"),
+		chip if chip != "" else hood.t("NONE"), CHIP_GOOD if where != "" else CHIP_AMOUNT,
+		_mark_atm if chip != "" else Callable()))
+	list.add_child(_Row.make(ui, &"bank", hood.t("Mark the bank"), hood.t("Put the bank on your map"),
+		hood.t("MAP"), CHIP_AMOUNT, _mark_bank))
+	_fill_history(phone, ui, list)
+
+
+## The money summary at the top of the hub and Bank account: VAULT CASH big, then pocket, shares, bills, where.
+func _summary(entry: Dictionary) -> void:
+	var phone = entry["ui"].phone
+	var list: VBoxContainer = entry["list"]
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 2)
+	var known := bool(_state.get("ok", false))
+	var head: Label = phone._mono_label(hood.t("VAULT CASH"), 11, PhoneWindow.DIM)
+	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(head)
+	var big: Label = phone._mono_label(GameState.format_money(int(_state.get("vault", 0))) if known else "...",
+		SUMMARY_SIZE, CHIP_VAULT)
+	big.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(big)
+	box.add_child(phone._make_id_line(hood.t("Pocket cash"),
+		GameState.format_money(int(_state.get("pocket", 0))) if known else "..."))
+	var shares := "..."
+	if not net.feature_on(STOCKS_FEATURE):
+		shares = hood.t("Off")
+	elif bool(_stocks.get("ok", false)):
+		shares = GameState.format_money(int(_stocks.get("total", 0)))
+	box.add_child(phone._make_id_line(hood.t("Shares"), shares))
+	var owed := "..."
+	if not net.feature_on(INVOICES_FEATURE):
+		owed = hood.t("Off")
+	elif bool(_invoices.get("ok", false)):
+		owed = GameState.format_money(int(_invoices.get("total", 0)))
+	box.add_child(phone._make_id_line(hood.t("Bills owed"), owed))
+	var where := _where()
+	var place: String = "..." if not known else (hood.t("In the bank") if where == "bank" else (
+		hood.t("At an ATM") if where == "atm" else hood.t("Away from ATMs")))
+	box.add_child(phone._make_id_line(hood.t("Where"), place))
+	list.add_child(phone._padded(box, 4, 4, 4, 8))
 
 
 ## Vault, read only: a status line, Vault cash, Mark the bank, then what is in the vault (no row moves anything).
@@ -843,7 +854,6 @@ func _fill_invoices(entry: Dictionary) -> void:
 		if payable > 0:
 			list.add_child(_dim_line(phone, hood.t("Paid from the cash on you. Total %s.") %
 				GameState.format_money(int(_invoices.get("total", 0)))))
-	_fill_history(phone, ui, list)
 
 
 ## One bill: glyph by kind, its title and line, the amount as the chip. Press twice to pay; read only rows don't press.
@@ -880,46 +890,15 @@ func _dim_line(phone, text: String) -> Control:
 	return phone._padded(line, 2, 0, 2, 0)
 
 
-## The status banner at the top of the Banking screen (see the header): text and colour from the server's last
-## `where` and the locally measured distance to the nearest working ATM. Hidden off RP, on every other screen and
-## before the server's first answer.
-func _banner(entry: Dictionary) -> void:
-	var box: Variant = entry.get("banner_box")
-	var label: Variant = entry.get("banner")
-	if not is_instance_valid(box) or not is_instance_valid(label):
-		return
-	if not net.active or _state.is_empty() or _mode != "banking":
-		(box as Control).visible = false
-		return
-	(box as Control).visible = true
-	var where := _where()
-	var text: String = hood.t("NOT IN RANGE OF BANK OR ATM")
-	var colour := CHIP_BAD
-	if where == "bank":
-		text = hood.t("INSIDE BANK, STAY CLOSE TO BANK")
-		colour = CHIP_GOOD
-	elif where == "atm":
-		var dist := _atm_distance()
-		if dist < 0.0:
-			text = hood.t("ATM IS %sM, STAY CLOSE TO BANK") % "?"   # the server sees an ATM this client doesn't
-			colour = CHIP_GOOD
-		elif dist <= ATM_REACH:
-			# floor, not round: inside the 4.5 m reach the banner never reads 5M
-			text = hood.t("ATM IS %sM, STAY CLOSE TO BANK") % str(floori(dist))
-			colour = CHIP_GOOD
-	if (label as Label).text != text:
-		(label as Label).text = text
-	(label as Label).add_theme_color_override("font_color", colour)
-
-
-## Metres from the local player to the nearest working world ATM, or -1.0 if there is none (or no player yet).
-## The same ATMs economy.gd at_atm counts: group ATM_GROUP, not placed by a player (meta prop_item_id), not broken.
-func _atm_distance() -> float:
+## The nearest working world ATM to the local player, or null (no player yet, or none). The same ATMs economy.gd
+## at_atm counts: group ATM_GROUP, not placed by a player (meta prop_item_id), not broken.
+func _nearest_atm() -> Node3D:
 	var player: Variant = UIManager.local_player
 	if not is_instance_valid(player) or not (player is Node3D) or not (player as Node3D).is_inside_tree():
-		return -1.0
+		return null
 	var at: Vector3 = (player as Node3D).global_position
-	var best := -1.0
+	var best: Node3D = null
+	var best_d := -1.0
 	for node: Node in (player as Node3D).get_tree().get_nodes_in_group(ATM_GROUP):
 		var atm := node as Node3D
 		if atm == null or atm.has_meta(&"prop_item_id"):
@@ -927,9 +906,33 @@ func _atm_distance() -> float:
 		if atm.has_method(&"is_broken") and bool(atm.call(&"is_broken")):
 			continue
 		var d := at.distance_to(atm.global_position)
-		if best < 0.0 or d < best:
-			best = d
+		if best_d < 0.0 or d < best_d:
+			best_d = d
+			best = atm
 	return best
+
+
+## The Nearest ATM chip: "HERE" within ATM_REACH, else the distance in whole metres; "" when there is none. Only
+## worked out on the Bank account screen.
+func _atm_chip() -> String:
+	if _mode != "banking":
+		return ""
+	var atm := _nearest_atm()
+	var player: Variant = UIManager.local_player
+	if atm == null or not is_instance_valid(player):
+		return ""
+	var d := (player as Node3D).global_position.distance_to(atm.global_position)
+	if d <= ATM_REACH:
+		return hood.t("HERE")
+	return "%dM" % floori(d)
+
+
+func _mark_atm() -> void:
+	var atm := _nearest_atm()
+	if atm == null:
+		return
+	MapWindow.set_marker(atm.global_position)
+	hood.ui.toast(hood.t("The nearest ATM is marked on your map."), 1)
 
 
 ## "Last moves": one plain row per move of vault cash, as the server lists them (newest first).
@@ -1019,15 +1022,6 @@ func _go(mode: String) -> void:
 		elif mode == "stocks":
 			_ask_stocks()
 	_refresh(true)
-
-
-func _next_amount() -> void:
-	_amount_i = (_amount_i + 1) % AMOUNTS.size()
-	_refresh()
-
-
-func _move(dir: String) -> void:
-	net.request("bank_move", {"dir": dir, "amount": int(AMOUNTS[_amount_i])})
 
 
 ## First press: the chip asks "PAY $X?". Second press within CONFIRM_SECONDS: the owning module's own message.

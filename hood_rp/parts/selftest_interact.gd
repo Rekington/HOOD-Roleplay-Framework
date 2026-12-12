@@ -1,5 +1,5 @@
 extends Node
-## Tester checks for the RP menus (views/interact.gd: the Z radial, and no second home for "self" rows since F5 folded
+## Tester checks for the RP menus (views/interact.gd: the Z ring and its INTERACT actions, and no second home for "self" rows since F5 folded
 ## into the F3 menu; views/jobs_levels.gd: the courier's cases and hires pages in the phone's Jobs app), run by
 ## parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Design:
 ## docs/interact_menu.md, docs/research/menus_voice_hud_and_kastel_quest.md sections 2 and 3. Same shape as
@@ -11,10 +11,20 @@ extends Node
 ##
 ## Checks (CHECKS, normal mode):
 ##   interact_z_bind         the InputMap action hood_rp_quick exists and has a key (Z unless binds.json moved it).
-##   interact_radial_player  the Z radial lists the player actions: introduce (feature intros), show_id, give_number
-##                           (feature messages), hire_courier (courier_hire), case_access (cargo_cases), search, rob,
-##                           give_item, and no "self" entry; the radial window opens (aimed at ourselves, as no other
-##                           player is near) with one Action_<id> row per entry, then closes.
+##   interact_radial_player  the INTERACT ring lists the player actions: introduce (feature intros), show_id,
+##                           give_number (feature messages), hire_courier (courier_hire), case_access (cargo_cases),
+##                           search, rob, give_item, and no "self" entry; on a police phone no ILLEGAL action (rob,
+##                           grab, ...). The radial opens on INTERACT (aimed at ourselves, as no other player is near)
+##                           with one Action_<id> row per action on that ring, then closes.
+##   interact_ring_top       (H2) the Z ring for this role: INTERACT, PHONE, HOOD RP MENU, ID CARD always, RADIO while
+##                           voice_radio is on, POLICE APP only on a police phone, MORE when anything is left; at most
+##                           MAX_SLICES; the window draws exactly those slices, each with the game's key cap for its
+##                           key (InputHints.make_keycap on a real InputMap action) except INTERACT and MORE.
+##   interact_ring_more      (H2) MORE: MY CHARACTER, REPORT, ADMIN only for staff; the window draws it with BACK in
+##                           the middle, and BACK goes to the top ring.
+##   interact_ring_rules     (H2) the slice registry: an illegal slice and an illegal action never show on a police
+##                           phone (and do show on a citizen's); ten extra slices keep the ring at MAX_SLICES with MORE
+##                           last and put the rest on the MORE ring. The test slices are removed again.
 ##   interact_no_self        F5's old "You" window is gone (no window hood_rp_interact), entries("self") is empty, and
 ##                           add() refuses a "self" entry and the moved-out ids (keys, describe, my_id, hands_up, radio,
 ##                           my_cases, my_hires), so nothing gets a second home. (F5 opening F3 on ME is the menu
@@ -26,7 +36,8 @@ extends Node
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
-const CHECKS := ["interact_z_bind", "interact_radial_player", "interact_no_self", "interact_phone_rows"]
+const CHECKS := ["interact_z_bind", "interact_radial_player", "interact_no_self", "interact_phone_rows",
+	"interact_ring_top", "interact_ring_more", "interact_ring_rules"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const MENU_META := &"hood_rp_interact"
 const OLD_F5_WINDOW := &"hood_rp_interact"
@@ -35,6 +46,13 @@ const JOBS_PIECE := "jobs_levels"
 ## Player actions the radial must list, with the feature each needs ("" = always).
 const PLAYER_IDS := {"introduce": "intros", "show_id": "", "give_number": "messages", "hire_courier": "courier_hire",
 	"case_access": "cargo_cases", "search": "", "rob": "", "give_item": ""}
+## Actions that are crimes: never on a police phone (views/interact.gd ILLEGAL).
+const ILLEGAL := ["rob", "grab", "kidnap_shield", "kidnap_car"]
+## Top ring slices every role sees, the MORE ring's for everyone, and slices with a key cap.
+const TOP_ALWAYS := ["interact", "phone", "main_menu", "id_card"]
+const MORE_ALWAYS := ["my_character", "report"]
+const NO_KEYCAP := ["interact", "more"]
+const MAX_SLICES := 8
 ## Ids with a home elsewhere: add() must refuse them (KEYS: F3 CONTROLS; describe: F3 ME; my_id: F7; hands_up: H;
 ## radio: F2; cases and hires: Jobs > Courier).
 const MOVED_OUT := ["keys", "describe", "my_id", "hands_up", "radio", "my_cases", "my_hires"]
@@ -69,6 +87,12 @@ func run_check(check: String) -> Dictionary:
 			return _check_no_self()
 		"interact_phone_rows":
 			return await _check_phone_rows()
+		"interact_ring_top":
+			return await _check_ring_top()
+		"interact_ring_more":
+			return await _check_ring_more()
+		"interact_ring_rules":
+			return _check_ring_rules()
 	return _fail("no interact check named " + check)
 
 
@@ -94,17 +118,25 @@ func _check_radial() -> Dictionary:
 	if menu == null:
 		return _fail("views/interact.gd is not running (no hood_rp_interact meta)")
 	var listed := _ids(menu.call(&"entries", "player"))
+	var police := _police(menu)
 	var problems: Array = []
 	for id: String in PLAYER_IDS:
 		var feature: String = PLAYER_IDS[id]
+		if police and ILLEGAL.has(id):
+			continue
 		if (feature == "" or net.feature_on(feature)) and not listed.has(id):
 			problems.append("%s missing" % id)
+	if police:
+		for id: String in ILLEGAL:
+			if listed.has(id):
+				problems.append("%s offered on a police phone" % id)
 	for e: Dictionary in menu.call(&"entries", "player"):
 		if String(e.get("who", "")) != "player":
 			problems.append("%s is not a player entry" % String(e.get("id", "")))
-	# open the radial (aimed at ourselves: the tester stands alone) and read its rows
+	# open the radial on INTERACT (aimed at ourselves: the tester stands alone) and read its rows
 	menu.set(&"_target", multiplayer.get_unique_id())
-	hood.ui.open(RADIAL)
+	var ring: Array = menu.call(&"ring_ids", "player", 0)
+	menu.call(&"open_page", "player")
 	await _frames(8)
 	var w: Object = UIManager.find_window(RADIAL)
 	var opened: bool = w != null and bool(w.get(&"is_open"))
@@ -112,11 +144,16 @@ func _check_radial() -> Dictionary:
 	hood.ui.close(RADIAL)
 	await _frames(4)
 	menu.set(&"_target", 0)
+	var want: Array = ring.filter(func(id: String) -> bool: return id != "more")
+	if ring.size() > MAX_SLICES:
+		problems.append("the INTERACT ring has %d slices" % ring.size())
 	if not opened:
 		problems.append("the radial window did not open")
-	elif rows != listed:
-		problems.append("radial rows %s, entries %s" % [str(rows), str(listed)])
-	var data := {"entries": listed, "rows": rows, "opened": opened}
+	elif rows != want:
+		problems.append("radial rows %s, ring %s" % [str(rows), str(want)])
+	if listed.size() > MAX_SLICES and not ring.has("more"):
+		problems.append("%d actions and no MORE slice" % listed.size())
+	var data := {"entries": listed, "ring": ring, "rows": rows, "opened": opened, "police": police}
 	if not problems.is_empty():
 		return _fail("; ".join(problems), data)
 	return _pass("radial lists %s" % ", ".join(PackedStringArray(listed)), data)
@@ -194,6 +231,163 @@ func _check_phone_rows() -> Dictionary:
 		return _fail("; ".join(problems), data)
 	return _pass("Courier shows %s; pages %s open in the phone" % [", ".join(PackedStringArray(found)),
 		", ".join(PackedStringArray(pages.keys()))], data)
+
+
+func _check_ring_top() -> Dictionary:
+	var menu: Object = _menu()
+	if menu == null:
+		return _fail("views/interact.gd is not running (no hood_rp_interact meta)")
+	if not menu.has_method(&"ring_ids"):
+		return _fail("views/interact.gd has no ring_ids (the H2 Quick menu ring)")
+	var police := _police(menu)
+	var ring: Array = menu.call(&"ring_ids", "top", 0)
+	var problems: Array = []
+	for id: String in TOP_ALWAYS:
+		if not ring.has(id):
+			problems.append("%s missing" % id)
+	if net.feature_on("voice_radio") != ring.has("radio"):
+		problems.append("radio shown %s while voice_radio is %s" % [str(ring.has("radio")), str(net.feature_on("voice_radio"))])
+	var want_police: bool = police and net.feature_on("police")
+	if want_police != ring.has("police_app"):
+		problems.append("police_app shown %s on a %s phone" % [str(ring.has("police_app")), "police" if police else "citizen's"])
+	var want_kit: bool = not police and net.feature_on("kit") and Engine.has_meta(&"hood_rp_kit")
+	if want_kit != ring.has("kit"):
+		problems.append("kit shown %s on a %s phone" % [str(ring.has("kit")), "police" if police else "citizen's"])
+	if ring.size() > MAX_SLICES:
+		problems.append("%d slices on the ring" % ring.size())
+	if not ring.has("more"):
+		problems.append("no MORE slice (MY CHARACTER and REPORT live there)")
+	elif ring[-1] != "more":
+		problems.append("MORE is not the last slice")
+	menu.set(&"_target", 0)
+	menu.call(&"open_page", "top")
+	await _frames(8)
+	var w: Object = UIManager.find_window(RADIAL)
+	var opened: bool = w != null and bool(w.get(&"is_open"))
+	var shown: Array = menu.call(&"shown_ids")
+	var caps := _keycaps(w)
+	hood.ui.close(RADIAL)
+	await _frames(4)
+	if not opened:
+		problems.append("the radial window did not open")
+	elif shown != ring:
+		problems.append("drawn %s, ring %s" % [str(shown), str(ring)])
+	for id: String in ring:
+		if NO_KEYCAP.has(id):
+			continue
+		var action := String(caps.get(id, ""))
+		if action == "":
+			problems.append("%s has no key cap" % id)
+		elif not InputMap.has_action(StringName(action)):
+			problems.append("%s key cap names %s, not an InputMap action" % [id, action])
+	var data := {"ring": ring, "shown": shown, "caps": caps, "police": police, "opened": opened}
+	if not problems.is_empty():
+		return _fail("; ".join(problems), data)
+	return _pass("%s ring: %s" % ["police" if police else "citizen", ", ".join(PackedStringArray(ring))], data)
+
+
+func _check_ring_more() -> Dictionary:
+	var menu: Object = _menu()
+	if menu == null or not menu.has_method(&"ring_ids"):
+		return _fail("views/interact.gd has no ring_ids (the H2 Quick menu ring)")
+	var more: Array = menu.call(&"ring_ids", "top", 1)
+	var problems: Array = []
+	for id: String in MORE_ALWAYS:
+		if not more.has(id):
+			problems.append("%s missing" % id)
+	var admin: Object = Engine.get_meta(&"hood_rp_admin") if Engine.has_meta(&"hood_rp_admin") else null
+	var staff: bool = admin != null and String(admin.get(&"role")) != ""
+	if staff != more.has("admin"):
+		problems.append("admin shown %s for %s" % [str(more.has("admin")), "staff" if staff else "a player"])
+	if more.size() > MAX_SLICES:
+		problems.append("%d slices on the MORE ring" % more.size())
+	menu.call(&"open_page", "more")
+	await _frames(8)
+	var w: Object = UIManager.find_window(RADIAL)
+	var shown: Array = menu.call(&"shown_ids")
+	var back: Node = (w as Node).find_child("Back", true, false) if w is Node else null
+	var had_back: bool = back is BaseButton
+	if had_back:
+		(back as BaseButton).pressed.emit()
+		await _frames(4)
+	var after: Array = menu.call(&"shown_ids")
+	hood.ui.close(RADIAL)
+	await _frames(4)
+	if shown != more:
+		problems.append("drawn %s, MORE ring %s" % [str(shown), str(more)])
+	if not had_back:
+		problems.append("no BACK in the middle of the MORE ring")
+	elif after != menu.call(&"ring_ids", "top", 0):
+		problems.append("BACK did not return to the top ring (drawn %s)" % str(after))
+	var data := {"more": more, "shown": shown, "after_back": after, "staff": staff}
+	if not problems.is_empty():
+		return _fail("; ".join(problems), data)
+	return _pass("MORE: %s; BACK returns" % ", ".join(PackedStringArray(more)), data)
+
+
+func _check_ring_rules() -> Dictionary:
+	var menu: Object = _menu()
+	if menu == null or not menu.has_method(&"add_slice"):
+		return _fail("views/interact.gd has no add_slice (the H2 Quick menu ring)")
+	var police := _police(menu)
+	var problems: Array = []
+	var noop := func() -> void: pass
+	menu.call(&"add_slice", "selftest_crime", {"label": "TEST CRIME", "illegal": true, "order": 5, "run": noop})
+	menu.call(&"add", "selftest_crime", {"label": "TEST CRIME", "who": "player", "illegal": true, "order": 1,
+		"run": func(_p: int) -> void: pass})
+	var top: Array = menu.call(&"ring_ids", "top", 0)
+	var actions := _ids(menu.call(&"entries", "player"))
+	menu.call(&"remove_slice", "selftest_crime")
+	menu.call(&"remove", "selftest_crime")
+	if police and (top.has("selftest_crime") or actions.has("selftest_crime")):
+		problems.append("an illegal slice or action shows on a police phone")
+	if not police and (not top.has("selftest_crime") or not actions.has("selftest_crime")):
+		problems.append("an illegal slice or action is missing on a citizen's phone")
+	for i in 10:
+		menu.call(&"add_slice", "selftest_%d" % i, {"label": "TEST %d" % i, "order": 200 + i, "run": noop})
+	var full: Array = menu.call(&"ring_ids", "top", 0)
+	var rest: Array = menu.call(&"ring_ids", "top", 1)
+	var deeper: Array = menu.call(&"ring_ids", "top", 2)
+	for i in 10:
+		menu.call(&"remove_slice", "selftest_%d" % i)
+	var placed: Array = full + rest + deeper
+	if full.size() != MAX_SLICES or full[-1] != "more":
+		problems.append("with ten extra slices the ring is %s" % str(full))
+	if rest.size() > MAX_SLICES:
+		problems.append("the MORE ring has %d slices" % rest.size())
+	for i in 10:
+		if not placed.has("selftest_%d" % i):
+			problems.append("selftest_%d is on no ring" % i)
+	for id: String in MORE_ALWAYS:
+		if not placed.has(id):
+			problems.append("%s lost in the overflow" % id)
+	var left: Array = menu.call(&"ring_ids", "top", 0)
+	if left.any(func(id: String) -> bool: return id.begins_with("selftest_")):
+		problems.append("test slices were not removed")
+	var data := {"police": police, "top": top, "actions": actions, "full": full, "rest": rest, "deeper": deeper}
+	if not problems.is_empty():
+		return _fail("; ".join(problems), data)
+	return _pass("illegal %s on a %s phone; overflow keeps %d slices with MORE last" % [
+		"hidden" if police else "shown", "police" if police else "citizen's", MAX_SLICES], data)
+
+
+## Slice id -> the InputMap action its key cap names (InputHints.make_keycap keeps it as meta key_src).
+func _keycaps(w: Object) -> Dictionary:
+	var out := {}
+	if w == null or not w is Node:
+		return out
+	for b: Node in (w as Node).find_children("Slice_*", "Button", true, false):
+		if b.is_queued_for_deletion():
+			continue
+		for cap: Node in b.find_children("*", "PanelContainer", true, false):
+			if cap.has_meta(&"key_src"):
+				out[String(b.name).trim_prefix("Slice_")] = String(cap.get_meta(&"key_src"))
+				break
+	return out
+
+
+func _police(menu: Object) -> bool:
+	return menu.has_method(&"police_phone") and bool(menu.call(&"police_phone"))
 
 
 ## The rp_row metas in the phone's Jobs list now.

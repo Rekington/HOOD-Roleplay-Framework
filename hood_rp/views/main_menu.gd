@@ -51,10 +51,11 @@ const ME_STATS := [["playtime", "Playtime"], ["money_earned", "Money earned"], [
 const ABOUT := {
 	"main_menu": "This menu: your character, keys, the guide and reports.",
 	"interact": "This menu on ME: your character and how strangers see you.",
-	"quick": "Hold on the player in front of you: introduce yourself, show your card, give your number and more.",
+	"quick": "Hold for the Quick menu ring: point at a slice with the mouse and let go. INTERACT holds the actions on the player in front of you (introduce yourself, show your card, give your number and more); the phone, radio, this menu and your ID card are there too.",
 	"id_card": "Your ID card. SHOW holds it out to the nearest player.",
 	"hands_up": "Tap: hands up or down (you can only walk). Hold: surrender. Mash while held: struggle free.",
 	"door_lock": "Lock or unlock the door of a place you lease, or your car.",
+	"kit": "Kit up: your illegal gear comes out and WANTED shows over your head. Press again (after the wait) to put it away.",
 	"give_up": "Hold it while down to give up and respawn, after a short wait.",
 	"radio_menu": "The radio window: channels, mute and volume. The only place for radio settings.",
 	"voice_ptt": "Hold to talk to the people near you.",
@@ -120,7 +121,7 @@ const GUIDE := [
 	["Duty at the bank", [
 		"Police and EMS wages, and other duty pay, go into your bank, not your pockets.",
 		"Bodycam fines for officers come out of the bank too.",
-		"Take cash out at the bank or a working ATM in the Economy app.",
+		"Deposit and take cash out at any working ATM; the Economy app shows your balance.",
 	]],
 	["Surrender", [
 		"Tap the hands up key to put your hands up or down. With them up you can only walk, unarmed.",
@@ -138,7 +139,7 @@ const GUIDE := [
 		"Hires shows offers to move cases. Accept, carry the cases to the customer's marker, and get paid on arrival.",
 	]],
 	["Grabbed", [
-		"GRAB on the Z menu takes hold of a player with hands up, surrendered or cuffed.",
+		"GRAB on the Z menu (INTERACT) takes hold of a player with hands up, surrendered or cuffed.",
 		"The one holding walks; they can use you as a human shield, put you in a car or let go.",
 		"Held? Mash the hands up key to struggle free once they're hurt or after a while.",
 	]],

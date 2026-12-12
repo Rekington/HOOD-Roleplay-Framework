@@ -6,10 +6,9 @@ extends Node
 ## run_check(). Every check skips while the server has `underground` off.
 ##
 ## Checks (CHECKS):
-##   underground_banker_entries  the banker view (views/banker.gd) lists, for the casino cashier: ILLEGAL VAULT, then
-##                               STOCKS AND SHARES (ILLEGAL) and THE BIGGEST GANG as coming soon, then CRYPTO (live
-##                               while `crypto` is on, else coming soon); for the bank clerk: VAULT, then STOCKS AND
-##                               SHARES (LEGAL) (live while `stocks` is on, else coming soon). No Crypto at the bank.
+##   underground_banker_entries  (I3) the casino cashier's first buttons in the game's chat box are CASINO (what the
+##                               vault is, Show me the vault, Crypto, Gang Investments, Leave) and Show me the vault
+##                               opens the stash; the bank clerk's are BANK. Read from the server (banker_lines).
 ##   underground_stash_refused   stash_open from where the tester stands (not at the cashier's counter) is refused:
 ##                               stash_contents {closed: true, away: true}, and the server sends no rows.
 ##   underground_phone_refused   (normal mode, needs run_tester.py) step underground_in makes run_tester.py write
@@ -38,8 +37,9 @@ const NETWORK := "KASTEL NETWORK"
 const KASTEL_LINE := "KASTEL"                    # modules/texts.gd KASTEL_LINE
 const WAIT := 15.0
 const TEST_NUMBER := "555-0099"   # modules/calls.gd TEST_NUMBER
-const CASINO := ["illegal_vault", "shares_illegal", "biggest_gang", "crypto_illegal"]
-const BANK := ["bank_vault", "shares_legal"]
+## I3: the bankers' first buttons (hood_rp_server data/banker_lines.gd), each then the game's Leave.
+const CASINO := ["rpl_stash_info", "rpl_show_vault", "rpl_crypto", "rpl_invest", "leave"]
+const BANK := ["rpb_money", "rpb_vault", "rpb_licences", "rpb_phones", "rpb_shares", "rpb_cards", "leave"]
 
 var hood
 var net: Node
@@ -84,7 +84,7 @@ func run_check(check: String) -> Dictionary:
 		return _skip("the server has %s off" % FEATURE)
 	match check:
 		"underground_banker_entries":
-			return _check_entries()
+			return await _check_entries()
 		"underground_stash_refused":
 			return await _check_stash()
 		"underground_phone_refused":
@@ -95,28 +95,32 @@ func run_check(check: String) -> Dictionary:
 
 
 func _check_entries() -> Dictionary:
-	var banker = Engine.get_meta(&"hood_rp_banker") if Engine.has_meta(&"hood_rp_banker") else null
-	if banker == null or not banker.has_method(&"entries"):
-		return _fail("views/banker.gd is not loaded")
-	var casino := _ids(banker.entries("lucky14"))
-	var bank := _ids(banker.entries("bank"))
-	var data := {"lucky14": casino, "bank": bank}
-	if _only_ids(casino) != CASINO:
-		return _fail("the casino cashier's entries are not %s" % [CASINO], data)
-	for row: Dictionary in casino:
-		# Crypto is live while the server's `crypto` feature is on (views/banker.gd soon_unless)
-		var live_row: bool = String(row["id"]) == "illegal_vault" or (String(row["id"]) == "crypto_illegal"
-			and net.feature_on("crypto"))
-		if bool(row["soon"]) == live_row:
-			return _fail("%s has the wrong coming soon flag" % row["id"], data)
-	if bank.size() != BANK.size() or bool(bank[0]["soon"]) or not String(bank[0]["label"]).contains("VAULT"):
-		return _fail("the bank clerk does not list a vault first, then Stocks and Shares", data)
-	for i in range(1, bank.size()):
-		# Stocks and Shares (legal) is live while the server's `stocks` feature is on (views/banker.gd soon_unless)
-		var live: bool = String(bank[i]["id"]) == "shares_legal" and net.feature_on("stocks")
-		if bool(bank[i]["soon"]) == live:
-			return _fail("%s has the wrong coming soon flag" % bank[i]["id"], data)
-	return _pass("casino cashier and bank clerk list their entries", data)
+	var casino := await _banker_tree("lucky14")
+	var bank := await _banker_tree("bank")
+	var casino_ids := _only_ids(casino.get("root", []))
+	var bank_ids := _only_ids(bank.get("root", []))
+	var data := {"lucky14": casino_ids, "bank": bank_ids}
+	if casino.is_empty() or bank.is_empty():
+		return _fail("no banker_lines_state for the bank or the Lucky 14 (server without banker_talk.gd?)", data)
+	if casino_ids != CASINO:
+		return _fail("the casino cashier's buttons are not %s" % [CASINO], data)
+	if bank_ids != BANK:
+		return _fail("the bank clerk's buttons are not %s" % [BANK], data)
+	var show: Dictionary = (casino.get("nodes", {}) as Dictionary).get("rpl_show_vault", {})
+	if String(show.get("action", "")) != "stash":
+		return _fail("the cashier's Show me the vault does not open the stash", data)
+	return _pass("casino cashier and bank clerk offer their own buttons in the game's chat box", data)
+
+
+## A banker's tree from the server (parts/selftest_bankers.gd tree(): banker_lines -> banker_lines_state), {} if none.
+func _banker_tree(kind: String) -> Dictionary:
+	var main_node := get_parent()
+	var views: Variant = main_node.get(&"views") if main_node != null else null
+	var piece: Variant = (views as Dictionary).get("selftest_bankers") if views is Dictionary else null
+	if not piece is Object or not (piece as Object).has_method(&"tree"):
+		return {}
+	var t: Dictionary = await (piece as Object).call(&"tree", kind)
+	return t
 
 
 func _check_stash() -> Dictionary:

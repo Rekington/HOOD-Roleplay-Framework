@@ -42,7 +42,7 @@ const WINDOW := &"hood_rp_keys"
 const ACTIONS := [
 	["main_menu", KEY_F3, "HOOD RP menu"],
 	["interact", KEY_F5, "HOOD RP menu: ME"],
-	["quick", KEY_Z, "RP actions (hold)"],
+	["quick", KEY_Z, "Quick menu (hold)"],
 	["id_card", KEY_F7, "ID card"],
 	["hands_up", KEY_H, "Hands up (tap) / surrender (hold) / struggle (mash)"],
 	["door_lock", KEY_L, "Lock / unlock your door"],
@@ -54,6 +54,7 @@ const ACTIONS := [
 	["admin", KEY_F9, "Admin menu (staff only)"],
 	["case_open", KEY_O, "Open a cargo case"],
 	["miner_coin", KEY_C, "Change the coin a crypto miner mines"],
+	["kit", KEY_K, "Kit up / put your gear away"],
 ]
 ## May share a key with a game action (only read when the game's own use can't happen).
 const SHARES_GAME := ["give_up"]

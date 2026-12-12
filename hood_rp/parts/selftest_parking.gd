@@ -20,10 +20,18 @@ extends Node
 ##                          tester's stored cars, often none) and impounded a whole number.
 ##   parking_bring_refused  parking {op: "bring", node: "tv_0"} from far away is refused (parking_result ok false
 ##                          with a reason): cars are picked at the attendant only.
+##   parking_bottom_first   parking_state preview: the floors the next 3 cars would come out on (vehicles.gd
+##                          parking_preview, nothing spawned). The garage has at least 2 levels, the first car goes
+##                          on floor 1 (the bottom; skipped if the bottom is full), and the floors never go down.
+##                          Before 2026-12-11 cars came out on the roof.
+##   parking_away_rules     vehicles {op: "state"} carries the away timer's minutes (away_minutes, default 5) and a
+##                          notices array of {at, text, kind} (the WHILE YOU WERE AWAY rows). The timer itself, the
+##                          tow on a ticket and the login notice need a second player: hand checks PARK-06 to PARK-10.
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
-const CHECKS := ["parking_pin", "parking_attendant", "parking_cars", "parking_bring_refused"]
+const CHECKS := ["parking_pin", "parking_attendant", "parking_cars", "parking_bring_refused", "parking_bottom_first",
+	"parking_away_rules"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const FEATURE := "vehicles"
 const PIN_KIND := &"hood_rp_public_parking"   # views/place_readout.gd PARKING_ID
@@ -36,6 +44,7 @@ var net: Node
 var _on := false
 var _states: Array = []    # every parking_state
 var _results: Array = []   # every parking_result
+var _vstates: Array = []   # every vehicles_state
 
 
 func setup(api, net_in: Node) -> void:
@@ -53,6 +62,9 @@ func setup(api, net_in: Node) -> void:
 	net.on("parking_result", func(d: Variant) -> void:
 		if d is Dictionary:
 			_results.append((d as Dictionary).duplicate(true)))
+	net.on("vehicles_state", func(d: Variant) -> void:
+		if d is Dictionary:
+			_vstates.append((d as Dictionary).duplicate(true)))
 
 
 func has_check(check: String) -> bool:
@@ -73,6 +85,10 @@ func run_check(check: String) -> Dictionary:
 			return await _check_cars()
 		"parking_bring_refused":
 			return await _check_bring_refused()
+		"parking_bottom_first":
+			return await _check_bottom_first()
+		"parking_away_rules":
+			return await _check_away_rules()
 	return _fail("no check named %s" % check)
 
 
@@ -181,6 +197,53 @@ func _check_bring_refused() -> Dictionary:
 	if String(d.get("reason", "")) == "":
 		return _fail("refused without a reason", d)
 	return _pass("refused away from the attendant: %s" % String(d["reason"]), d)
+
+
+func _check_bottom_first() -> Dictionary:
+	var d := await _ask_state()
+	if d.is_empty():
+		return _fail("no parking_state within %.0f s" % WAIT)
+	if not d.get("preview") is Dictionary:
+		return _fail("parking_state has no preview (server without vehicles.gd parking_preview?)", d)
+	var preview: Dictionary = d["preview"]
+	var floors: Array = preview.get("floors", []) if preview.get("floors") is Array else []
+	var levels := int(preview.get("levels", 0))
+	if levels < 2:
+		return _fail("the garage shows %d level(s); a multi-storey car park needs 2 or more" % levels, d)
+	if floors.is_empty():
+		return _fail("no free spot on any of the %d levels" % levels, d)
+	for i in range(1, floors.size()):
+		if int(floors[i]) < int(floors[i - 1]):
+			return _fail("the spots go down a floor: %s" % str(floors), d)
+	if int(floors[0]) != 1:
+		return _skip("the first free spot is on floor %d of %d (the bottom floor is full right now)" % [int(floors[0]),
+			levels], d)
+	return _pass("the next cars come out on floors %s of %d, bottom first" % [str(floors), levels], d)
+
+
+func _check_away_rules() -> Dictionary:
+	await get_tree().create_timer(0.5).timeout
+	var since := _vstates.size()
+	net.request("vehicles", {"op": "state"})
+	var waited := 0.0
+	while waited < WAIT and _vstates.size() == since:
+		await get_tree().create_timer(0.2).timeout
+		waited += 0.2
+	if _vstates.size() == since:
+		return _fail("no vehicles_state within %.0f s" % WAIT)
+	var d: Dictionary = _vstates[since]
+	if not bool(d.get("on", false)):
+		return _skip("the server says vehicle storage is off", d)
+	var minutes: Variant = d.get("away_minutes")
+	if not (minutes is int or minutes is float) or float(minutes) <= 0.0:
+		return _fail("vehicles_state has no away_minutes", d)
+	if not d.get("notices") is Array:
+		return _fail("vehicles_state has no notices array", d)
+	for n: Variant in d["notices"]:
+		if not n is Dictionary or not (n as Dictionary).get("text") is String or not (n as Dictionary).has("at"):
+			return _fail("a notice is not {at, text, kind}", d)
+	return _pass("away timer %.1f real min; %d notice(s) for the tester" % [float(minutes), (d["notices"] as Array).size()],
+		{"away_minutes": minutes, "notices": d["notices"]})
 
 
 # ------------------------------------------------------------------ helpers

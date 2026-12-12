@@ -11,16 +11,27 @@ extends Node
 ##   lock_line(archetype, item) -> String   mod.json shop_window.gd: added to the row's tooltip
 ## Asks `gun_shop_locks_get` when RP turns on and each time the game's shop window opens on a gun dealer; the server
 ## also pushes it when this player's licences change. A new answer while that window is open redraws it.
+##
+## The skate shop (H5, v0.2.107 playtest; server hood_rp_server modules/skate.gd): the server's `skate_locks` {ok,
+## order, prices, unlocks, owned, locked: {board: lock}, ride: {board: refusal}} drives the same locked rows
+## ("UNLOCK $25,000") on the skate_vendor, and also:
+##   skate_price(item) -> int               patches/skate_price.gd (npc.gd price_of): the RP price, 0 = the game's
+##   skate_ride_block(item) -> String       patches/skate_ride_block.gd (skate_controller.gd handle_use): why this
+##                                          board can't be ridden yet, "" = ride
+## Asked on `skate_locks_get` when RP turns on and each time the shop window opens on the skate shop; pushed again
+## after an unlock at the counter.
 
 const META := &"hood_rp_gun_shops"
 const SHOP_WINDOW := &"shop"
 const LEGAL := &"gun_vendor"
 const ILLEGAL := &"blackmarket_vendor"
+const SKATE := &"skate_vendor"
 const CHECK_EVERY := 0.3
 
 var hood
 var net: Node
 var _locks := {}
+var _skate := {}
 var _was_open := false
 var _check_in := 0.0
 
@@ -30,10 +41,13 @@ func setup(api, net_in: Node) -> void:
 	net = net_in
 	Engine.set_meta(META, self)
 	net.on("gun_shop_locks", _on_locks)
+	net.on("skate_locks", _on_skate)
 	net.active_changed.connect(func(on: bool) -> void:
 		_locks = {}
+		_skate = {}
 		if on:
-			net.request("gun_shop_locks_get", {}))
+			net.request("gun_shop_locks_get", {})
+			net.request("skate_locks_get", {}))
 
 
 func _exit_tree() -> void:
@@ -65,7 +79,28 @@ func lock_line(archetype: StringName, item_id: StringName) -> String:
 	return "\n\n" + hood.t(reason) if reason != "" else ""
 
 
+func skate_price(item_id: StringName) -> int:
+	if not _skate_usable():
+		return 0
+	var prices: Variant = _skate.get("prices", {})
+	return int((prices as Dictionary).get(String(item_id), 0)) if prices is Dictionary else 0
+
+
+func skate_ride_block(item_id: StringName) -> String:
+	if not _skate_usable():
+		return ""
+	var rows: Variant = _skate.get("ride", {})
+	var why := String((rows as Dictionary).get(String(item_id), "")) if rows is Dictionary else ""
+	return hood.t(why) if why != "" else ""
+
+
 func _lock(archetype: StringName, item_id: StringName) -> Dictionary:
+	if archetype == SKATE:
+		if not _skate_usable():
+			return {}
+		var boards: Variant = _skate.get("locked", {})
+		var row: Variant = (boards as Dictionary).get(String(item_id)) if boards is Dictionary else null
+		return row if row is Dictionary else {}
 	if not _usable():
 		return {}
 	var side := "legal" if archetype == LEGAL else ("illegal" if archetype == ILLEGAL else "")
@@ -80,30 +115,50 @@ func _usable() -> bool:
 	return net != null and net.active and bool(_locks.get("ok", false))
 
 
+func _skate_usable() -> bool:
+	return net != null and net.active and bool(_skate.get("ok", false))
+
+
 # ------------------------------------------------------------------ the shop window
 
 func _on_locks(data: Variant) -> void:
 	if not data is Dictionary:
 		return
 	_locks = (data as Dictionary).duplicate(true)
+	_redraw()
+
+
+func _on_skate(data: Variant) -> void:
+	if not data is Dictionary:
+		return
+	_skate = (data as Dictionary).duplicate(true)
+	_redraw()
+
+
+func _redraw() -> void:
 	var window := _gun_window()
 	if window != null and window.has_method(&"_rebuild"):
 		window.call(&"_rebuild")
 
 
-## Asks for fresh locks each time the game's shop window opens on a gun dealer.
+## Asks for fresh locks each time the game's shop window opens on a gun dealer or the skate shop.
 func _process(delta: float) -> void:
 	_check_in -= delta
 	if _check_in > 0.0:
 		return
 	_check_in = CHECK_EVERY
-	var open := _gun_window() != null
+	var window := _gun_window()
+	var open := window != null
 	if open and not _was_open and net != null and net.active:
-		net.request("gun_shop_locks_get", {})
+		var vendor = window.get(&"_vendor")
+		if StringName(String(vendor.get(&"archetype"))) == SKATE:
+			net.request("skate_locks_get", {})
+		else:
+			net.request("gun_shop_locks_get", {})
 	_was_open = open
 
 
-## The game's shop window while it is open on a gun dealer, else null.
+## The game's shop window while it is open on a gun dealer or the skate shop, else null.
 func _gun_window() -> Node:
 	var window = UIManager.find_window(SHOP_WINDOW)
 	if window == null or not is_instance_valid(window) or not bool(window.get(&"is_open")):
@@ -112,4 +167,4 @@ func _gun_window() -> Node:
 	if vendor == null or not is_instance_valid(vendor):
 		return null
 	var kind := StringName(String(vendor.get(&"archetype")))
-	return window if kind == LEGAL or kind == ILLEGAL else null
+	return window if kind == LEGAL or kind == ILLEGAL or kind == SKATE else null

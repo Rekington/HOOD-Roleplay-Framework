@@ -34,18 +34,25 @@ extends Node
 ## network's own drilldowns before the Dark web rows:
 ##   - Illegal banking: the Lucky 14 stash (views/stash_window.gd ask_open(true), stash_open {app: true}), usable
 ##     anywhere downstairs without the cashier; the server (modules/underground.gd) checks downstairs again.
-##   - Crypto: the wallet, the three coins (price, change, last days, circulating supply, network, the exchange's
-##     push) and news. A coin's BUY / SELL rows ask crypto_quote first and show the trade's numbers (fill, the price
-##     after, supply before and after, network); CONFIRM sends crypto_trade with the quoted fill. Server
-##     modules/crypto.gd, docs/crypto.md.
-##   - Stocks and Shares: the legal market's prices and your shares, read only (stocks_open): there is no illegal
-##     stock market yet, so trading stays at the bank clerk and the page says so.
+##   - Crypto (I1 rework): your wallet pinned at the top (not a menu row), the three coins, Recent transactions (the
+##     exchange's trades, nobody named, yours marked) and the word downstairs. A coin's Price opens what moved it
+##     (market price, how far supply lifts it off the floor, trading pressure, floor, its news), Last days the day by
+##     day list, Supply what supply, the exchange's coins and the network mean, with the numbers. Buy and Sell open an
+##     amount screen: a box you tap and type the number into (parts/phone_keys.gd, as the plate box), or quick picks;
+##     then crypto_quote shows the trade's numbers (fill, the price after, the exchange's coins before and after, the
+##     unchanged supply); CONFIRM sends crypto_trade with the quoted fill. Server modules/crypto.gd, docs/crypto.md.
+##   - Stocks (I1, 2026-12-12): the illegal stock market (server modules/kastel_stocks.gd): Lenny's Greatest Hits,
+##     Harbour Boys Security and Gaul Suedman's Firm, on the legal market's rules (weekly path, news, bailouts), pocket
+##     cash, traded here only. Your shares pinned at the top; a company opens Price (the news that moved it), Last days
+##     (day by day), Buy and Sell (a typed amount, then a confirm page with the total). The legal market stays at the
+##     bank clerk.
 ##   - Licences: the illegal line, bought here now (careers.gd illegal_where "downstairs"). Above ground the Dark web
 ##     only points there.
 ## Back walks up one level. Leaving downstairs turns it back into the Dark web (on its front page). A police phone
 ## never has this app (phone_layout.gd ILLEGAL_APPS) and never turns KASTEL.
 ## Hooks (tester): Engine.get_meta(&"hood_rp_darkweb") is this node: kastel() -> bool, kastel_rows() -> Array of
-## the drilldown ids the KASTEL front page shows now, app_label() -> String.
+## the drilldown ids the KASTEL front page shows now, app_label() -> String, drawn() -> Array (what the screen shows),
+## view() -> String, open_kastel(screen, id, side, about), type_amount(text) -> String, amount_count() -> int.
 ##
 ## Requests: `darkweb_open` {}, `darkweb_join` / `darkweb_leave` {job, as_gang}, and for the front page
 ## `market_open` {market: "black"} (the market's own messages belong to views/market.gd). The server checks everything, answers
@@ -69,7 +76,9 @@ const LABEL_KASTEL := "KASTEL Network"
 ## phone_layout.gd KASTEL_RED / KASTEL_DEEP: the criminal look.
 const KASTEL_RED := Color(0.86, 0.12, 0.14)
 const KASTEL_DEEP := Color(0.45, 0.04, 0.07)
-const KASTEL_VIEWS := ["bank", "crypto", "coin", "quote", "news", "stocks", "licences"]
+const KASTEL_VIEWS := ["bank", "crypto", "coin", "quote", "news", "stocks", "licences", "days", "price", "supply",
+	"trades", "amount", "company", "s_confirm"]
+const AMOUNT_DIGITS := 4   # a typed amount: at most 9999 (the server caps a trade at 1000)
 const UNIT := 1000000
 const UP := Color(0.36, 0.86, 0.46)
 const DOWN := Color(0.86, 0.33, 0.30)
@@ -94,6 +103,12 @@ var _quote := {}                     # the server's last crypto_quote
 var _crypto_status := ""             # the last crypto_result's text
 var _stocks := {}                    # the server's last stocks_state
 var _stash := {}                     # the server's last stash_contents
+var _ks := {}                        # the server's last kastel_stocks_state (the illegal market)
+var _ks_status := ""                 # the last kastel_stocks_result's text
+var _company := ""                   # the company on the "company" screen
+var _focus := "coin"                 # what the "days" and "price" screens are about: "coin" or "company"
+var _amount := {}                    # the "amount" screen: {kind: "coin" | "stock", id, side, text, note?}
+var _drawn: Array = []               # what the last fill drew (tester): {title, chip, open} rows, {section}, {field}
 
 
 func setup(api, net_in: Node) -> void:
@@ -123,6 +138,8 @@ func setup(api, net_in: Node) -> void:
 		_stocks = {}
 		_stash = {}
 		_quote = {}
+		_ks = {}
+		_amount = {}
 		_check_kastel()
 		_refresh())
 	net.on("underground_state", func(data: Variant) -> void:
@@ -146,6 +163,16 @@ func setup(api, net_in: Node) -> void:
 	net.on("stocks_state", func(data: Variant) -> void:
 		if data is Dictionary:
 			_stocks = data
+			if _kastel:
+				_refresh())
+	net.on("kastel_stocks_state", func(data: Variant) -> void:
+		if data is Dictionary:
+			_ks = data
+			if _kastel:
+				_refresh())
+	net.on("kastel_stocks_result", func(data: Variant) -> void:
+		if data is Dictionary:
+			_ks_status = String((data as Dictionary).get("text", ""))
 			if _kastel:
 				_refresh())
 	net.on("stash_contents", func(data: Variant) -> void:
@@ -251,10 +278,20 @@ func _on_back(_page: Control, _phone) -> bool:
 	if KASTEL_VIEWS.has(_view):
 		match _view:
 			"quote":
-				_view = "coin"
+				_view = "amount"
 				_quote = {}
-			"coin", "news":
+			"s_confirm":
+				_view = "amount"
+			"amount":
+				_stop_typing()
+				_view = "coin" if String(_amount.get("kind", "")) == "coin" else "company"
+				_amount = {}
+			"days", "price", "supply":
+				_view = _focus
+			"coin", "news", "trades":
 				_view = "crypto"
+			"company":
+				_view = "stocks"
 			_:
 				_view = "home"
 		_refresh()
@@ -296,6 +333,7 @@ func _refresh() -> void:
 
 
 func _fill(entry: Dictionary) -> void:
+	_drawn = []
 	var list: VBoxContainer = entry["list"]
 	for child: Node in list.get_children():
 		list.remove_child(child)
@@ -421,6 +459,36 @@ func kastel_rows() -> Array:
 	return out
 
 
+## The tester's view of the screen: what the last fill drew, in order ({title, chip, open} rows, {section: title}
+## headings, {field: text} the amount box), and the screen's name.
+func drawn() -> Array:
+	return _drawn.duplicate(true)
+
+
+func view() -> String:
+	return _view
+
+
+## Open a KASTEL screen as a tap would (the tester's hook): "crypto", "stocks", "trades", or with an id "coin" and
+## "company"; "days", "price", "supply" open about the coin or company shown last (`about`: "coin" or "company");
+## "amount" with id and side. Draws it at once.
+func open_kastel(screen: String, id := "", side := "buy", about := "") -> void:
+	if not _kastel:
+		return
+	match screen:
+		"coin":
+			_open_coin(id)
+		"company":
+			_open_company(id)
+		"days", "price", "supply":
+			_open_detail(screen, about if about != "" else _focus)
+		"amount":
+			_open_amount("coin" if about != "company" else "stock", id, side)
+		_:
+			_go(screen)
+	_refresh()
+
+
 func _layout():
 	var layout = Engine.get_meta(&"hood_rp_phone") if Engine.has_meta(&"hood_rp_phone") else null
 	return layout if layout != null and is_instance_valid(layout) else null
@@ -444,7 +512,10 @@ func _check_kastel() -> void:
 		_view = "home"
 	_coin = ""
 	_quote = {}
+	_amount = {}
 	_crypto_status = ""
+	_ks_status = ""
+	_stop_typing()
 	if on:
 		_ask_kastel()
 	_refresh()
@@ -454,7 +525,7 @@ func _ask_kastel() -> void:
 	if net.feature_on("crypto"):
 		net.request("crypto_open", {})
 	if net.feature_on("stocks"):
-		net.request("stocks_open", {})
+		net.request("kastel_stocks_open", {})
 	if net.feature_on("careers"):
 		net.request("weapon_licences_get", {})
 
@@ -474,11 +545,12 @@ func _go(view: String) -> void:
 	_view = view
 	_lic_status = ""
 	_crypto_status = ""
+	_ks_status = ""
 	match view:
 		"crypto":
 			net.request("crypto_open", {})
 		"stocks":
-			net.request("stocks_open", {})
+			net.request("kastel_stocks_open", {})
 		"licences":
 			net.request("weapon_licences_get", {})
 	_refresh()
@@ -503,8 +575,12 @@ func _fill_kastel_home(entry: Dictionary) -> void:
 					chip = _price(float(_crypto.get("total", 0)))
 				_add(entry, &"atm", hood.t("Crypto"), sub, chip, KASTEL_RED, _go.bind("crypto"))
 			"stocks":
-				_add(entry, &"news", hood.t("Stocks and Shares"), hood.t("Prices, read only: trade at the bank"),
-					hood.t("READ"), KASTEL_DEEP, _go.bind("stocks"))
+				var sub: String = hood.t("Lenny's, the Harbour Boys, Gaul Suedman: shares the bank won't list")
+				var chip: String = hood.t("OPEN")
+				if bool(_ks.get("ok", false)) and int(_ks.get("total", 0)) > 0:
+					sub = hood.t("Your shares sell for %s") % _money(int(_ks.get("total", 0)))
+					chip = _money(int(_ks.get("total", 0)))
+				_add(entry, &"news", hood.t("Stocks"), sub, chip, KASTEL_RED, _go.bind("stocks"))
 			"licences":
 				var held := 0
 				for row: Variant in _licences.get("rows", []):
@@ -531,6 +607,20 @@ func _fill_kastel_view(entry: Dictionary, status: Label) -> void:
 			_fill_stocks(entry, status)
 		"licences":
 			_fill_licences(entry, status)
+		"days":
+			_fill_days(entry, status)
+		"price":
+			_fill_price(entry, status)
+		"supply":
+			_fill_supply(entry, status)
+		"trades":
+			_fill_trades(entry, status)
+		"amount":
+			_fill_amount(entry, status)
+		"company":
+			_fill_company(entry, status)
+		"s_confirm":
+			_fill_s_confirm(entry, status)
 
 
 ## Illegal banking: the stash from the phone, anywhere downstairs.
@@ -558,7 +648,8 @@ func _open_stash() -> void:
 		net.request("stash_open", {"app": true})
 
 
-## Crypto: the wallet and the three coins; a coin opens its own page.
+## Crypto (I1): your wallet pinned at the top (what you hold and what it sells for, each coin opens its page), then the
+## three coins, then the exchange's recent transactions and the word downstairs.
 func _fill_crypto(entry: Dictionary, status: Label) -> void:
 	(entry["title"] as Label).text = "CRYPTO"
 	if _crypto.is_empty():
@@ -568,27 +659,54 @@ func _fill_crypto(entry: Dictionary, status: Label) -> void:
 		status.text = hood.t(String(_crypto.get("reason", "Nobody trades coins here.")))
 		return
 	status.text = hood.t(_crypto_status) if _crypto_status != "" \
-		else hood.t("Cash only. Prices step once a day; every trade moves them for everyone.")
-	_add(entry, &"cash", hood.t("Your wallet"), hood.t("Sells for %s now · cash on you %s") % [
-		_price(float(_crypto.get("total", 0))), _money(int(_crypto.get("cash", 0)))],
-		_price(float(_crypto.get("total", 0))), CHIP_YOURS, Callable())
+		else hood.t("Cash only. Every coin starts in a miner; every trade moves the price for everyone.")
+	_fill_wallet(entry)
+	_section(entry, hood.t("COINS"), hood.t("Tap one for its price, last days, supply and trades."))
 	for c: Variant in _crypto.get("coins", []):
 		if not c is Dictionary:
 			continue
 		var coin: Dictionary = c
 		var change := float(coin.get("change", 0.0)) * 100.0
 		_add(entry, &"atm", "%s %s" % [String(coin.get("name", "")), String(coin.get("tag", ""))],
-			hood.t("%s%.1f%% · supply %s · network %s") % ["+" if change >= 0.0 else "", change,
-			_coins(int(coin.get("supply", 0))), _rigs(float(coin.get("network", 0.0)))],
+			hood.t("%s%.1f%% today · supply %s") % ["+" if change >= 0.0 else "", change,
+			_coins(int(coin.get("supply", 0)))],
 			_price(float(coin.get("price", 0.0))), UP if change >= 0.0 else DOWN,
 			_open_coin.bind(String(coin.get("id", ""))))
+	_section(entry, hood.t("THE EXCHANGE"), "")
+	var trades: Array = _crypto.get("trades", []) if _crypto.get("trades") is Array else []
+	var yours := 0
+	for t: Variant in trades:
+		if t is Dictionary and bool((t as Dictionary).get("yours", false)):
+			yours += 1
+	_add(entry, &"cash", hood.t("Recent transactions"), hood.t("%d on the network, %d of them yours") % [trades.size(),
+		yours] if not trades.is_empty() else hood.t("Nobody has traded yet"), str(trades.size()), CHIP_HOLD,
+		_go.bind("trades"))
 	var news: Array = _crypto.get("news", []) if _crypto.get("news") is Array else []
 	_add(entry, &"news", hood.t("Word downstairs"), hood.t("What moved the coins"), str(news.size()), CHIP_HOLD,
 		_go.bind("news"))
 
 
+## The wallet, pinned at the top of the crypto screens: a heading with its total, then a row per coin you hold.
+func _fill_wallet(entry: Dictionary) -> void:
+	var held: Array = []
+	for c: Variant in _crypto.get("coins", []):
+		if c is Dictionary and int((c as Dictionary).get("held", 0)) > 0:
+			held.append(c)
+	if held.is_empty():
+		_section(entry, hood.t("YOUR WALLET"), hood.t("Empty. Coins come from miners, or from the exchange once someone sells some. Cash on you: %s") \
+			% _money(int(_crypto.get("cash", 0))))
+		return
+	_section(entry, hood.t("YOUR WALLET"), hood.t("Sells for %s now · cash on you %s") % [
+		_price(float(_crypto.get("total", 0))), _money(int(_crypto.get("cash", 0)))])
+	for coin: Dictionary in held:
+		_add(entry, &"cash", "%s %s" % [_coins(int(coin.get("held", 0))), String(coin.get("tag", ""))],
+			hood.t("Sells for %s · you paid %s") % [_price(float(coin.get("value", 0))), _money(int(coin.get("paid", 0)))],
+			_price(float(coin.get("value", 0))), CHIP_YOURS, _open_coin.bind(String(coin.get("id", ""))))
+
+
 func _open_coin(id: String) -> void:
 	_coin = id
+	_focus = "coin"
 	_quote = {}
 	_crypto_status = ""
 	_view = "coin"
@@ -602,7 +720,7 @@ func _coin_row(id: String) -> Dictionary:
 	return {}
 
 
-## One coin: price, last days, supply, network, the exchange's push, the floor, your wallet, then the trade rows.
+## One coin: your holding, then Price, Last days and Supply (each opens its detail), then Buy and Sell.
 func _fill_coin(entry: Dictionary, status: Label) -> void:
 	var c := _coin_row(_coin)
 	if c.is_empty():
@@ -612,49 +730,365 @@ func _fill_coin(entry: Dictionary, status: Label) -> void:
 	var tag := String(c.get("tag", ""))
 	(entry["title"] as Label).text = String(c.get("name", "")).to_upper()
 	status.text = hood.t(_crypto_status) if _crypto_status != "" else hood.t(String(c.get("about", "")))
-	var change := float(c.get("change", 0.0)) * 100.0
-	_add(entry, &"atm", hood.t("Price"), hood.t("%s%.1f%% since yesterday") % ["+" if change >= 0.0 else "", change],
-		_price(float(c.get("price", 0.0))), UP if change >= 0.0 else DOWN, Callable())
-	var days: Array[String] = []
-	for h: Variant in c.get("history", []):
-		if h is Dictionary:
-			days.append(_price(float((h as Dictionary).get("price", 0.0))))
-	_add(entry, &"news", hood.t("Last days"), ", ".join(PackedStringArray(days)), str(days.size()), CHIP_HOLD,
-		Callable())
-	_add(entry, &"friends", hood.t("Supply"), hood.t("In wallets · mined %s, sold back %s, bought %s") % [
-		_coins(int(c.get("mined", 0))), _coins(int(c.get("sold", 0))), _coins(int(c.get("bought", 0)))],
-		_coins(int(c.get("supply", 0))), CHIP_YOURS, Callable())
-	_add(entry, &"gear", hood.t("Network"), hood.t("Rigs mining it · grows fast, fades slowly"),
-		_rigs(float(c.get("network", 0.0))), CHIP_YOURS, Callable())
-	var pressure := float(c.get("pressure", 0.0)) * 100.0
-	if pressure <= -0.5:
-		_add(entry, &"crosshair", hood.t("Sold off"), hood.t("%d%% under where mining holds it; mining brings it back") \
-			% roundi(-pressure), "%d%%" % roundi(pressure), DOWN, Callable())
-	elif pressure >= 0.5:
-		_add(entry, &"star", hood.t("Bought up"), hood.t("%d%% over where mining holds it; it eases back") \
-			% roundi(pressure), "+%d%%" % roundi(pressure), UP, Callable())
-	else:
-		_add(entry, &"star", hood.t("Steady"), hood.t("Trades and mining are even"), "0%", CHIP_OPEN, Callable())
-	var danger := bool(c.get("danger", false))
-	_add(entry, &"lock", hood.t("Floor"), hood.t("Near it: sell while you can") if danger
-		else hood.t("At the floor it crashes, relaunched at %s") % _price(float(c.get("base", 0.0))),
-		_price(float(c.get("floor", 0.0))), DOWN if danger else CHIP_OPEN, Callable())
 	var held := int(c.get("held", 0))
 	if held > 0:
-		_add(entry, &"cash", hood.t("Your wallet"), hood.t("Sells for %s now · you paid %s") % [
-			_price(float(c.get("value", 0))), _money(int(c.get("paid", 0)))], "%s %s" % [_coins(held), tag],
-			CHIP_YOURS, Callable())
+		_section(entry, hood.t("YOUR WALLET"), hood.t("%s %s, sells for %s now · you paid %s") % [_coins(held), tag,
+			_price(float(c.get("value", 0))), _money(int(c.get("paid", 0)))])
+	_section(entry, hood.t("THE COIN"), "")
+	var change := float(c.get("change", 0.0)) * 100.0
+	_add(entry, &"atm", hood.t("Price"), hood.t("%s%.1f%% since yesterday · what moved it") % [
+		"+" if change >= 0.0 else "", change], _price(float(c.get("price", 0.0))), UP if change >= 0.0 else DOWN,
+		_open_detail.bind("price", "coin"))
+	var days: Array = c.get("history", []) if c.get("history") is Array else []
+	_add(entry, &"news", hood.t("Last days"), _days_line(days), hood.t("%d DAYS") % days.size(), CHIP_HOLD,
+		_open_detail.bind("days", "coin"))
+	_add(entry, &"friends", hood.t("Supply"), hood.t("%s in wallets, %s at the exchange · network %s rigs") % [
+		_coins(int(c.get("wallets", 0))), _coins(int(c.get("book", 0))), _rigs(float(c.get("network", 0.0)))],
+		_coins(int(c.get("supply", 0))), CHIP_YOURS, _open_detail.bind("supply", "coin"))
 	if not bool(_crypto.get("at_counter", false)):
+		_section(entry, hood.t("TRADE"), hood.t("Coins trade downstairs at the Lucky 14 only."))
 		return
-	_add(entry, &"plus", hood.t("Buy 1 %s") % tag, hood.t("See the price effect first"), hood.t("QUOTE"), UP,
-		_ask_quote.bind(_coin, "buy", 1))
-	_add(entry, &"plus", hood.t("Buy 10 %s") % tag, hood.t("See the price effect first"), hood.t("QUOTE"), UP,
-		_ask_quote.bind(_coin, "buy", 10))
+	_section(entry, hood.t("TRADE"), hood.t("Pay or get cash. You see the price effect before you confirm."))
+	var book := int(c.get("book", 0))
+	if book <= 0:
+		_add(entry, &"plus", hood.t("Buy %s") % tag, hood.t("The exchange holds none: nobody has sold it any mined coins yet"),
+			hood.t("NONE"), CHIP_OPEN, Callable())
+	else:
+		_add(entry, &"plus", hood.t("Buy %s") % tag, hood.t("Up to %s from the exchange · type how many") % _coins(book),
+			hood.t("BUY"), UP, _open_amount.bind("coin", _coin, "buy"))
 	if held > 0:
-		_add(entry, &"leave", hood.t("Sell 1 %s") % tag, hood.t("Selling shorts the price for everyone"),
-			hood.t("QUOTE"), DOWN, _ask_quote.bind(_coin, "sell", 1))
-		_add(entry, &"leave", hood.t("Sell all"), hood.t("%s %s: a big sell off drops it hard") % [_coins(held), tag],
-			hood.t("QUOTE"), DOWN, _ask_quote.bind(_coin, "sell", 0))
+		_add(entry, &"leave", hood.t("Sell %s") % tag, hood.t("You hold %s · selling shorts the price for everyone") \
+			% _coins(held), hood.t("SELL"), DOWN, _open_amount.bind("coin", _coin, "sell"))
+
+
+## "$2.90, $2.95, $3.10" for the last few days, oldest first.
+func _days_line(days: Array) -> String:
+	var out := PackedStringArray()
+	for h: Variant in days.slice(maxi(0, days.size() - 4)):
+		if h is Dictionary:
+			out.append(_price(float((h as Dictionary).get("price", 0.0))))
+	return ", ".join(out) if not out.is_empty() else hood.t("No days yet")
+
+
+func _open_detail(view: String, focus: String) -> void:
+	_focus = focus
+	_view = view
+	_refresh()
+
+
+## The thing a detail screen is about: the coin's or the company's row.
+func _focus_row() -> Dictionary:
+	return _coin_row(_coin) if _focus == "coin" else _company_row(_company)
+
+
+## Last days: one row a day, newest first, with the move from the day before.
+func _fill_days(entry: Dictionary, status: Label) -> void:
+	var c := _focus_row()
+	(entry["title"] as Label).text = "LAST DAYS"
+	if c.is_empty():
+		status.text = hood.t("Nothing to show.")
+		return
+	status.text = hood.t("%s, day by day, newest first. Prices step once a market day.") % String(c.get("name", ""))
+	var days: Array = c.get("history", []) if c.get("history") is Array else []
+	for i in range(days.size() - 1, -1, -1):
+		if not days[i] is Dictionary:
+			continue
+		var h: Dictionary = days[i]
+		var price := float(h.get("price", 0.0))
+		var sub: String = hood.t("The first day shown")
+		var colour := CHIP_OPEN
+		if bool(h.get("bailout", false)):
+			sub = hood.t("Hit the floor at %s and was relaunched") % _price(float(h.get("low", 0.0)))
+			colour = CHIP_HOLD
+		elif i > 0 and days[i - 1] is Dictionary and float((days[i - 1] as Dictionary).get("price", 0.0)) > 0.0:
+			var before := float((days[i - 1] as Dictionary).get("price", 0.0))
+			var move := (price - before) / before * 100.0
+			sub = hood.t("%s%.1f%% on the day before") % ["+" if move >= 0.0 else "", move]
+			colour = UP if move >= 0.0 else DOWN
+		_add(entry, &"news", hood.t("Day %d") % int(h.get("day", 0)), sub, _price(price), colour, Callable())
+
+
+## Price: where it stands (and for a coin how far supply lifts it off the floor and what trading did), then the
+## news that moved it.
+func _fill_price(entry: Dictionary, status: Label) -> void:
+	var c := _focus_row()
+	(entry["title"] as Label).text = "PRICE"
+	if c.is_empty():
+		status.text = hood.t("Nothing to show.")
+		return
+	var change := float(c.get("change", 0.0)) * 100.0
+	status.text = hood.t("%s now %s, %s%.1f%% since yesterday.") % [String(c.get("name", "")),
+		_price(float(c.get("price", 0.0))), "+" if change >= 0.0 else "", change]
+	var danger := bool(c.get("danger", false))
+	if _focus == "coin":
+		var adoption := float(c.get("adoption", 1.0))
+		_add(entry, &"atm", hood.t("Market price"), hood.t("What it trades at with its full supply out"),
+			_price(float(c.get("market_price", c.get("price", 0.0)))), CHIP_YOURS, Callable())
+		_add(entry, &"friends", hood.t("Off the floor"), hood.t("%s of %s coins out: mining lifts it to the market price") % [
+			_coins(int(c.get("supply", 0))), _coins(int(c.get("full_at", 0)))], "%d%%" % roundi(adoption * 100.0),
+			UP if adoption >= 1.0 else CHIP_HOLD, _open_detail.bind("supply", "coin"))
+		var pressure := float(c.get("pressure", 0.0)) * 100.0
+		if pressure <= -0.5:
+			_add(entry, &"crosshair", hood.t("Sold off"), hood.t("%d%% under where mining holds it; mining brings it back") \
+				% roundi(-pressure), "%d%%" % roundi(pressure), DOWN, Callable())
+		elif pressure >= 0.5:
+			_add(entry, &"star", hood.t("Bought up"), hood.t("%d%% over where mining holds it; it eases back") \
+				% roundi(pressure), "+%d%%" % roundi(pressure), UP, Callable())
+		else:
+			_add(entry, &"star", hood.t("Steady"), hood.t("Trades and mining are even"), "0%", CHIP_OPEN, Callable())
+		_add(entry, &"lock", hood.t("Floor"), hood.t("Near it: sell while you can") if danger
+			else hood.t("At the floor it crashes, relaunched at %s") % _price(float(c.get("base", 0.0))),
+			_price(float(c.get("floor", 0.0))), DOWN if danger else CHIP_OPEN, Callable())
+	else:
+		_add(entry, &"lock", hood.t("Floor"), hood.t("Near it: sell while you can") if danger
+			else hood.t("At the floor it goes under; the Kastel prop it back up at %s") % _price(float(c.get("base", 0.0))),
+			_price(float(c.get("floor", 0.0))), DOWN if danger else CHIP_OPEN, Callable())
+	var source: Dictionary = _crypto if _focus == "coin" else _ks
+	var id := String(c.get("id", ""))
+	var rows: Array = []
+	for n: Variant in source.get("news", []):
+		if n is Dictionary and String((n as Dictionary).get("id", "")) == id:
+			rows.append(n)
+	_section(entry, hood.t("WHAT MOVED IT"), hood.t("Nothing in the news yet.") if rows.is_empty()
+		else hood.t("The stories behind the moves, newest first."))
+	for row: Dictionary in rows:
+		var crash := bool(row.get("bailout", false))
+		var up := bool(row.get("up", false))
+		_add(entry, &"news", hood.t("Day %d") % int(row.get("day", 0)), String(row.get("text", "")),
+			hood.t("CRASH") if crash else (hood.t("UP") if up else hood.t("DOWN")),
+			CHIP_HOLD if crash else (UP if up else DOWN), Callable())
+
+
+## Supply: what it means, with the numbers. Every coin starts in a miner; a trade only moves coins between a wallet
+## and the exchange.
+func _fill_supply(entry: Dictionary, status: Label) -> void:
+	var c := _coin_row(_coin)
+	(entry["title"] as Label).text = "SUPPLY"
+	if c.is_empty():
+		status.text = hood.t("Nothing to show.")
+		return
+	var tag := String(c.get("tag", ""))
+	status.text = hood.t("Every %s starts in a miner. With none mined it sits at its floor and there is nothing to buy. Each coin mined lifts it off the floor, the first ones most, until %s are out and it trades at its market price.") % [
+		tag, _coins(int(c.get("full_at", 0)))]
+	_add(entry, &"friends", hood.t("Supply"), hood.t("Every coin mined, in wallets or at the exchange"),
+		"%s %s" % [_coins(int(c.get("supply", 0))), tag], CHIP_YOURS, Callable())
+	_add(entry, &"cash", hood.t("In wallets"), hood.t("Held by players"), _coins(int(c.get("wallets", 0))), CHIP_YOURS,
+		Callable())
+	_add(entry, &"atm", hood.t("At the exchange"), hood.t("Sold to it and waiting for a buyer: buys come only from here"),
+		_coins(int(c.get("book", 0))), CHIP_YOURS, Callable())
+	_add(entry, &"gear", hood.t("Mined"), hood.t("All time · sold to the exchange %s, bought from it %s") % [
+		_coins(int(c.get("sold", 0))), _coins(int(c.get("bought", 0)))], _coins(int(c.get("mined", 0))), CHIP_YOURS,
+		Callable())
+	_add(entry, &"gear", hood.t("Network"), hood.t("Rigs mining it: a big network brings a sold off coin back"),
+		_rigs(float(c.get("network", 0.0))), CHIP_YOURS, Callable())
+	var adoption := float(c.get("adoption", 1.0))
+	_add(entry, &"star", hood.t("Off the floor"), hood.t("%s at its floor, %s at %s coins out") % [
+		_price(float(c.get("floor", 0.0))), _price(float(c.get("market_price", 0.0))), _coins(int(c.get("full_at", 0)))],
+		"%d%%" % roundi(adoption * 100.0), UP if adoption >= 1.0 else CHIP_HOLD, Callable())
+
+
+## Recent transactions on the exchange, newest first; names never leave the server, yours are marked.
+func _fill_trades(entry: Dictionary, status: Label) -> void:
+	(entry["title"] as Label).text = "RECENT TRADES"
+	var trades: Array = _crypto.get("trades", []) if _crypto.get("trades") is Array else []
+	status.text = hood.t("Nobody has traded yet.") if trades.is_empty() \
+		else hood.t("Newest first. Names stay off the network; yours are marked.")
+	for t: Variant in trades:
+		if not t is Dictionary:
+			continue
+		var row: Dictionary = t
+		var buy := String(row.get("side", "")) == "buy"
+		var amount := "%s %s" % [_coins(int(row.get("u", 0))), String(row.get("tag", ""))]
+		var chip: String = hood.t("YOURS") if bool(row.get("yours", false)) \
+			else (hood.t("BUY") if buy else hood.t("SELL"))
+		_add(entry, &"plus" if buy else &"leave", hood.t("Bought %s") % amount if buy else hood.t("Sold %s") % amount,
+			hood.t("Day %d · %s a coin") % [int(row.get("day", 0)), _price(float(row.get("fill", 0.0)))], chip,
+			CHIP_YOURS if bool(row.get("yours", false)) else (UP if buy else DOWN),
+			_open_coin.bind(String(row.get("id", ""))))
+
+
+# ------------------------------------------------------------------ typing an amount (parts/phone_keys.gd)
+
+## How many to buy or sell: {kind: "coin" | "stock", id, side, text}. The text is digits, or ALL (sell all).
+func _open_amount(kind: String, id: String, side: String) -> void:
+	if kind == "coin":
+		_coin = id
+	else:
+		_company = id
+	_amount = {"kind": kind, "id": id, "side": side, "text": ""}
+	_crypto_status = ""
+	_ks_status = ""
+	_view = "amount"
+	_refresh()
+
+
+func _fill_amount(entry: Dictionary, status: Label) -> void:
+	var coin := String(_amount.get("kind", "")) == "coin"
+	var row := _coin_row(String(_amount.get("id", ""))) if coin else _company_row(String(_amount.get("id", "")))
+	if row.is_empty():
+		_view = "crypto" if coin else "stocks"
+		_fill_kastel_view(entry, status)
+		return
+	var buy := String(_amount.get("side", "")) == "buy"
+	var tag := String(row.get("tag", ""))
+	var unit: String = hood.t("coins") if coin else hood.t("shares")
+	(entry["title"] as Label).text = ("BUY " if buy else "SELL ") + tag
+	var note := String(_amount.get("note", ""))
+	status.text = hood.t(note) if note != "" \
+		else hood.t("Tap the box and type how many %s, or pick one below. Enter checks it.") % unit
+	(entry["list"] as VBoxContainer).add_child(_amount_field(entry))
+	_drawn.append({"field": String(_amount.get("text", ""))})
+	var held := int(row.get("held", 0))
+	var picks: Array = [1, 10]
+	if coin and buy:
+		var book := floori(float(row.get("book", 0)) / float(UNIT))
+		if book > 10:
+			picks.append(mini(book, 1000))
+	elif buy:
+		picks.append(100)
+	for n: int in picks:
+		_add(entry, &"plus" if buy else &"leave", "%d %s" % [n, tag], hood.t("Put %d in the box") % n, str(n),
+			CHIP_OPEN, _set_amount.bind(str(n)))
+	if not buy and held > 0:
+		_add(entry, &"leave", hood.t("All of it"), hood.t("%s %s") % [_coins(held) if coin else _shares(held), tag],
+			hood.t("ALL"), CHIP_OPEN, _set_amount.bind("ALL"))
+	var count_text := String(_amount.get("text", ""))
+	_add(entry, &"cash", hood.t("Check the price"), hood.t("%s %s %s, then confirm") % [
+		hood.t("Buy") if buy else hood.t("Sell"), count_text if count_text != "" else "?", unit],
+		hood.t("QUOTE") if coin else hood.t("REVIEW"), UP if buy else DOWN, _submit_amount)
+
+
+## The amount box: a LineEdit for its look only (as the plate and Records boxes); a tap starts typing.
+func _amount_field(entry: Dictionary) -> Control:
+	var ui = entry["ui"]
+	var field := LineEdit.new()
+	field.editable = false
+	field.focus_mode = Control.FOCUS_NONE
+	field.selecting_enabled = false
+	field.context_menu_enabled = false
+	field.placeholder_text = hood.t("Tap here: how many")
+	field.mouse_default_cursor_shape = Control.CURSOR_IBEAM
+	field.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	field.add_theme_font_override("font", UIThemeLegacy.font_title())
+	field.add_theme_font_size_override("font_size", 15)
+	field.add_theme_color_override("font_color", PhoneWindow.FG)
+	field.add_theme_color_override("font_uneditable_color", PhoneWindow.FG)
+	field.add_theme_color_override("font_placeholder_color", PhoneWindow.DIM)
+	var typing := _typing()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = PhoneWindow.BG
+	sb.border_color = KASTEL_RED if typing else PhoneWindow.DIM
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(0)
+	sb.content_margin_left = 8
+	sb.content_margin_right = 8
+	sb.content_margin_top = 5
+	sb.content_margin_bottom = 5
+	for state: String in ["normal", "focus", "read_only"]:
+		field.add_theme_stylebox_override(state, sb)
+	field.text = String(_amount.get("text", "")) + ("_" if typing else "")
+	var page: Control = entry["page"]
+	field.gui_input.connect(func(event: InputEvent) -> void:
+		var mb := event as InputEventMouseButton
+		if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			_start_typing(page)
+			field.accept_event())
+	return ui.padded(field, 10, 0, 10, 4)
+
+
+func _phone_keys():
+	return Engine.get_meta(&"hood_rp_phone_keys") if Engine.has_meta(&"hood_rp_phone_keys") else null
+
+
+func _typing() -> bool:
+	var keys = _phone_keys()
+	return keys != null and is_instance_valid(keys) and bool(keys.typing_for(self))
+
+
+func _start_typing(page: Control) -> void:
+	var keys = _phone_keys()
+	if keys == null or not is_instance_valid(keys):
+		_amount["note"] = "Typing isn't available: the HOOD RP client is incomplete. Pick an amount below."
+		_refresh()
+		return
+	if not keys.stopped.is_connected(_on_keys_stopped):
+		keys.stopped.connect(_on_keys_stopped)
+	keys.begin(self, _on_key, page)
+	_refresh()
+
+
+func _stop_typing() -> void:
+	var keys = _phone_keys()
+	if keys != null and is_instance_valid(keys):
+		keys.end(self)   # nothing if another screen is typing
+
+
+func _on_keys_stopped(who: Object) -> void:
+	if who == self:
+		_refresh()
+
+
+## One key typed: Enter checks the amount, Esc stops typing, digits and Backspace edit it (nothing else).
+func _on_key(event: InputEventKey) -> void:
+	var keys = _phone_keys()
+	if keys == null or not is_instance_valid(keys) or _view != "amount":
+		return
+	match event.keycode:
+		KEY_ESCAPE:
+			_stop_typing()
+			return
+		KEY_ENTER, KEY_KP_ENTER:
+			_submit_amount()
+			return
+	var was := String(_amount.get("text", ""))
+	var typed: String = keys.edit("" if was == "ALL" else was, event, AMOUNT_DIGITS)
+	type_amount(typed)
+
+
+## Set the box to what was typed, keeping digits only (also the tester's hook). Returns the box's text.
+func type_amount(text: String) -> String:
+	var digits := ""
+	for ch: String in text:
+		if ch >= "0" and ch <= "9" and digits.length() < AMOUNT_DIGITS:
+			digits += ch
+	digits = digits.lstrip("0")
+	if String(_amount.get("text", "")) != digits:
+		_amount["text"] = digits
+		_amount.erase("note")
+		_refresh()
+	return digits
+
+
+func _set_amount(text: String) -> void:
+	_amount["text"] = text
+	_amount.erase("note")
+	_refresh()
+
+
+## The box as a count: whole number, 0 = all (sell only), -1 = nothing usable.
+func amount_count() -> int:
+	var text := String(_amount.get("text", ""))
+	if text == "ALL":
+		return 0 if String(_amount.get("side", "")) == "sell" else -1
+	if text == "" or not text.is_valid_int():
+		return -1
+	var n := text.to_int()
+	return n if n >= 1 else -1
+
+
+func _submit_amount() -> void:
+	var count := amount_count()
+	if count < 0:
+		_amount["note"] = "Type how many first, or pick one below."
+		_refresh()
+		return
+	_stop_typing()
+	if String(_amount.get("kind", "")) == "coin":
+		_ask_quote(String(_amount.get("id", "")), String(_amount.get("side", "")), count)
+	else:
+		_view = "s_confirm"
+		_refresh()
 
 
 func _ask_quote(id: String, side: String, coins: int) -> void:
@@ -666,7 +1100,8 @@ func _ask_quote(id: String, side: String, coins: int) -> void:
 	_refresh()
 
 
-## The trade before it happens: what it fills at, the price after, the supply, the network. CONFIRM or CANCEL.
+## The trade before it happens: what it fills at, the price after, the exchange's coins, the supply. CONFIRM or
+## CANCEL.
 func _fill_quote(entry: Dictionary, status: Label) -> void:
 	(entry["title"] as Label).text = "CONFIRM"
 	if bool(_quote.get("asking", false)) or _quote.is_empty():
@@ -674,7 +1109,7 @@ func _fill_quote(entry: Dictionary, status: Label) -> void:
 		return
 	if not bool(_quote.get("ok", false)):
 		status.text = hood.t(String(_quote.get("why", "Not now.")))
-		_add(entry, &"leave", hood.t("Back"), hood.t("To the coin"), hood.t("BACK"), CHIP_OPEN, _back_to_coin)
+		_add(entry, &"leave", hood.t("Back"), hood.t("Change the amount"), hood.t("BACK"), CHIP_OPEN, _back_to_amount)
 		return
 	var c := _coin_row(String(_quote.get("id", _coin)))
 	var tag := String(c.get("tag", ""))
@@ -687,11 +1122,14 @@ func _fill_quote(entry: Dictionary, status: Label) -> void:
 	var change := float(_quote.get("change", 0.0)) * 100.0
 	_add(entry, &"atm", hood.t("Price after"), hood.t("%s now, %s after your trade") % [
 		_price(float(_quote.get("price", 0.0))), _price(float(_quote.get("after", 0.0)))],
-		"%s%.1f%%" % ["+" if change >= 0.0 else "", change], UP if change >= 0.0 else DOWN, Callable())
-	_add(entry, &"friends", hood.t("Supply"), hood.t("%s now, %s after") % [_coins(int(_quote.get("supply", 0))),
-		_coins(int(_quote.get("supply_after", 0)))], _coins(int(_quote.get("supply_after", 0))), CHIP_YOURS, Callable())
-	_add(entry, &"gear", hood.t("Network"), hood.t("Rigs mining it: they bring a sold off coin back"),
-		_rigs(float(_quote.get("network", 0.0))), CHIP_YOURS, Callable())
+		"%s%.2f%%" % ["+" if change >= 0.0 else "", change], UP if change >= 0.0 else DOWN, Callable())
+	_add(entry, &"friends", hood.t("At the exchange"), hood.t("%s now, %s after: %s") % [
+		_coins(int(_quote.get("book", 0))), _coins(int(_quote.get("book_after", 0))),
+		hood.t("you buy from it") if buy else hood.t("you sell to it")], _coins(int(_quote.get("book_after", 0))),
+		CHIP_YOURS, Callable())
+	_add(entry, &"gear", hood.t("Supply"), hood.t("%s, unchanged: only mining adds coins · network %s rigs") % [
+		_coins(int(_quote.get("supply", 0))), _rigs(float(_quote.get("network", 0.0)))],
+		_coins(int(_quote.get("supply", 0))), CHIP_YOURS, Callable())
 	_add(entry, &"plus", hood.t("Confirm"), hood.t("Refused if the price moves against you first"), hood.t("CONFIRM"),
 		UP, _confirm_trade)
 	_add(entry, &"leave", hood.t("Cancel"), hood.t("Nothing changes"), hood.t("CANCEL"), DOWN, _back_to_coin)
@@ -708,16 +1146,23 @@ func _confirm_trade() -> void:
 
 func _back_to_coin(clear_status := true) -> void:
 	_quote = {}
+	_amount = {}
 	if clear_status:
 		_crypto_status = ""
 	_view = "coin"
 	_refresh()
 
 
+func _back_to_amount() -> void:
+	_quote = {}
+	_view = "amount"
+	_refresh()
+
+
 func _fill_news(entry: Dictionary, status: Label) -> void:
 	(entry["title"] as Label).text = "WORD DOWNSTAIRS"
 	var news: Array = _crypto.get("news", []) if _crypto.get("news") is Array else []
-	status.text = hood.t("Nothing yet.") if news.is_empty() else hood.t("Newest first.")
+	status.text = hood.t("Nothing yet.") if news.is_empty() else hood.t("Newest first. A story opens its coin.")
 	for n: Variant in news:
 		if not n is Dictionary:
 			continue
@@ -726,30 +1171,143 @@ func _fill_news(entry: Dictionary, status: Label) -> void:
 		var up := bool(row.get("up", false))
 		_add(entry, &"news", hood.t("Day %d · %s") % [int(row.get("day", 0)), String(row.get("name", ""))],
 			String(row.get("text", "")), hood.t("CRASH") if crash else (hood.t("UP") if up else hood.t("DOWN")),
-			CHIP_HOLD if crash else (UP if up else DOWN), Callable())
+			CHIP_HOLD if crash else (UP if up else DOWN), _open_coin.bind(String(row.get("id", ""))))
 
 
-## Stocks and Shares, read only: there is no illegal stock market yet; trading stays at the bank clerk.
+# ------------------------------------------------------------------ KASTEL stocks (server modules/kastel_stocks.gd)
+
+func _company_row(id: String) -> Dictionary:
+	for c: Variant in _ks.get("companies", []):
+		if c is Dictionary and String((c as Dictionary).get("id", "")) == id:
+			return c
+	return {}
+
+
+## Stocks (I1): the illegal market. Your shares pinned at the top, then the three companies; a company opens its page.
+## The legal market stays at the bank.
 func _fill_stocks(entry: Dictionary, status: Label) -> void:
 	(entry["title"] as Label).text = "STOCKS"
-	if _stocks.is_empty():
+	if _ks.is_empty():
 		status.text = hood.t("Asking the network...")
 		return
-	if not bool(_stocks.get("ok", false)):
-		status.text = hood.t(String(_stocks.get("reason", "Not here.")))
+	if not bool(_ks.get("ok", false)):
+		status.text = hood.t(String(_ks.get("reason", "Not here.")))
 		return
-	status.text = hood.t("Read only down here: no illegal market yet. Buy and sell with the bank clerk.")
-	for c: Variant in _stocks.get("companies", []):
+	status.text = hood.t(_ks_status) if _ks_status != "" \
+		else hood.t("Shares the bank won't list. Pocket cash, downstairs only; prices step once a day.")
+	var held: Array = []
+	for c: Variant in _ks.get("companies", []):
+		if c is Dictionary and int((c as Dictionary).get("held", 0)) > 0:
+			held.append(c)
+	if held.is_empty():
+		_section(entry, hood.t("YOUR SHARES"), hood.t("None yet. Cash on you: %s") % _money(int(_ks.get("cash", 0))))
+	else:
+		_section(entry, hood.t("YOUR SHARES"), hood.t("Sell for %s now · cash on you %s") % [
+			_money(int(_ks.get("total", 0))), _money(int(_ks.get("cash", 0)))])
+		for co: Dictionary in held:
+			_add(entry, &"cash", "%s %s" % [_shares(int(co.get("held", 0))), String(co.get("tag", ""))],
+				hood.t("Sell for %s · you paid %s") % [_money(int(co.get("value", 0))), _money(int(co.get("paid", 0)))],
+				_money(int(co.get("value", 0))), CHIP_YOURS, _open_company.bind(String(co.get("id", ""))))
+	_section(entry, hood.t("COMPANIES"), hood.t("Tap one for its price, last days and news."))
+	for c: Variant in _ks.get("companies", []):
 		if not c is Dictionary:
 			continue
 		var co: Dictionary = c
 		var change := float(co.get("change", 0.0)) * 100.0
-		var held := int(co.get("held", 0))
-		var sub: String = hood.t("%s%.1f%% since yesterday") % ["+" if change >= 0.0 else "", change]
-		if held > 0:
-			sub += hood.t(" · yours: %s") % _shares(held)
-		_add(entry, &"news", "%s %s" % [String(co.get("name", "")), String(co.get("tag", ""))], sub,
-			_price(float(co.get("price", 0.0))), UP if change >= 0.0 else DOWN, Callable())
+		_add(entry, &"news", "%s %s" % [String(co.get("name", "")), String(co.get("tag", ""))],
+			hood.t("%s%.1f%% since yesterday") % ["+" if change >= 0.0 else "", change],
+			_price(float(co.get("price", 0.0))), UP if change >= 0.0 else DOWN,
+			_open_company.bind(String(co.get("id", ""))))
+
+
+func _open_company(id: String) -> void:
+	_company = id
+	_focus = "company"
+	_ks_status = ""
+	_view = "company"
+	_refresh()
+
+
+## One company: your shares, Price and Last days (each opens its detail), then Buy and Sell.
+func _fill_company(entry: Dictionary, status: Label) -> void:
+	var c := _company_row(_company)
+	if c.is_empty():
+		_view = "stocks"
+		_fill_stocks(entry, status)
+		return
+	var tag := String(c.get("tag", ""))
+	(entry["title"] as Label).text = String(c.get("name", "")).to_upper()
+	status.text = hood.t(_ks_status) if _ks_status != "" else hood.t(String(c.get("about", "")))
+	var held := int(c.get("held", 0))
+	if held > 0:
+		_section(entry, hood.t("YOUR SHARES"), hood.t("%s %s, sell for %s now · you paid %s") % [_shares(held), tag,
+			_money(int(c.get("value", 0))), _money(int(c.get("paid", 0)))])
+	_section(entry, hood.t("THE COMPANY"), "")
+	var change := float(c.get("change", 0.0)) * 100.0
+	_add(entry, &"atm", hood.t("Price"), hood.t("%s%.1f%% since yesterday · what moved it") % [
+		"+" if change >= 0.0 else "", change], _price(float(c.get("price", 0.0))), UP if change >= 0.0 else DOWN,
+		_open_detail.bind("price", "company"))
+	var days: Array = c.get("history", []) if c.get("history") is Array else []
+	_add(entry, &"news", hood.t("Last days"), _days_line(days), hood.t("%d DAYS") % days.size(), CHIP_HOLD,
+		_open_detail.bind("days", "company"))
+	if not bool(_ks.get("at_counter", false)):
+		_section(entry, hood.t("TRADE"), hood.t("These shares trade downstairs at the Lucky 14 only."))
+		return
+	_section(entry, hood.t("TRADE"), hood.t("Pocket cash. You see the total before you confirm."))
+	_add(entry, &"plus", hood.t("Buy %s") % tag, hood.t("At %s a share · type how many") % _price(float(c.get("price", 0.0))),
+		hood.t("BUY"), UP, _open_amount.bind("stock", _company, "buy"))
+	if held > 0:
+		_add(entry, &"leave", hood.t("Sell %s") % tag, hood.t("You hold %s") % _shares(held), hood.t("SELL"), DOWN,
+			_open_amount.bind("stock", _company, "sell"))
+
+
+## A share trade before it is sent: the shares, the price, the fee and the total. The server works it out again.
+func _fill_s_confirm(entry: Dictionary, status: Label) -> void:
+	(entry["title"] as Label).text = "CONFIRM"
+	var c := _company_row(String(_amount.get("id", "")))
+	var count := amount_count()
+	if c.is_empty() or count < 0:
+		_view = "amount"
+		_fill_amount(entry, status)
+		return
+	var buy := String(_amount.get("side", "")) == "buy"
+	var price := float(c.get("price", 0.0))
+	var held := int(c.get("held", 0))
+	var milli := count * 1000 if count > 0 else held
+	if not buy:
+		milli = mini(milli, held)
+	var value := price * float(milli) / 1000.0
+	var fee := maxi(int(_ks.get("min_fee", 1)), ceili(value * float(_ks.get("fee", 0.03)) - 0.0001))
+	var total := ceili(value - 0.0001) + fee if buy else maxi(0, floori(value + 0.0001) - fee)
+	var tag := String(c.get("tag", ""))
+	status.text = hood.t("Check it, then confirm. Prices only move once a day.")
+	_add(entry, &"cash", (hood.t("Buy %s %s") if buy else hood.t("Sell %s %s")) % [_shares(milli), tag],
+		hood.t("At %s a share · fee %s") % [_price(price), _money(fee)],
+		(hood.t("PAY %s") if buy else hood.t("GET %s")) % _money(total), CHIP_YOURS, Callable())
+	if buy and total > _cash():
+		_add(entry, &"lock", hood.t("Not enough cash"), hood.t("You carry %s") % _money(_cash()), hood.t("SHORT"), DOWN,
+			Callable())
+	_add(entry, &"plus", hood.t("Confirm"), hood.t("Cash from your pockets") if buy else hood.t("Cash into your pockets"),
+		hood.t("CONFIRM"), UP, _confirm_shares)
+	_add(entry, &"leave", hood.t("Cancel"), hood.t("Nothing changes"), hood.t("CANCEL"), DOWN, _back_to_company)
+
+
+func _confirm_shares() -> void:
+	var count := amount_count()
+	if count < 0:
+		return
+	net.request("kastel_stocks_trade", {"id": String(_amount.get("id", "")), "side": String(_amount.get("side", "")),
+		"shares": count})
+	_ks_status = hood.t("Sent to the network...")
+	_back_to_company(false)
+
+
+func _back_to_company(clear_status := true) -> void:
+	_amount = {}
+	if clear_status:
+		_ks_status = ""
+	_view = "company"
+	_refresh()
 
 
 ## "$12.40" or "$250".
@@ -918,6 +1476,13 @@ func _fill_job(entry: Dictionary, status: Label, row: Dictionary) -> void:
 func _add(entry: Dictionary, glyph: StringName, title: String, sub: String, chip: String, colour: Color,
 		on_press: Callable) -> void:
 	(entry["list"] as VBoxContainer).add_child(_Row.make(entry["ui"], glyph, title, sub, chip, colour, on_press))
+	_drawn.append({"title": title, "chip": chip, "open": on_press.is_valid()})
+
+
+## A heading in the list (phone_row.gd section): not a row, nothing to tap.
+func _section(entry: Dictionary, title: String, context: String) -> void:
+	(entry["list"] as VBoxContainer).add_child(_Row.section(entry["ui"], title, context))
+	_drawn.append({"section": title})
 
 
 ## [text, colour] of a job's status chip.

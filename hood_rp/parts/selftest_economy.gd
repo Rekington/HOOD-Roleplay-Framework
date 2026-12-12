@@ -30,6 +30,14 @@ extends Node
 ##                       captions LAST 7 DAYS and NEWS, no pressable row (read only), at most 7 day rows and none of
 ##                       them for a day after the market's own day; Back returns to "stocks", Back again to the hub.
 ##                       Feature off: skip.
+##   economy_bank_read_only  (2026-12-12, deposit and withdraw left the phone) the hub shows the summary (VAULT CASH
+##                       label) above its rows; Economy > Bank account shows VAULT CASH and LAST MOVES, and no row
+##                       is an old Deposit, Withdraw or Amount row (found by their own lines and by a press: LAST
+##                       MOVES rows titled Deposit or Withdrawal are past moves and pass); the only pressable rows are
+##                       Nearest ATM and Mark the bank.
+##                       Then a bank_move {dir deposit, amount 1} sent the old phone way (no req) is answered with a
+##                       bank_state move {ok false, amount 0} and the "at an ATM" reason (economy.gd NO_PHONE_MOVES),
+##                       wherever the tester stands, and the pocket and vault cash are unchanged.
 ##   economy_bank_clerk  (v0.2.104) bank_clerk {} is answered (bank_clerk_state) with found true: the server placed
 ##                       the clerk's spot at a teller desk of First Midtown Bank (source "desk") or at the
 ##                       rp_admin/bank.json spot ("admin"), with clerk_at and counter, and for a desk the counter on
@@ -41,7 +49,7 @@ extends Node
 ## It listens to vault_contents and vault_list itself (only in a selftest run), to see the server's answers.
 
 const CHECKS := ["economy_categories", "economy_invoices", "economy_vault_refused", "economy_vault_list",
-	"economy_bank_clerk", "economy_stocks"]
+	"economy_bank_clerk", "economy_stocks", "economy_bank_read_only"]
 const VAULT_WINDOW := &"hood_rp_vault"
 const SELFTEST_ARG := "--hood-rp-selftest="
 const APP_ID := "hood_rp_economy"
@@ -51,6 +59,8 @@ const HUB_ROWS := 6   # Banking, Vault, Market, Invoices, Stock market, then Bus
 ## Hub row index -> the screen it opens (Market, index 2, has its own screens and is not stepped here).
 const OPENS := {0: "banking", 1: "vault", 3: "invoices", 4: "stocks"}
 const STOCKS_ROW := 4
+## The dim lines of the Deposit, Withdraw and Amount rows the phone had until 2026-12-12.
+const OLD_ACTION_LINES := ["Pocket cash into your vault", "Vault cash into your pockets", "Press to change"]
 const STOCKS_FEATURE := "stocks"
 const STOCK_NAMES := ["M-VIDI-YAR", "BRRT Rockets", "OUT-SPEAK"]
 const FUTURE_KEYS := ["week", "steps", "target", "pos", "from", "weeks"]   # hood_rp_server modules/stocks.gd
@@ -63,6 +73,7 @@ var _on := false
 var _vault_contents: Array = []   # every vault_contents heard, [{ms, data}]
 var _vault_lists: Array = []      # every vault_list heard, [{ms, data}]
 var _clerk_states: Array = []     # every bank_clerk_state heard
+var _bank_states: Array = []      # every bank_state heard
 
 
 func setup(api, net_in: Node) -> void:
@@ -78,6 +89,7 @@ func setup(api, net_in: Node) -> void:
 		net.on("vault_list", func(d: Variant) -> void:
 			_vault_lists.append({"ms": Time.get_ticks_msec(), "data": d}))
 		net.on("bank_clerk_state", func(d: Variant) -> void: _clerk_states.append(d))
+		net.on("bank_state", func(d: Variant) -> void: _bank_states.append(d))
 
 
 func has_check(check: String) -> bool:
@@ -100,6 +112,8 @@ func run_check(check: String) -> Dictionary:
 			return await _check_bank_clerk()
 		"economy_stocks":
 			return await _check_stocks()
+		"economy_bank_read_only":
+			return await _check_bank_read_only()
 	return _fail("no check named %s" % check)
 
 
@@ -491,6 +505,102 @@ func _check_stocks() -> Dictionary:
 		return _fail("; ".join(problems), data)
 	return _pass("Stock market shows the three companies; a company shows %d past day(s) and its news, read only; "
 		% day_rows + "no week ahead in stocks_state", data)
+
+
+func _check_bank_read_only() -> Dictionary:
+	var app: Object = _view(PIECE)
+	var phone: Object = _phone()
+	var layout: Object = _layout()
+	if app == null or phone == null or layout == null:
+		return _fail("no Economy view, built phone or phone layout")
+	if not hood.phone.apps.has(APP_ID):
+		return _skip("Economy is not registered (RP off?)")
+	if layout.has_method(&"clear_came_from"):
+		layout.call(&"clear_came_from")
+	phone.call(&"show_page", &"menu")
+	await _frames(2)
+	layout.call(&"open_app", phone, APP_ID)
+	await get_tree().create_timer(1.0).timeout   # the hub asks bank_open; let the answer land
+	await _frames(3)
+	var problems: Array = []
+	var hub: Array = app.call(&"screen_rows")
+	var data := {"hub_rows": hub.size()}
+	if hub.is_empty():
+		phone.call(&"show_page", &"menu")
+		return _fail("the hub has no rows", data)
+	if not _page_has_text(hub, "VAULT CASH"):
+		problems.append("no VAULT CASH summary on the hub")
+	(hub[0] as Button).pressed.emit()
+	await _frames(3)
+	var mode := String(app.call(&"current_mode"))
+	var rows: Array = app.call(&"screen_rows")
+	var texts: Array = []
+	var pressable: Array = []
+	for row: Variant in rows:
+		var text := _row_text(row as Node)
+		texts.append(text)
+		if (row as Control).mouse_filter != Control.MOUSE_FILTER_IGNORE:
+			pressable.append(text)
+	data["mode"] = mode
+	data["rows"] = texts
+	if mode != "banking":
+		problems.append("hub row 0 opened %s, not banking" % mode)
+	# The old action rows, found by their own lines: LAST MOVES lists past moves as rows titled "Deposit" and
+	# "Withdrawal" (bank_app.gd WHAT), so a title alone is not an action row (2026-12-12 live FAIL).
+	for t: String in texts:
+		for line: String in OLD_ACTION_LINES:
+			if t.contains(line):
+				problems.append("an old action row on the Bank account page: %s" % t)
+	for t: String in pressable:
+		for word: String in ["Deposit", "Withdraw", "Amount"]:
+			if t.begins_with(word):
+				problems.append("a pressable %s row on the Bank account page" % word)
+	for t: String in pressable:
+		if not t.begins_with("Nearest ATM") and not t.begins_with("Mark the bank"):
+			problems.append("an unexpected pressable row: %s" % t)
+	if not rows.is_empty() and not _page_has_text(rows, "VAULT CASH"):
+		problems.append("no VAULT CASH summary on Bank account")
+	if not rows.is_empty() and not _page_has_text(rows, "LAST MOVES"):
+		problems.append("no LAST MOVES on Bank account")
+	phone.call(&"_back_step")
+	await _frames(2)
+	phone.call(&"show_page", &"menu")
+	# the old phone path: a move with no req
+	await get_tree().create_timer(0.5).timeout   # past the server's 0.4 s request gap
+	var before: Dictionary = {}
+	for i in range(_bank_states.size() - 1, -1, -1):
+		var st: Variant = _bank_states[i]
+		if st is Dictionary and bool((st as Dictionary).get("ok", false)):
+			before = st
+			break
+	var since := _bank_states.size()
+	net.request("bank_move", {"dir": "deposit", "amount": 1})
+	var answer: Dictionary = {}
+	var waited := 0.0
+	while waited < TIMEOUT and answer.is_empty():
+		await get_tree().create_timer(0.2).timeout
+		waited += 0.2
+		for i in range(since, _bank_states.size()):
+			var st: Variant = _bank_states[i]
+			if st is Dictionary and (st as Dictionary).get("move") is Dictionary:
+				answer = st
+				break
+	data["answer"] = answer
+	if answer.is_empty():
+		problems.append("no bank_state with a move within %.0f s" % TIMEOUT)
+	else:
+		var move: Dictionary = answer["move"]
+		if bool(move.get("ok", true)) or int(move.get("amount", -1)) != 0:
+			problems.append("a move with no req was not refused: %s" % str(move))
+		elif not String(move.get("reason", "")).contains("at an ATM"):
+			problems.append("refused for another reason: %s" % String(move.get("reason", "")))
+		if not before.is_empty() and bool(answer.get("ok", false)) and (int(answer.get("vault", -1)) !=
+				int(before.get("vault", -2)) or int(answer.get("pocket", -1)) != int(before.get("pocket", -2))):
+			problems.append("cash changed: before %s/%s, after %s/%s" % [str(before.get("pocket")),
+				str(before.get("vault")), str(answer.get("pocket")), str(answer.get("vault"))])
+	if not problems.is_empty():
+		return _fail("; ".join(problems), data)
+	return _pass("summary on the hub and Bank account; no Deposit or Withdraw; a phone move is refused", data)
 
 
 ## Every FUTURE_KEYS key anywhere in a message (dictionaries and arrays, all the way down).

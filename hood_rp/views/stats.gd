@@ -732,7 +732,7 @@ func _fill_couriers(ui, list: VBoxContainer, status: Label) -> void:
 		status.text = hood.t("Courier hires are off on this server.")
 		return
 	status.text = hood.t("Couriers move your cargo cases; the price is held until they arrive.")
-	_note(ui, list, "To hire: set your cases down, set a marker on your map, stand next to a courier, hold Z and pick HIRE TO MOVE. Your cases and buying one: Jobs, Courier, My cases.")
+	_note(ui, list, "To hire: set your cases down, set a marker on your map, stand next to a courier, hold Z, INTERACT, and pick HIRE TO MOVE. Your cases and buying one: Jobs, Courier, My cases.")
 	var rows := _customer_rows()
 	if rows.is_empty():
 		_note(ui, list, "No hires yet.")

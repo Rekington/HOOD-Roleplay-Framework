@@ -1,13 +1,13 @@
 extends Node
-## Tester checks for Stocks and Shares (client views/shares.gd and views/banker.gd, server modules/stocks.gd and
+## Tester checks for Stocks and Shares (client views/shares.gd, server modules/stocks.gd, banker_talk.gd and
 ## data/price_engine.gd), run by parts/selftest.gd. Copyright (c) 2026 Rekington. Docs: docs/stocks.md.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check(). Every check skips while the server has `stocks` off.
 ##
 ## Checks (CHECKS, normal mode):
-##   stocks_banker_entry    the bank clerk's banker list has STOCKS AND SHARES (LEGAL) live (not coming soon), and the
-##                          casino cashier's STOCKS AND SHARES (ILLEGAL) is still coming soon.
+##   stocks_banker_entry    (I3) the bank clerk's talk has Show me the market (action shares, not soon); the Lucky 14
+##                          cashier's talk has no shares option at all (its Gang Investments are not open yet).
 ##   stocks_state           stocks_open is answered: ok, the three companies (M-VIDI-YAR, BRRT Rockets, OUT-SPEAK)
 ##                          with a price over their floor, a history of past days, and none of the keys that could
 ##                          carry the week ahead (week, steps, target, pos, from, weeks) anywhere in the message.
@@ -70,7 +70,7 @@ func run_check(check: String) -> Dictionary:
 		return _skip("the stocks feature is off on this server")
 	match check:
 		"stocks_banker_entry":
-			return _check_entry()
+			return await _check_entry()
 		"stocks_state":
 			return await _check_state()
 		"stocks_engine":
@@ -85,23 +85,29 @@ func run_check(check: String) -> Dictionary:
 # ------------------------------------------------------------------ checks
 
 func _check_entry() -> Dictionary:
-	var banker = Engine.get_meta(&"hood_rp_banker") if Engine.has_meta(&"hood_rp_banker") else null
-	if banker == null or not banker.has_method(&"entries"):
-		return _fail("views/banker.gd is not loaded")
-	var legal := {}
-	var illegal := {}
-	for e: Dictionary in banker.entries("bank"):
-		if String(e.get("id", "")) == "shares_legal":
-			legal = e
-	for e: Dictionary in banker.entries("lucky14"):
-		if String(e.get("id", "")) == "shares_illegal":
-			illegal = e
-	var data := {"legal_soon": legal.get("soon", null), "illegal_soon": illegal.get("soon", null)}
-	if legal.is_empty() or bool(legal.get("soon", false)):
-		return _fail("the bank clerk's STOCKS AND SHARES (LEGAL) is missing or still coming soon", data)
-	if illegal.is_empty() or not bool(illegal.get("soon", false)):
-		return _fail("the Lucky 14's STOCKS AND SHARES (ILLEGAL) should still be coming soon", data)
-	return _pass("legal shares live at the bank clerk, illegal shares coming soon at the Lucky 14", data)
+	var bank := await _banker_tree("bank")
+	var lucky := await _banker_tree("lucky14")
+	if bank.is_empty() or lucky.is_empty():
+		return _fail("no banker_lines_state for the bank or the Lucky 14 (server without banker_talk.gd?)")
+	var node: Dictionary = (bank.get("nodes", {}) as Dictionary).get("rpb_shares_open", {})
+	var data := {"bank_shares": node, "lucky14_ids": (lucky.get("nodes", {}) as Dictionary).keys()}
+	if node.is_empty() or bool(node.get("soon", true)) or String(node.get("action", "")) != "shares":
+		return _fail("the bank clerk's Show me the market is missing or not open", data)
+	for id: Variant in (lucky.get("nodes", {}) as Dictionary):
+		if String(id).contains("shares"):
+			return _fail("the Lucky 14 cashier talks about shares (%s)" % id, data)
+	return _pass("the bank clerk opens legal Stocks and Shares; the Lucky 14 has no shares talk", data)
+
+
+## A banker's tree from the server (parts/selftest_bankers.gd tree(): banker_lines -> banker_lines_state), {} if none.
+func _banker_tree(kind: String) -> Dictionary:
+	var main_node := get_parent()
+	var views: Variant = main_node.get(&"views") if main_node != null else null
+	var piece: Variant = (views as Dictionary).get("selftest_bankers") if views is Dictionary else null
+	if not piece is Object or not (piece as Object).has_method(&"tree"):
+		return {}
+	var t: Dictionary = await (piece as Object).call(&"tree", kind)
+	return t
 
 
 func _check_state() -> Dictionary:

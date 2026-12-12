@@ -1,20 +1,35 @@
 extends Node
-## The Z radial: RP actions on another player (docs/interact_menu.md). By Rekington. All rights reserved (private test build, see LICENSE). Design:
-## docs/research/menus_voice_hud_and_kastel_quest.md sections 2 and 3.
+## The Z radial: one ring for every HOOD RP menu, and the RP actions on another player (docs/interact_menu.md). All rights reserved,
+## by Rekington. Design: docs/research/menus_voice_hud_and_kastel_quest.md sections 2 and 3; H2 (2026-12-11): "Z as a
+## radial menu, so the function menus are sections of it and you never move your hand off the mouse".
 ##
-## - Z (hold): the RP actions radial, aimed at the player you look at (within REACH metres, in front of the camera).
-##   Hold Z, move the mouse toward an action, let go of Z: that action runs. A quick tap of Z leaves the radial open to
-##   click; Z again or Esc closes it. Nobody in front of you: a toast says so and nothing opens.
-##   Actions ("player" entries): INTRODUCE YOURSELF (intro_offer {to}, feature `intros`), SHOW ID CARD
-##   (card_show {to}), GIVE YOUR NUMBER (number_give {to}, feature `messages`), HIRE TO MOVE and GIVE CASE ACCESS
+## - Z (hold): the Quick menu ring opens in the middle of the screen (a game window: the mouse is freed and the camera
+##   holds still). Move the mouse toward a slice (it shows pressed), let go of Z: it runs. Let go in the middle:
+##   nothing happens and it closes. A quick tap of Z leaves the ring open to click; Z again or Esc closes it.
+##   Each slice shows its own key in the game's key cap (white text), so every key still works on its own.
+##   The ring (SLICES, add_slice; clockwise from the top):
+##     INTERACT      the RP actions on the player you look at (what Z did before; greyed with nobody in front, unless
+##                   an on_no_target hook can use it, e.g. a dead body to bag): opens the actions ring
+##     PHONE (Q)     the game's phone key (UIManager.toggle_phone, gated by parts/phone_item.gd)
+##     RADIO (F2)    the radio window (views/radio.gd, feature voice_radio)
+##     HOOD RP MENU (F3)   views/main_menu.gd on its last tab
+##     ID CARD (F7)  your own card (views/id_card.gd)
+##     POLICE APP    police only (a police phone): the phone on the Police app
+##     MORE          the second ring: MY CHARACTER (F5), REPORT (F8), ADMIN (F9, staff only)
+##   At most MAX_SLICES slices on a ring: past that, the last slice is MORE and opens the rest (a drilldown); BACK in
+##   the middle of a second ring goes up one ring.
+##   Actions ("player" entries, the INTERACT ring): INTRODUCE YOURSELF (intro_offer {to}, feature `intros`), SHOW ID
+##   CARD (card_show {to}), GIVE YOUR NUMBER (number_give {to}, feature `messages`), HIRE TO MOVE and GIVE CASE ACCESS
 ##   (views/cases.gd, features `courier_hire` and `cargo_cases`), SEARCH and ROB (views/robbery.gd, feature
-##   `robbery`; greyed out as coming soon while that feature is off), CUFF / UNCUFF (views/cuffs.gd), GIVE ITEM
-##   greyed out as coming soon.
+##   `robbery`; greyed out as coming soon while that feature is off), CUFF / UNCUFF (views/cuffs.gd), GRAB and the
+##   kidnap rows (views/kidnap.gd), GIVE ITEM greyed out as coming soon.
+## - Police: on a police phone (views/phone_layout.gd police_phone(), anyone in the force) no illegal option shows on
+##   any ring: ILLEGAL ids and every entry or slice with `illegal: true` are left out (ROB, GRAB, HUMAN SHIELD, PUT IN
+##   CAR). Slices with `police: "only"` show only on a police phone, `police: "never"` only off one.
 ## - F5 had a "You" window of "self" entries until 2026-12-10. Every row in it had a home of its own already, so it
 ##   was folded into the HOOD RP menu: F5 opens F3 on ME (views/main_menu.gd, which reads the F5 key now).
-##   EDIT MY DESCRIPTION lives in F3 ME, MY ID CARD is F7, HANDS UP is H, the radio and its channel rows are F2,
-##   KEYS is F3 CONTROLS, cases and hires are phone pages (Jobs > Courier). add() refuses every "self" entry, and the
-##   old ids in MOVED_OUT, so an older caller (views/hands_up.gd, views/radio.gd) can't make a second home again.
+##   add() refuses every "self" entry, and the old ids in MOVED_OUT, so an older caller (views/hands_up.gd,
+##   views/radio.gd) can't make a second home again. The Quick menu slices only open those homes.
 ## The key is the InputMap action hood_rp_quick (Z) from parts/binds.gd, rebindable.
 ## The client only names the target; the server checks the distance, the target and everything else for every
 ## action (hood_rp_server modules/intros.gd, characters.gd, interact.gd, cases.gd, courier_hire.gd, robbery.gd,
@@ -24,41 +39,62 @@ extends Node
 ## sends the texts module's own text_contact {with: number, name}; its answer (text_result) is shown by
 ## views/texts.gd.
 ##
-## Hooks for other systems (animations, robbery, cuffs, cases): Engine.get_meta(&"hood_rp_interact") is this node.
-##   add(id, entry)      add an action or replace one with the same id (the placeholders "search", "rob" and
-##                       "hands_up" are replaced this way by views/robbery.gd and views/hands_up.gd, which load
-##                       before this file and so call add() deferred; "give_item" is still a placeholder). entry:
+## Hooks for other systems: Engine.get_meta(&"hood_rp_interact") is this node.
+##   add(id, entry)      add an action on another player or replace one with the same id (the placeholders "search",
+##                       "rob" are replaced this way by views/robbery.gd, which loads before this file and so calls
+##                       add() deferred; "give_item" is still a placeholder). entry:
 ##                         label: String      button text, CAPITALS like the game's buttons
-##                         who: "player"      the Z radial ("self" is refused: F5 is the F3 menu now)
+##                         who: "player"      the INTERACT ring ("self" is refused: F5 is the F3 menu now)
 ##                         run: Callable      run(peer: int): the target's peer id; the radial closes first. Ask
 ##                                            the server; never decide on the client.
-##                         order: int         position (lower first; on the radial clockwise from the top); kept
-##                                            from the replaced entry if left out
+##                         order: int         position (lower first; clockwise from the top); kept from the
+##                                            replaced entry if left out
 ##                         feature: String    only while this server feature is on ("" = always)
 ##                         soon: bool         shown greyed out with "coming soon", not pressable
+##                         illegal: bool      never shown on a police phone (ILLEGAL lists the ids known so far)
 ##   remove(id)
-##   on_no_target(id, fn)    fn() -> bool, asked in order of id when Z finds no player in front; true = it
-##                           handled the key (views/body_bags.gd: Z at a dead body). An invalid Callable removes it.
-##   target_peer() -> int    the player the radial would aim at right now (0 = nobody)
-##   entries(who) -> Array   the entries shown now for "player" (the radial), in order ("self": always empty)
+##   add_slice(id, entry)   a slice on the Quick menu ring (kitted mode, H1, adds "kit" this way). entry:
+##                         label: String      CAPITALS
+##                         key: String        the key shown in its key cap: a parts/binds.gd id ("radio_menu") or a
+##                                            game action ("toggle_phone"); "" = no key cap
+##                         run: Callable      run(): the radial closes first (unless `stays`)
+##                         order: int         clockwise from the top (lower first)
+##                         group: "main" | "more"   "more": always on the MORE ring
+##                         feature, illegal   as for add()
+##                         police: "" | "only" | "never"
+##                         show: Callable     show() -> bool: left out while false (staff only, ...)
+##                         ready: Callable    ready() -> bool: greyed out while false
+##                         sub: Callable      sub() -> String: a second, small line (INTERACT: who you look at)
+##                         stays: bool        the radial stays open for run() (it opens a ring of its own)
+##   remove_slice(id)
+##   on_no_target(id, fn, can)  fn() -> bool, asked in order of id when INTERACT finds no player in front; true = it
+##                           handled the key (views/body_bags.gd: a dead body). can() -> bool says whether fn would
+##                           take it now, so INTERACT is not greyed. An invalid fn removes it.
+##   target_peer() -> int    the player the actions would aim at right now (0 = nobody)
+##   entries(who) -> Array   the actions shown now for "player", in order ("self": always empty)
+##   ring_ids(page, depth)   the slice ids a ring shows now ("top" or "player"; depth 1 = its MORE ring), "more" for
+##                           the MORE slice. Needs no window (the self-test reads it per role).
+##   open_page(page)         open the radial on "top", "more" or "player" (the self-test)
+##   shown_ids() -> Array    the slice ids drawn now
 ##
 ## The radial is drawn with the game's own pieces only: a game window (hood.ui.window, which also frees the mouse
 ## and blocks gameplay keys like every game window), the game's item rows (UITheme.apply_item_button on JuicyButton,
-## with its hover and click sounds) placed on a ring, and the game's fonts. The action the mouse points at is shown
-## pressed (the item row's own pressed look). No custom art.
+## with its hover and click sounds) placed on a ring, the game's key caps (InputHints.make_keycap, white text) and
+## the game's fonts. The slice the mouse points at is shown pressed (the item row's own pressed look). No custom art.
 ##
 ## Why Z: the game binds F1 (camera), F3 (debug), F4 (HUD) and letters (GameConfig.DEFAULT_KEYS,
 ## autoload/game_config.gd); Z is not one of them (parts/binds.gd checks every key against the game's binds and shows
 ## a clash in red). Z also checks that nobody is typing on the phone (parts/phone_keys.gd).
 ##
-## Game pieces used: UIManager.find_window / gameplay_has_focus / is_chat_composing / local_player
+## Game pieces used: UIManager.find_window / gameplay_has_focus / is_chat_composing / local_player / toggle_phone
 ## (autoload/ui_manager.gd); the "player" group, Player.peer_id, is_dead(), is_downed() and ragdoll_grab_position()
-## (player/player.gd); Viewport.get_camera_3d / get_mouse_position / warp_mouse; UITheme (ui/ui_theme.gd) and
-## JuicyButton (ui/juicy_button.gd).
+## (player/player.gd); Viewport.get_camera_3d / get_mouse_position / warp_mouse; UITheme (ui/ui_theme.gd),
+## JuicyButton (ui/juicy_button.gd) and InputHints.make_keycap (ui/input_hints.gd).
 
-const RADIAL := &"hood_rp_quick"             # Z: the player in front of you
+const RADIAL := &"hood_rp_quick"             # Z: the Quick menu ring
 const NUMBER_WINDOW := &"hood_rp_number_given"
 const QUICK := &"hood_rp_quick"       # Z by default (parts/binds.gd, rebindable)
+const BIND_PREFIX := "hood_rp_"
 const REACH := 3.0             # metres, the server's range for handshakes, ID cards and numbers
 const AIM_CONE := 0.6          # radians either side of where the camera looks (~35 degrees)
 const CHEST := Vector3(0, 1.2, 0)
@@ -66,23 +102,31 @@ const CONTACT_NAME_MAX := 24   # hood_rp_server modules/texts.gd CONTACT_NAME_MA
 ## Ids that have a home elsewhere (KEYS: F3 CONTROLS; cases and hires: Jobs > Courier on the phone; the old F5 rows:
 ## F3 ME, F7, H, F2). Refused by add(), as is every "self" entry.
 const MOVED_OUT := ["keys", "my_cases", "my_hires", "describe", "my_id", "hands_up", "radio"]
-## The radial: ring size, the ellipse the rows sit on, one row's size, and the mouse distance from the middle
+## Player actions that are crimes: never on a police phone (an entry may also say `illegal: true`).
+const ILLEGAL := ["rob", "grab", "kidnap_shield", "kidnap_car"]
+## At most this many slices on one ring; past that the last one is MORE.
+const MAX_SLICES := 8
+const MORE_ID := "more"
+const POLICE_APP := "hood_rp_police"   # views/police.gd APP_ID
+## The radial: ring size, the ellipse the slices sit on, one slice's size, and the mouse distance from the middle
 ## below which nothing is picked.
-const RING_SIZE := Vector2(600, 380)
-const RING_RADIUS := Vector2(200, 140)
-const SLICE_SIZE := Vector2(196, 38)
-const DEADZONE := 36.0
+const RING_SIZE := Vector2(660, 420)
+const RING_RADIUS := Vector2(220, 150)
+const SLICE_SIZE := Vector2(210, 44)
+const DEADZONE := 40.0
 ## A release of Z sooner than this after the press is a tap: the radial stays open to click.
 const TAP_MS := 250
 
 var hood
 var net: Node
 var _actions := {}             # id -> entry (see add)
-var _no_target := {}           # id -> Callable() -> bool (see on_no_target)
+var _slice_reg := {}           # id -> entry (see add_slice)
+var _no_target := {}           # id -> {fn: Callable() -> bool, can: Callable() -> bool} (see on_no_target)
 var _radial_box: VBoxContainer
 var _ring: Control
-var _slices: Array = []        # [{id, button, angle}] on the radial now
-var _picked := ""              # the radial slice the mouse points at ("" = none)
+var _slices: Array = []        # [{id, button, angle, off}] on the radial now
+var _picked := ""              # the slice the mouse points at ("" = none)
+var _levels: Array = [{"page": "top", "depth": 0}]   # the ring shown is the last; BACK pops one
 var _target := 0               # the player aimed at when the radial opened (0 = nobody)
 var _opened_ms := 0
 var _held := false             # Z is still down since it opened the radial
@@ -95,7 +139,7 @@ func setup(api, net_in: Node) -> void:
 	hood = api
 	net = net_in
 	Engine.set_meta(&"hood_rp_interact", self)
-	hood.ui.window(RADIAL, "RP actions", _build_radial, {"width": int(RING_SIZE.x) + 40, "on_open": _on_radial_open,
+	hood.ui.window(RADIAL, "Quick menu", _build_radial, {"width": int(RING_SIZE.x) + 40, "on_open": _on_radial_open,
 		"on_close": _on_radial_close})
 	hood.ui.window(NUMBER_WINDOW, "Phone number", _build_given, {"width": 400, "on_open": _on_given_open,
 		"on_close": func(_w: Node) -> void: _given = {}})
@@ -105,6 +149,7 @@ func setup(api, net_in: Node) -> void:
 			hood.ui.close(RADIAL)
 			hood.ui.close(NUMBER_WINDOW))
 	_add_builtins()
+	_add_builtin_slices()
 
 
 func _exit_tree() -> void:
@@ -112,7 +157,7 @@ func _exit_tree() -> void:
 		Engine.remove_meta(&"hood_rp_interact")
 
 
-# ------------------------------------------------------------------ actions
+# ------------------------------------------------------------------ actions on another player
 
 func add(id: String, entry: Dictionary) -> void:
 	if MOVED_OUT.has(id) or String(entry.get("who", "")) != "player":
@@ -131,15 +176,16 @@ func remove(id: String) -> void:
 	_redraw()
 
 
-## Z with nobody in front: `fn` may take the key instead of the "Nobody in front of you" toast.
-func on_no_target(id: String, fn: Callable) -> void:
+## INTERACT with nobody in front: `fn` may take it instead of the "Nobody in front of you" toast. `can()` says
+## whether it would now (INTERACT is greyed out while nothing can).
+func on_no_target(id: String, fn: Callable, can: Callable = Callable()) -> void:
 	if fn.is_valid():
-		_no_target[id] = fn
+		_no_target[id] = {"fn": fn, "can": can}
 	else:
 		_no_target.erase(id)
 
 
-## The entries shown now for "player" (the Z radial), in order. "self" is always empty now.
+## The entries shown now for "player" (the INTERACT ring), in order. "self" is always empty now.
 func entries(who: String) -> Array:
 	return _list(who)
 
@@ -156,10 +202,10 @@ func _add_builtins() -> void:
 		"run": func(peer: int) -> void: _cases_call(&"offer_hire", peer)})
 	add("case_access", {"label": "GIVE CASE ACCESS", "who": "player", "order": 45, "feature": "cargo_cases",
 		"run": func(peer: int) -> void: _cases_call(&"give_access", peer)})
-	# replaced by views/robbery.gd (feature `robbery`) and views/hands_up.gd once they register
+	# replaced by views/robbery.gd (feature `robbery`) once it registers
 	add("search", {"label": "SEARCH", "who": "player", "order": 60, "soon": true})
-	add("rob", {"label": "ROB", "who": "player", "order": 70, "soon": true})
-	add("give_item", {"label": "GIVE ITEM", "who": "player", "order": 80, "soon": true})
+	add("rob", {"label": "ROB", "who": "player", "order": 70, "soon": true, "illegal": true})
+	add("give_item", {"label": "GIVE ITEM", "who": "player", "order": 85, "soon": true})
 
 
 ## views/cases.gd, through its Engine meta (nothing happens if that view is missing).
@@ -179,6 +225,8 @@ func _run(id: String) -> void:
 	var run: Variant = e.get("run")
 	if bool(e.get("soon", false)) or not run is Callable or not (run as Callable).is_valid():
 		return
+	if _illegal_here(id, e):
+		return
 	var peer := _target
 	if peer <= 0:
 		return
@@ -186,7 +234,7 @@ func _run(id: String) -> void:
 	(run as Callable).call(peer)
 
 
-## Entries for "player" or "self" that apply on this server, in order.
+## Entries for "player" or "self" that apply on this server and to us, in order.
 func _list(who: String) -> Array:
 	var out: Array = []
 	for e: Dictionary in _actions.values():
@@ -195,14 +243,293 @@ func _list(who: String) -> Array:
 		var feature := String(e.get("feature", ""))
 		if feature != "" and not net.feature_on(feature):
 			continue
+		if _illegal_here(String(e.get("id", "")), e):
+			continue
 		out.append(e)
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["order"]) < int(b["order"]))
 	return out
 
 
+## A crime offered on a police phone: never.
+func _illegal_here(id: String, e: Dictionary) -> bool:
+	return (ILLEGAL.has(id) or bool(e.get("illegal", false))) and police_phone()
+
+
+## Anyone in the force (views/phone_layout.gd police_phone(): on duty or off).
+func police_phone() -> bool:
+	var layout: Object = Engine.get_meta(&"hood_rp_phone") if Engine.has_meta(&"hood_rp_phone") else null
+	return layout != null and is_instance_valid(layout) and layout.has_method(&"police_phone") \
+		and bool(layout.call(&"police_phone"))
+
+
 func _redraw() -> void:
 	if _is_open(RADIAL):
 		_refresh_radial()
+
+
+# ------------------------------------------------------------------ the Quick menu slices
+
+func add_slice(id: String, entry: Dictionary) -> void:
+	if id == "" or id == MORE_ID:
+		return
+	var e := entry.duplicate()
+	var old: Dictionary = _slice_reg.get(id, {})
+	if not e.has("order"):
+		e["order"] = int(old.get("order", 100 + _slice_reg.size()))
+	e["id"] = id
+	_slice_reg[id] = e
+	_redraw()
+
+
+func remove_slice(id: String) -> void:
+	_slice_reg.erase(id)
+	_redraw()
+
+
+func _add_builtin_slices() -> void:
+	add_slice("interact", {"label": "INTERACT", "order": 10, "stays": true, "run": _interact,
+		"ready": _interact_ready, "sub": _interact_sub})
+	add_slice("phone", {"label": "PHONE", "key": "toggle_phone", "order": 20, "run": func() -> void: _open_phone("")})
+	add_slice("radio", {"label": "RADIO", "key": "radio_menu", "order": 30, "feature": "voice_radio",
+		"run": func() -> void: _view_call(&"hood_rp_radio", &"open_window")})
+	add_slice("main_menu", {"label": "HOOD RP MENU", "key": "main_menu", "order": 40, "run": _open_main_menu})
+	add_slice("id_card", {"label": "ID CARD", "key": "id_card", "order": 50,
+		"run": func() -> void: _view_call(&"hood_rp_id_card", &"open_own")})
+	add_slice("kit", {"label": "KIT", "key": "kit", "order": 55, "feature": "kit", "police": "never",
+		"show": func() -> bool: return _meta(&"hood_rp_kit") != null,
+		"sub": func() -> String: return String(_meta(&"hood_rp_kit").call(&"menu_label")) if _meta(&"hood_rp_kit") != null else "",
+		"run": func() -> void: _view_call(&"hood_rp_kit", &"toggle")})
+	add_slice("police_app", {"label": "POLICE APP", "key": "toggle_phone", "order": 60, "feature": "police",
+		"police": "only", "run": func() -> void: _open_phone(POLICE_APP)})
+	# the MORE ring: the other menus with a key of their own
+	add_slice("my_character", {"label": "MY CHARACTER", "key": "interact", "order": 110, "group": "more",
+		"run": func() -> void: _view_call(&"hood_rp_main_menu", &"open_tab", ["me"])})
+	add_slice("report", {"label": "REPORT", "key": "report", "order": 120, "group": "more",
+		"run": func() -> void: _view_call(&"hood_rp_main_menu", &"open_tab", ["report"])})
+	add_slice("admin", {"label": "ADMIN", "key": "admin", "order": 130, "group": "more", "show": _is_staff,
+		"run": func() -> void: _view_call(&"hood_rp_admin", &"open_panel")})
+
+
+## INTERACT: the actions ring on the player in front, else a no-target hook (a dead body), else a toast.
+func _interact() -> void:
+	if _target > 0:
+		_levels.append({"page": "player", "depth": 0})
+		_picked = ""
+		_refresh_radial()
+		_center_mouse.call_deferred()
+		return
+	hood.ui.close(RADIAL)
+	var ids: Array = _no_target.keys()
+	ids.sort()
+	for id: Variant in ids:
+		var fn: Callable = (_no_target[id] as Dictionary)["fn"]
+		if fn.is_valid() and bool(fn.call()):
+			return
+	hood.ui.toast(hood.t("Nobody in front of you. Look at a player within 3 m."), 0)
+
+
+func _interact_ready() -> bool:
+	if _target > 0:
+		return true
+	for hook: Dictionary in _no_target.values():
+		var can: Callable = hook["can"]
+		if can.is_valid() and bool(can.call()):
+			return true
+	return false
+
+
+func _interact_sub() -> String:
+	if _target > 0:
+		return _target_name(_target)
+	var nobody: String = hood.t("Nobody in front")
+	return hood.t("Something in front") if _interact_ready() else nobody
+
+
+func _is_staff() -> bool:
+	var admin: Object = _meta(&"hood_rp_admin")
+	return admin != null and String(admin.get(&"role")) != ""
+
+
+func _open_main_menu() -> void:
+	var menu: Object = _meta(&"hood_rp_main_menu")
+	if menu != null and menu.has_method(&"open_tab"):
+		menu.call(&"open_tab", String(menu.get(&"tab")))
+
+
+## The game's phone key, then (police) an app on it.
+func _open_phone(app: String) -> void:
+	var w = UIManager.find_window(&"phone")
+	if w == null or not w.is_open:
+		UIManager.toggle_phone()
+	if app == "":
+		return
+	for i in 3:
+		await get_tree().process_frame
+	w = UIManager.find_window(&"phone")
+	var layout: Object = _meta(&"hood_rp_phone")
+	if w != null and w.is_open and layout != null and layout.has_method(&"open_app"):
+		layout.call(&"open_app", w, app)
+
+
+func _view_call(meta: StringName, method: StringName, args: Array = []) -> void:
+	var view: Object = _meta(meta)
+	if view != null and view.has_method(method):
+		view.callv(method, args)
+
+
+func _meta(name: StringName) -> Object:
+	var o: Object = Engine.get_meta(name) if Engine.has_meta(name) else null
+	return o if o != null and is_instance_valid(o) else null
+
+
+## A registry slice that shows for us now.
+func _slice_shows(e: Dictionary) -> bool:
+	var feature := String(e.get("feature", ""))
+	if feature != "" and not net.feature_on(feature):
+		return false
+	var police := police_phone()
+	if bool(e.get("illegal", false)) and police:
+		return false
+	match String(e.get("police", "")):
+		"only":
+			if not police:
+				return false
+		"never":
+			if police:
+				return false
+	var show: Variant = e.get("show")
+	if show is Callable and (show as Callable).is_valid() and not bool((show as Callable).call()):
+		return false
+	return true
+
+
+## Every item a page offers before the MAX_SLICES cut: {id, label, sub, key, off, kind ("slice" | "player"), more}.
+func _page_items(page: String) -> Array:
+	var out: Array = []
+	if page == "player":
+		for e: Dictionary in _list("player"):
+			var soon := bool(e.get("soon", false))
+			out.append({"id": String(e["id"]), "label": String(e.get("label", "?")), "sub": "", "key": "",
+				"off": soon, "soon": soon, "kind": "player", "more": false})
+		return out
+	var regs: Array = _slice_reg.values().filter(_slice_shows)
+	regs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ga := 1 if String(a.get("group", "main")) == "more" else 0
+		var gb := 1 if String(b.get("group", "main")) == "more" else 0
+		return ga < gb if ga != gb else int(a["order"]) < int(b["order"]))
+	for e: Dictionary in regs:
+		var ready: Variant = e.get("ready")
+		var off: bool = bool(e.get("soon", false)) or (ready is Callable and (ready as Callable).is_valid()
+			and not bool((ready as Callable).call()))
+		var sub_fn: Variant = e.get("sub")
+		var sub := String((sub_fn as Callable).call()) if sub_fn is Callable and (sub_fn as Callable).is_valid() else ""
+		out.append({"id": String(e["id"]), "label": String(e.get("label", "?")), "sub": sub,
+			"key": String(e.get("key", "")), "off": off, "soon": bool(e.get("soon", false)), "kind": "slice",
+			"more": String(e.get("group", "main")) == "more"})
+	return out
+
+
+## The items of a page at a MORE depth, cut to MAX_SLICES (the last one MORE when anything is left over).
+func _ring_items(page: String, depth: int) -> Array:
+	var items := _page_items(page)
+	for i in depth + 1:
+		var first: Array = items.filter(func(it: Dictionary) -> bool: return not bool(it["more"]))
+		var extra: Array = items.filter(func(it: Dictionary) -> bool: return bool(it["more"]))
+		var shown: Array
+		var rest: Array
+		if extra.is_empty() and first.size() <= MAX_SLICES:
+			shown = first
+			rest = []
+		else:
+			var keep := mini(first.size(), MAX_SLICES - 1)
+			shown = first.slice(0, keep)
+			rest = first.slice(keep)
+			for it: Dictionary in extra:
+				var copy := it.duplicate()
+				copy["more"] = false   # one MORE ring down, it is an ordinary slice
+				rest.append(copy)
+			shown.append({"id": MORE_ID, "label": "MORE", "sub": "", "key": "", "off": false, "soon": false,
+				"kind": "more", "more": false})
+		if i == depth:
+			return shown
+		items = rest
+	return []
+
+
+## The slice ids a ring shows now (page "top" or "player"; depth 1 is its MORE ring). No window needed.
+func ring_ids(page: String = "top", depth: int = 0) -> Array:
+	var out: Array = []
+	for it: Dictionary in _ring_items(page, depth):
+		out.append(String(it["id"]))
+	return out
+
+
+## The slice ids drawn now (the self-test).
+func shown_ids() -> Array:
+	var out: Array = []
+	for s: Dictionary in _slices:
+		out.append(String(s["id"]))
+	return out
+
+
+## Open the radial on "top", "more" (the top ring's MORE) or "player" (the actions on _target).
+func open_page(page: String) -> void:
+	match page:
+		"more":
+			_levels = [{"page": "top", "depth": 0}, {"page": "top", "depth": 1}]
+		"player":
+			_levels = [{"page": "top", "depth": 0}, {"page": "player", "depth": 0}]
+		_:
+			_levels = [{"page": "top", "depth": 0}]
+	if _is_open(RADIAL):
+		_picked = ""
+		_refresh_radial()
+	else:
+		hood.ui.open(RADIAL)
+
+
+func _back() -> void:
+	if _levels.size() > 1:
+		_levels.pop_back()
+	_picked = ""
+	_refresh_radial()
+	_center_mouse.call_deferred()
+
+
+## A slice was clicked or Z let go over it.
+func _activate(id: String) -> void:
+	var item := _item(id)
+	if item.is_empty() or bool(item["off"]):
+		return
+	match String(item["kind"]):
+		"more":
+			var level: Dictionary = _levels[-1]
+			_levels.append({"page": String(level["page"]), "depth": int(level["depth"]) + 1})
+			_picked = ""
+			_held = false
+			_refresh_radial()
+			_center_mouse.call_deferred()
+		"player":
+			_run(id)
+		_:
+			var e: Dictionary = _slice_reg.get(id, {})
+			var run: Variant = e.get("run")
+			if not run is Callable or not (run as Callable).is_valid():
+				return
+			if bool(e.get("stays", false)):
+				_held = false
+				(run as Callable).call()
+				return
+			hood.ui.close(RADIAL)
+			(run as Callable).call_deferred()   # the radial's window is gone first, so the next one takes focus
+
+
+func _item(id: String) -> Dictionary:
+	var level: Dictionary = _levels[-1]
+	for it: Dictionary in _ring_items(String(level["page"]), int(level["depth"])):
+		if String(it["id"]) == id:
+			return it
+	return {}
 
 
 # ------------------------------------------------------------------ the keys and the target
@@ -214,7 +541,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_press_z()
 
 
-## Z let go: run the action the mouse points at. Read in _input, as the radial window is open by then.
+## Z let go: run the slice the mouse points at. Read in _input, as the radial window is open by then.
 func _input(event: InputEvent) -> void:
 	if not _held or not InputMap.has_action(QUICK) or not event.is_action_released(QUICK):
 		return
@@ -223,9 +550,9 @@ func _input(event: InputEvent) -> void:
 		return
 	get_viewport().set_input_as_handled()
 	if _picked != "":
-		_run(_picked)
+		_activate(_picked)
 	elif Time.get_ticks_msec() - _opened_ms >= TAP_MS:
-		hood.ui.close(RADIAL)   # held and let go on nothing: cancelled
+		hood.ui.close(RADIAL)   # held and let go in the middle: cancelled
 	# a tap: the radial stays open to click
 
 
@@ -237,17 +564,8 @@ func _press_z() -> void:
 	if not _can_open():
 		return
 	get_viewport().set_input_as_handled()
-	var peer := target_peer()
-	if peer <= 0:
-		var ids: Array = _no_target.keys()
-		ids.sort()
-		for id: Variant in ids:
-			var fn: Callable = _no_target[id]
-			if fn.is_valid() and bool(fn.call()):
-				return
-		hood.ui.toast(hood.t("Nobody in front of you. Look at a player within 3 m."), 0)
-		return
-	_target = peer
+	_target = target_peer()
+	_levels = [{"page": "top", "depth": 0}]
 	_opened_ms = Time.get_ticks_msec()
 	_held = true
 	hood.ui.open(RADIAL)
@@ -261,6 +579,15 @@ func _can_open() -> bool:
 func _key_text(id: String, fallback: String) -> String:
 	var binds = Engine.get_meta(&"hood_rp_binds") if Engine.has_meta(&"hood_rp_binds") else null
 	return String(binds.key_text(id)) if binds != null and binds.has_method(&"key_text") else fallback
+
+
+## The InputMap action a slice's key names: our own bind (hood_rp_<id>) or a game action. "" if neither exists.
+func _key_action(key: String) -> String:
+	if key == "":
+		return ""
+	if InputMap.has_action(StringName(BIND_PREFIX + key)):
+		return BIND_PREFIX + key
+	return key if InputMap.has_action(StringName(key)) else ""
 
 
 func _phone_typing() -> bool:
@@ -314,7 +641,7 @@ func _is_open(window: StringName) -> bool:
 	return w != null and w.is_open
 
 
-# ------------------------------------------------------------------ Z: the RP actions radial
+# ------------------------------------------------------------------ Z: the radial
 
 func _build_radial(box: VBoxContainer, _w: Node) -> void:
 	_radial_box = box
@@ -326,7 +653,7 @@ func _on_radial_open(_w: Node) -> void:
 	_center_mouse.call_deferred()
 
 
-## The mouse starts in the middle of the ring, so only a move toward an action picks it.
+## The mouse starts in the middle of the ring, so only a move toward a slice picks it.
 func _center_mouse() -> void:
 	await get_tree().process_frame
 	if is_instance_valid(_ring) and _ring.is_visible_in_tree():
@@ -343,6 +670,7 @@ func _on_radial_close(_w: Node) -> void:
 	_held = false
 	_picked = ""
 	_slices.clear()
+	_levels = [{"page": "top", "depth": 0}]
 
 
 func _refresh_radial() -> void:
@@ -352,40 +680,47 @@ func _refresh_radial() -> void:
 		_radial_box.remove_child(child)
 		child.queue_free()
 	_slices.clear()
+	var level: Dictionary = _levels[-1]
+	var page := String(level["page"])
 	_ring = Control.new()
 	_ring.name = "Ring"
 	_ring.custom_minimum_size = RING_SIZE
 	_ring.mouse_filter = Control.MOUSE_FILTER_PASS
 	_radial_box.add_child(_ring)
 	var middle := RING_SIZE / 2.0
-	var head := _head("Looking at", _target_name(_target))
+	var head: VBoxContainer
+	if page == "player":
+		head = _head("Looking at", _target_name(_target))
+	elif _target > 0:
+		head = _head("Looking at", _target_name(_target))
+	else:
+		head = _head("HOOD RP", hood.t("More") if int(level["depth"]) > 0 else hood.t("Quick menu"))
+	if _levels.size() > 1:
+		var back := _text_button(hood.t("BACK"), _back)
+		back.name = "Back"
+		back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		head.add_child(back)
 	head.custom_minimum_size = Vector2(SLICE_SIZE.x, 0)
-	head.size = Vector2(SLICE_SIZE.x, 60)
+	head.size = Vector2(SLICE_SIZE.x, 90 if _levels.size() > 1 else 60)
 	head.position = middle - head.size / 2.0
 	for l: Node in head.get_children():
 		if l is Label:
 			(l as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			(l as Label).custom_minimum_size = Vector2(SLICE_SIZE.x, 0)
 	_ring.add_child(head)
-	var list := _list("player")
+	var list := _ring_items(page, int(level["depth"]))
 	var n := list.size()
 	for i in n:
-		var e: Dictionary = list[i]
+		var it: Dictionary = list[i]
 		var angle := -PI / 2.0 + TAU * float(i) / float(maxi(n, 1))   # clockwise from the top
-		var b := _row(e)
-		b.toggle_mode = true
-		b.custom_minimum_size = SLICE_SIZE
-		b.size = SLICE_SIZE
-		b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		b.alignment = HORIZONTAL_ALIGNMENT_CENTER
-		b.clip_text = true
+		var b := _slice_button(it)
 		b.position = middle + Vector2(cos(angle), sin(angle)) * RING_RADIUS - SLICE_SIZE / 2.0
-		b.mouse_entered.connect(_pick.bind(String(e["id"])))
+		b.mouse_entered.connect(_pick.bind(String(it["id"])))
 		_ring.add_child(b)
-		_slices.append({"id": String(e["id"]), "button": b, "angle": angle, "soon": bool(e.get("soon", false))})
+		_slices.append({"id": String(it["id"]), "button": b, "angle": angle, "off": bool(it["off"])})
 	_radial_box.add_child(hood.ui.rule())
-	var hint: String = hood.t("Hold %s, point at an action, let go. Tap %s to click instead. Esc closes.") % [
-		_key_text("quick", "Z"), _key_text("quick", "Z")]
+	var z := _key_text("quick", "Z")
+	var hint: String = hood.t("Hold %s, point at a slice, let go. Tap %s to click instead. Each key still works on its own. Esc closes.") % [z, z]
 	var h := _label(hint, UITheme.FONT_SM, UITheme.TEXT_MUTED)
 	h.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -403,11 +738,11 @@ func _process(_delta: float) -> void:
 		if _picked != "" and not _hovered(_picked):
 			_pick("")
 		return
-	var aim := atan2(off.y / RING_RADIUS.y, off.x / RING_RADIUS.x)   # on the ellipse, as the rows are placed
+	var aim := atan2(off.y / RING_RADIUS.y, off.x / RING_RADIUS.x)   # on the ellipse, as the slices are placed
 	var best := ""
 	var best_gap := INF
 	for s: Dictionary in _slices:
-		if bool(s["soon"]):
+		if bool(s["off"]):
 			continue
 		var gap := absf(angle_difference(aim, float(s["angle"])))
 		if gap < best_gap:
@@ -431,7 +766,7 @@ func _pick(id: String) -> void:
 		var b: Button = s["button"]
 		if not is_instance_valid(b):
 			continue
-		var on: bool = String(s["id"]) == id and not bool(s["soon"])
+		var on: bool = String(s["id"]) == id and not bool(s["off"])
 		b.set_pressed_no_signal(on)
 		if on:
 			_picked = id
@@ -440,10 +775,10 @@ func _pick(id: String) -> void:
 # ------------------------------------------------------------------ pieces
 
 ## Caption over a line, like the ID card's fields (small muted title-font caption).
-func _head(caption: String, line: String) -> Control:
+func _head(caption: String, line: String) -> VBoxContainer:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 0)
-	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.mouse_filter = Control.MOUSE_FILTER_PASS
 	var cap: String = hood.t(caption)
 	v.add_child(_label(cap.to_upper(), UITheme.FONT_SM, UITheme.TEXT_MUTED, true))
 	var l := _label(line, UITheme.FONT_LG, UITheme.ACCENT_BRIGHT, true)
@@ -453,30 +788,67 @@ func _head(caption: String, line: String) -> Control:
 	return v
 
 
-## One action: the game's item row (UITheme.apply_item_button) on a JuicyButton for its sounds. Coming soon:
-## the row's own disabled look, with "coming soon" after the label.
-func _row(e: Dictionary) -> Button:
+## One slice: the game's item row (UITheme.apply_item_button) on a JuicyButton for its sounds, with the slice's key
+## in the game's key cap (white text) before its label. Player actions are named Action_<id>, the rest Slice_<id>.
+## Greyed: the row's own disabled look ("coming soon" after the label when it is one).
+func _slice_button(it: Dictionary) -> Button:
 	var b := JuicyButton.new()
-	var label: String = hood.t(String(e.get("label", "?")))
-	var soon := bool(e.get("soon", false))
-	if soon:
-		var later: String = hood.t("coming soon")
-		label = "%s   (%s)" % [label, later]
-	b.text = label
-	b.name = "Action_" + String(e.get("id", ""))
+	var off := bool(it["off"])
+	var kind := String(it["kind"])
+	b.name = ("Action_" if kind == "player" else "Slice_") + String(it["id"])
+	b.text = ""
 	b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(0, 38)
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.toggle_mode = true
+	b.custom_minimum_size = SLICE_SIZE
+	b.size = SLICE_SIZE
+	b.clip_contents = true
 	UITheme.apply_item_button(b)
-	b.add_theme_font_override("font", UITheme.font_title())
-	b.add_theme_font_size_override("font_size", UITheme.FONT_MD)
-	b.add_theme_color_override("font_disabled_color", UITheme.TEXT_MUTED)
-	b.disabled = soon
-	b.play_sound = not soon   # no hover sound on a row that does nothing yet
-	if not soon:
-		b.pressed.connect(_run.bind(String(e["id"])))
+	b.disabled = off
+	b.play_sound = not off   # no hover sound on a slice that does nothing now
+	if not off:
+		b.pressed.connect(_activate.bind(String(it["id"])))
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 10)
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	row.offset_left = 10
+	row.offset_right = -10
+	b.add_child(row)
+	var action := _key_action(String(it["key"]))
+	if action != "":
+		var cap: Control = InputHints.make_keycap(action, UITheme.FONT_SM)
+		cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		cap.modulate.a = 0.5 if off else 1.0
+		row.add_child(cap)
+	var text: String = hood.t(String(it["label"]))
+	if bool(it.get("soon", false)):
+		var later: String = hood.t("coming soon")
+		text = "%s   (%s)" % [text, later]
+	var words := VBoxContainer.new()
+	words.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	words.add_theme_constant_override("separation", -2)
+	words.add_child(_label(text, UITheme.FONT_MD, UITheme.TEXT_MUTED if off else UITheme.TEXT, true))
+	if String(it["sub"]) != "":
+		words.add_child(_label(String(it["sub"]), UITheme.FONT_SM, UITheme.TEXT_MUTED))
+	for l: Node in words.get_children():
+		(l as Label).clip_text = true
+		(l as Label).text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		(l as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if action != "" else HORIZONTAL_ALIGNMENT_CENTER
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(words)
+	return b
+
+
+func _text_button(text: String, on_press: Callable) -> Button:
+	var b := JuicyButton.new()
+	b.text = text
+	b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	b.focus_mode = Control.FOCUS_NONE
+	UITheme.apply_text_button(b, UITheme.FONT_MD)
+	b.add_theme_stylebox_override("focus", UITheme.empty())
+	b.pressed.connect(on_press)
 	return b
 
 

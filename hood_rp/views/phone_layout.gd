@@ -141,6 +141,7 @@ var _reapply := {}                        # phone instance id -> true: an _apply
 var _arranging := false                   # _apply is moving icons: the order changes that causes are our own
 var _rename_pending := {}                 # phone instance id -> true: a rename retry waits for the next frame
 var _rename_tries := {}                   # phone instance id -> retries in a row that were still blocked
+var _labels := {}                         # app id -> the label set_app_label gave it (shown on hover)
 
 
 func setup(api, net_in: Node) -> void:
@@ -446,7 +447,11 @@ func set_police_phone(on: bool) -> void:
 	police_phone_changed.emit(on)
 
 
-## Rename an app's icon (PhoneWindow.APPS, so a rebuilt grid keeps it, and the label on every built icon now).
+## Rename an app's icon. The game shows an icon's name only in the phone's bottom label (AppName) while the pointer is
+## over it, with the label the icon was built with held in its hover handlers (PhoneWindow._make_app_icon), and the
+## icon itself has no text. So the label goes three places: the app list (PhoneWindow.APPS, so a rebuilt grid builds it
+## with the new one), the icon's "label" meta, and hover handlers of our own on every built icon that run after the
+## game's and put the new name in the bottom label (and take it out again). A label showing now is changed at once.
 func set_app_label(id: String, label: String) -> void:
 	var old := ""
 	for app: Dictionary in hood.phone.app_list():
@@ -454,18 +459,63 @@ func set_app_label(id: String, label: String) -> void:
 			old = String(app.get("label", ""))
 			if old != label and not hood.phone.app_list().is_read_only():
 				app["label"] = label
-	if old == "" or old == label:
-		return
+	if old == "" and not _labels.has(id):
+		return   # no such app
+	var was := String(_labels.get(id, old))
+	_labels[id] = label
 	_phones = _phones.filter(func(p) -> bool: return is_instance_valid(p))
 	for phone in _phones:
 		var icon: Node = icon_of(phone, id)
-		if icon == null:
-			continue
-		for node: Node in icon.find_children("*", "Label", true, false):
-			if (node as Label).text == old or (node as Label).text == String(hood.t(old)):
-				(node as Label).text = label
-		if icon is Button and (icon as Button).text == old:
-			(icon as Button).text = label
+		if icon != null:
+			_hook_label(phone, icon, id)
+		var shown: Variant = phone.get(&"_app_name")
+		if shown is Label and was != "" and [was.to_upper(), old.to_upper()].has((shown as Label).text):
+			_show_label(shown as Label, label)
+
+
+## The label an app's icon shows on hover now (set_app_label's, or the one the game built it with).
+func app_label(phone, id: String) -> String:
+	var icon: Node = icon_of(phone, id)
+	if icon == null:
+		return ""
+	return String(icon.get_meta(&"label", ""))
+
+
+## Put our hover handlers on an icon that has a label of ours (once per icon; a rebuilt icon is a new node).
+func _hook_label(phone, icon: Node, id: String) -> void:
+	if not _labels.has(id) or not icon is Control:
+		return
+	icon.set_meta(&"label", String(_labels[id]))
+	if icon.has_meta(&"hood_rp_label_hook"):
+		return
+	icon.set_meta(&"hood_rp_label_hook", true)
+	(icon as Control).mouse_entered.connect(_label_entered.bind(phone, id))
+	(icon as Control).mouse_exited.connect(_label_exited.bind(phone, id))
+
+
+func _label_entered(phone, id: String) -> void:
+	var shown: Variant = phone.get(&"_app_name") if is_instance_valid(phone) else null
+	if shown is Label and _labels.has(id):
+		_show_label(shown as Label, String(_labels[id]))
+
+
+func _label_exited(phone, id: String) -> void:
+	var shown: Variant = phone.get(&"_app_name") if is_instance_valid(phone) else null
+	if shown is Label and _labels.has(id) and (shown as Label).text == String(_labels[id]).to_upper():
+		_show_label(shown as Label, "")
+
+
+## The bottom label as the game sets it: the name upper case and fitted, or the idle "APPS" ("" = idle).
+func _show_label(shown: Label, label: String) -> void:
+	shown.text = label.to_upper() if label != "" else String(PhoneWindow.MENU_IDLE)
+	var theme: Variant = UITheme   # the game fits the name as it sets it (PhoneWindow: UITheme.fit_text)
+	if theme is GDScript:
+		for m: Dictionary in (theme as GDScript).get_script_method_list():
+			if String(m.get("name", "")) == "fit_text":
+				(theme as GDScript).call(&"fit_text", shown, PhoneWindow.FIT_MIN_SCALE)
+				return
+	elif theme is Object and (theme as Object).has_method(&"fit_text"):
+		(theme as Object).call(&"fit_text", shown, PhoneWindow.FIT_MIN_SCALE)
 
 
 ## True while this is a police phone (set_police_phone). Views hide illegal rows while it is.
@@ -592,6 +642,7 @@ func _apply(phone) -> void:
 			show = false   # a police phone: gone, not greyed
 		(icon as CanvasItem).visible = show
 		_set_locked(icon as CanvasItem, lock_reason(id) if show else "")
+		_hook_label(phone, icon, id)
 	_draw_look(phone, grid)
 	_rename_icons(phone, grid, icons, ids)
 	_log_layout(phone, grid, icons, ids)

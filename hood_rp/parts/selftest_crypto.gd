@@ -1,13 +1,13 @@
 extends Node
-## Tester checks for Crypto (client parts/miners.gd, views/crypto.gd and views/banker.gd, server modules/crypto.gd),
+## Tester checks for Crypto (client parts/miners.gd, views/crypto.gd, server modules/crypto.gd, banker_talk.gd),
 ## run by parts/selftest.gd. Copyright (c) 2026 Rekington. Docs: docs/crypto.md.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check(). Every check skips while the server has `crypto` off.
 ##
 ## Checks (CHECKS, normal mode):
-##   crypto_banker_entry    the Lucky 14 cashier's banker list has CRYPTO live (not coming soon); the bank clerk has
-##                          no Crypto row (coins are the Lucky 14's).
+##   crypto_banker_entry    (I3) the Lucky 14 cashier's talk has Crypto, open, pointing to the KASTEL Network app; the
+##                          bank clerk's talk has no crypto option (coins are the Lucky 14's).
 ##   crypto_items           the three miner items and their per coin ids (hood_rp_miner_large_harbourium) are known
 ##                          here, the game takes each as a printer of its size (the client patches are live), as
 ##                          contraband, and with a greyer tint than its printer.
@@ -19,15 +19,16 @@ extends Node
 ##                          that clashes with no game action, and a miner's look prompt line reads exactly "Press
 ##                          [hood_rp_miner_coin] to change coin mining. Head to the Lucky 14 to check the value of your
 ##                          coin." (the look prompt draws [action] as the game's keycap).
-##   crypto_state           crypto_open is answered: ok, the three coins with a price over their floor and a history,
+##   crypto_state           crypto_open is answered: ok, the three coins with a price at or over their floor (a coin
+##                          nobody has mined sits at it, I1) and a history,
 ##                          and none of the keys that could carry the week ahead anywhere in the message.
 ##   crypto_engine          crypto_selftest: the server's own checks on scratch data all pass: miner_tick,
 ##                          miner_rates, coin_switch, coin_output, price_bias, week_drawn_once, buy_sell_round_trip,
 ##                          crash_relaunch, future_never_sent, and the exchange's (G2) exchange_moves_price,
-##                          supply_tracking, network_day.
+##                          supply_tracking, supply_floor (I1), network_day.
 ##   crypto_trade_refused_away  a buy of 1 coin away from a Lucky 14 cashier is refused with a reason (skipped at one).
 ## Officer mode (OFFICER_CHECKS):
-##   crypto_police_hidden   on a police phone the Lucky 14 list has no Crypto row, and crypto_open is refused.
+##   crypto_police_hidden   for police the Lucky 14 cashier's talk has no Crypto option, and crypto_open is refused.
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
@@ -43,7 +44,7 @@ const COIN_LINE := "Press [hood_rp_miner_coin] to change coin mining. Head to th
 const FUTURE_KEYS := ["week", "steps", "target", "pos", "from", "weeks"]   # modules/crypto.gd FUTURE_KEYS
 const ENGINE_CHECKS := ["miner_tick", "miner_rates", "coin_switch", "coin_output", "price_bias", "week_drawn_once",
 	"buy_sell_round_trip", "crash_relaunch", "future_never_sent", "exchange_moves_price", "supply_tracking",
-	"network_day"]
+	"supply_floor", "network_day"]
 
 var hood
 var net: Node
@@ -89,7 +90,7 @@ func run_check(check: String) -> Dictionary:
 		return _skip("the crypto feature is off on this server")
 	match check:
 		"crypto_banker_entry":
-			return _check_entry()
+			return await _check_entry()
 		"crypto_items":
 			return _check_items()
 		"crypto_miner_tick":
@@ -109,36 +110,40 @@ func run_check(check: String) -> Dictionary:
 
 # ------------------------------------------------------------------ checks
 
-func _banker() -> Object:
-	return Engine.get_meta(&"hood_rp_banker") if Engine.has_meta(&"hood_rp_banker") else null
-
 
 func _police_phone() -> bool:
 	var phone = Engine.get_meta(&"hood_rp_phone") if Engine.has_meta(&"hood_rp_phone") else null
 	return phone != null and phone.has_method(&"police_phone") and bool(phone.police_phone())
 
 
-func _row(kind: String, id: String) -> Dictionary:
-	var banker := _banker()
-	for e: Dictionary in banker.call(&"entries", kind):
-		if String(e.get("id", "")) == id:
-			return e
-	return {}
-
-
 func _check_entry() -> Dictionary:
-	if _banker() == null:
-		return _fail("views/banker.gd is not loaded")
 	if _police_phone():
 		return _skip("this is a police phone (crypto_police_hidden checks it)")
-	var row := _row("lucky14", "crypto_illegal")
-	var bank := _row("bank", "crypto_legal")
-	var data := {"lucky14": row.get("soon", null), "bank_row": not bank.is_empty()}
-	if row.is_empty() or bool(row.get("soon", false)):
-		return _fail("the Lucky 14 cashier's CRYPTO row is missing or still coming soon", data)
-	if not bank.is_empty():
-		return _fail("the bank clerk still lists Crypto", data)
-	return _pass("CRYPTO is live at the Lucky 14 cashier, the bank has no Crypto row", data)
+	var bank := await _banker_tree("bank")
+	var lucky := await _banker_tree("lucky14")
+	if bank.is_empty() or lucky.is_empty():
+		return _fail("no banker_lines_state for the bank or the Lucky 14 (server without banker_talk.gd?)")
+	var node: Dictionary = (lucky.get("nodes", {}) as Dictionary).get("rpl_crypto", {})
+	var data := {"lucky14_crypto": node}
+	if node.is_empty() or bool(node.get("soon", true)) or not String(node.get("line", "")).contains("KASTEL"):
+		return _fail("the Lucky 14 cashier's Crypto talk is missing, not open, or does not point to the KASTEL Network app",
+			data)
+	for id: Variant in (bank.get("nodes", {}) as Dictionary):
+		if String(id).contains("crypto"):
+			return _fail("the bank clerk talks about crypto (%s)" % id, data)
+	return _pass("the Lucky 14 cashier talks crypto and points to the KASTEL Network app; the bank has no crypto talk",
+		data)
+
+
+## A banker's tree from the server (parts/selftest_bankers.gd tree(): banker_lines -> banker_lines_state), {} if none.
+func _banker_tree(kind: String) -> Dictionary:
+	var main_node := get_parent()
+	var views: Variant = main_node.get(&"views") if main_node != null else null
+	var piece: Variant = (views as Dictionary).get("selftest_bankers") if views is Dictionary else null
+	if not piece is Object or not (piece as Object).has_method(&"tree"):
+		return {}
+	var t: Dictionary = await (piece as Object).call(&"tree", kind)
+	return t
 
 
 func _check_items() -> Dictionary:
@@ -256,8 +261,9 @@ func _check_state() -> Dictionary:
 			return _fail("a coin row is not an object", d)
 		var row: Dictionary = c
 		ids.append(String(row.get("id", "")))
-		if float(row.get("price", 0.0)) <= float(row.get("floor", 0.0)):
-			return _fail("%s trades at or under its floor" % row.get("name", "?"), d)
+		# at the floor is fine (I1: a coin nobody has mined sits there), under it is not
+		if float(row.get("price", 0.0)) < float(row.get("floor", 0.0)):
+			return _fail("%s trades under its floor" % row.get("name", "?"), d)
 		if not row.get("history") is Array or (row["history"] as Array).is_empty():
 			return _fail("%s has no price history" % row.get("name", "?"), d)
 	if ids != IDS:
@@ -305,13 +311,13 @@ func _check_refused_away() -> Dictionary:
 
 
 func _check_police() -> Dictionary:
-	if _banker() == null:
-		return _fail("views/banker.gd is not loaded")
 	if not _police_phone():
 		return _skip("not a police phone (officer mode only)")
-	var row := _row("lucky14", "crypto_illegal")
-	if not row.is_empty():
-		return _fail("a police phone still lists Crypto at the Lucky 14", row)
+	var lucky := await _banker_tree("lucky14")
+	if lucky.is_empty():
+		return _fail("no banker_lines_state for the Lucky 14")
+	if (lucky.get("nodes", {}) as Dictionary).has("rpl_crypto"):
+		return _fail("the Lucky 14 cashier still offers police the Crypto talk", lucky.get("root", []))
 	var d := await _ask_state()
 	if d.is_empty():
 		return _fail("no crypto_state within %.0f s" % WAIT)

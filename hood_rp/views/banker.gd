@@ -1,61 +1,64 @@
 extends Node
-## Banker conversation (docs/underground.md, design: docs/research/menus_voice_hud_and_kastel_quest.md section 9).
-## By Rekington. All rights reserved (private test build, see LICENSE). Talking to a banker NPC (E) opens a short list of what that banker offers, drawn like the
-## interact menu (views/interact.gd): the game's window, its item rows and JuicyButton sounds.
+## The bankers on this client (I3, Rekington 2026-12-12). Copyright (c) 2026 Rekington.
+## Docs: docs/vault_bank.md "Talking to the bankers". Server: hood_rp_server modules/banker_talk.gd,
+## data/banker_lines.gd.
 ##
-## The server opens it: banker_open {kind}. Kinds:
-##   "lucky14"  the cashiers downstairs at the casino (hood_rp_server modules/underground.gd sets itself as their
-##              talk_owner, the game's own hook for E on an NPC). Entries: Illegal vault (views/stash_window.gd),
-##              Stocks and Shares (illegal) and The biggest gang (waits on territory), both coming soon, and Crypto
-##              (views/crypto.gd; coming soon while the server's `crypto` feature is off; never on a police phone).
-##   "bank"     the bank's clerk. Entries: Vault (views/vault_window.gd open_at_counter; the server checks you are at
-##              the counter), Stocks and Shares (legal, views/shares.gd; coming soon while the server's `stocks`
-##              feature is off). No Crypto at the bank: coins are the Lucky 14's (Rekington, 2026-12-11). The bank
-##              side replaces "bank_vault" with its own entry if it needs to.
-## The client only asks: every entry sends a request the server checks again (the stash: at the cashier's counter).
+## The bank clerk and the Lucky 14 cashiers talk in the game's own chat box (the dialogue window the shops use): the
+## server sends the lines and the buttons, and picks up the answers itself. Before I3 this file drew a list window of
+## entries (banker_open {kind}); that window is gone. What is left on the client:
+##   - The teller's amount window: after "Deposit cash." or "Withdraw cash." at the clerk's counter the server sends
+##     teller_amount {dir, pocket, vault}. You type the amount (or ALL) and confirm; the client sends
+##     bank_move {dir, amount, req, via: "teller"} and the server checks everything again (at the counter, the cash,
+##     the vault, room in your pockets). The window closes when the server's bank_state says money moved (move.ok for
+##     our req), else it shows the server's reason and stays open.
+##   - banker_run {what: "shares"}: the clerk's "Show me the market." opens Stocks and Shares (views/shares.gd).
+##   - banker_lines_state: the tree a banker would offer you (the tester reads it with lines(kind)).
 ##
-## Hooks for other systems: Engine.get_meta(&"hood_rp_banker") is this node. Views that load before this file call it
-## deferred (as views/robbery.gd does for interact).
-##   add(id, entry)   add an entry or replace one with the same id. entry:
-##                      kind: String       which banker shows it ("lucky14", "bank", or a new kind)
-##                      label: String      row text, CAPITALS like the game's buttons
-##                      sub: String        optional muted line under the list when the row is hovered
-##                      run: Callable      run(): the window closes first. Ask the server; never decide here.
-##                      order: int         position (lower first); kept from the replaced entry if left out
-##                      feature: String    only while this server feature is on ("" = always)
-##                      soon: bool         greyed out with "coming soon", not pressable
-##                      soon_unless: String   shown as coming soon while this server feature is off
-##                      no_police: bool    left out on a police phone (views/phone_layout.gd police_phone): illegal
-##   remove(id)
-##   entries(kind) -> Array   the entries a banker of that kind shows now, in order (the tester reads it)
-##   open(kind)               open the list (the server's banker_open does this)
+## Hooks: Engine.get_meta(&"hood_rp_banker") is this node.
+##   ask_lines(kind)          banker_lines {kind}; lines(kind) -> Dictionary, the last answer ({} until one came)
+##   amount_open() -> bool    the amount window is open; amount_dir() -> String
 ##
-## Game pieces used: UIManager.find_window, UITheme (make_label, apply_item_button, font_title, FONT_*, TEXT_*,
-## ACCENT_BRIGHT), JuicyButton; the loader's hood.ui.window / open / close / rule.
+## Game pieces used: UITheme (make_label, apply_item_button, font_title, FONT_*, TEXT_*, ACCENT_BRIGHT), JuicyButton,
+## UIManager.find_window, GameState.format_money; the loader's hood.ui.window / open / close / rule / toast.
 
-const WINDOW := &"hood_rp_banker"
+const WINDOW := &"hood_rp_teller"
 const META := &"hood_rp_banker"
-const TITLES := {"lucky14": "Cashier", "bank": "Bank clerk"}
-const LINES := {"lucky14": "Downstairs, nobody asks questions.", "bank": "First Midtown Bank. How can I help?"}
+const TITLES := {"deposit": "DEPOSIT", "withdraw": "WITHDRAW"}
+const MAX_DIGITS := 9
+const WAIT_MS := 6000
 
 var hood
 var net: Node
-var _entries := {}   # id -> entry
-var _kind := ""
+var _lines := {}        # kind -> last banker_lines_state
+var _dir := ""
+var _pocket := 0
+var _vault := 0
+var _req := 0
+var _pending := 0
+var _sent_at := 0
 var _box: VBoxContainer
-var _detail: Label
+var _field: LineEdit
+var _status: Label
+var _confirm: Button
 
 
 func setup(api, net_in: Node) -> void:
 	hood = api
 	net = net_in
 	Engine.set_meta(META, self)
-	hood.ui.window(WINDOW, "Banker", _build, {"width": 400, "on_open": func(_w: Node) -> void: _refresh()})
-	net.on("banker_open", _on_banker_open)
+	hood.ui.window(WINDOW, "Bank clerk", _build, {"width": 380, "on_open": func(_w: Node) -> void: _refresh()})
+	net.on("teller_amount", _on_amount)
+	net.on("banker_run", _on_run)
+	net.on("banker_lines_state", func(d: Variant) -> void:
+		if d is Dictionary:
+			_lines[String((d as Dictionary).get("kind", ""))] = (d as Dictionary).duplicate(true))
+	net.on("bank_state", _on_bank_state)
 	net.active_changed.connect(func(on: bool) -> void:
+		_lines = {}
+		_pending = 0
 		if not on:
 			hood.ui.close(WINDOW))
-	_add_builtins()
+	set_process(false)
 
 
 func _exit_tree() -> void:
@@ -63,132 +66,89 @@ func _exit_tree() -> void:
 		Engine.remove_meta(META)
 
 
-# ------------------------------------------------------------------ entries
+# ------------------------------------------------------------------ hooks
 
-func add(id: String, entry: Dictionary) -> void:
-	var e := entry.duplicate()
-	var old: Dictionary = _entries.get(id, {})
-	if not e.has("order"):
-		e["order"] = int(old.get("order", 100 + _entries.size()))
-	e["id"] = id
-	_entries[id] = e
-	if _is_open():
-		_refresh()
+func ask_lines(kind: String) -> bool:
+	_lines.erase(kind)
+	return net.request("banker_lines", {"kind": kind})
 
 
-func remove(id: String) -> void:
-	_entries.erase(id)
-	if _is_open():
-		_refresh()
+func lines(kind: String) -> Dictionary:
+	return _lines.get(kind, {})
 
 
-func entries(kind: String) -> Array:
-	var out: Array = []
-	for e: Dictionary in _entries.values():
-		if String(e.get("kind", "")) != kind:
-			continue
-		var feature := String(e.get("feature", ""))
-		if feature != "" and not net.feature_on(feature):
-			continue
-		if bool(e.get("no_police", false)) and _police_phone():
-			continue
-		var unless := String(e.get("soon_unless", ""))
-		if unless != "" and not net.feature_on(unless):
-			var greyed := e.duplicate()
-			greyed["soon"] = true
-			out.append(greyed)
-			continue
-		out.append(e)
-	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["order"]) < int(b["order"]))
-	return out
+func amount_open() -> bool:
+	var w = UIManager.find_window(WINDOW)
+	return w != null and w.is_open
 
 
-func open(kind: String) -> void:
-	_kind = kind
-	if _is_open():
+func amount_dir() -> String:
+	return _dir
+
+
+# ------------------------------------------------------------------ server messages
+
+func _on_amount(data: Variant) -> void:
+	if not data is Dictionary or not net.active:
+		return
+	var d: Dictionary = data
+	var dir := String(d.get("dir", ""))
+	if not TITLES.has(dir):
+		return
+	_dir = dir
+	_pocket = int(d.get("pocket", 0))
+	_vault = int(d.get("vault", 0))
+	_pending = 0
+	if amount_open():
 		_refresh()
 	else:
 		hood.ui.open(WINDOW)
 
 
-func _add_builtins() -> void:
-	add("illegal_vault", {"kind": "lucky14", "label": "ILLEGAL VAULT", "order": 10, "feature": "underground",
-		"sub": "Your stash: what the bank won't hold.", "run": _open_stash})
-	add("shares_illegal", {"kind": "lucky14", "label": "STOCKS AND SHARES (ILLEGAL)", "order": 20, "soon": true})
-	add("biggest_gang", {"kind": "lucky14", "label": "THE BIGGEST GANG", "order": 30, "soon": true,
-		"sub": "A share in the gang that holds the most of the city. Waits on territory."})
-	add("crypto_illegal", {"kind": "lucky14", "label": "CRYPTO", "order": 40, "soon_unless": "crypto", "no_police": true,
-		"sub": "KastelKoin, Harbourium and ChromeCoin: prices, word downstairs and your wallet. Cash only.",
-		"run": _open_crypto})
-	add("bank_vault", {"kind": "bank", "label": "VAULT", "order": 10, "sub": "Your items, kept at the bank.",
-		"run": _open_vault})
-	add("shares_legal", {"kind": "bank", "label": "STOCKS AND SHARES (LEGAL)", "order": 20, "soon_unless": "stocks",
-		"sub": "M-VIDI-YAR, BRRT Rockets and OUT-SPEAK. Prices, news and your shares.", "run": _open_shares})
-
-
-func _open_stash() -> void:
-	var stash = Engine.get_meta(&"hood_rp_stash") if Engine.has_meta(&"hood_rp_stash") else null
-	if stash != null and stash.has_method(&"ask_open"):
-		stash.ask_open()
-	else:
-		net.request("stash_open", {})
-
-
-func _open_shares() -> void:
-	var shares = Engine.get_meta(&"hood_rp_shares") if Engine.has_meta(&"hood_rp_shares") else null
-	if shares != null and shares.has_method(&"ask_open"):
-		shares.ask_open()   # views/shares.gd: stocks_open, the window opens on the answer
-	else:
-		net.request("stocks_open", {})
-
-
-func _open_crypto() -> void:
-	var crypto = Engine.get_meta(&"hood_rp_crypto") if Engine.has_meta(&"hood_rp_crypto") else null
-	if crypto != null and crypto.has_method(&"ask_open"):
-		crypto.ask_open()   # views/crypto.gd: crypto_open, the window opens on the answer
-	else:
-		net.request("crypto_open", {})
-
-
-## A police phone (anyone in the force, on duty or off) shows nothing illegal.
-func _police_phone() -> bool:
-	var phone = Engine.get_meta(&"hood_rp_phone") if Engine.has_meta(&"hood_rp_phone") else null
-	return phone != null and phone.has_method(&"police_phone") and bool(phone.police_phone())
-
-
-func _open_vault() -> void:
-	var vault = Engine.get_meta(&"hood_rp_vault") if Engine.has_meta(&"hood_rp_vault") else null
-	if vault != null and vault.has_method(&"open_at_counter"):
-		vault.open_at_counter()   # views/vault_window.gd: vault_open {open: true}
-	else:
-		net.request("vault_open", {"open": true})
-
-
-func _run(id: String) -> void:
-	var e: Dictionary = _entries.get(id, {})
-	var run: Variant = e.get("run")
-	if bool(e.get("soon", false)) or not run is Callable or not (run as Callable).is_valid():
+func _on_run(data: Variant) -> void:
+	if not data is Dictionary or not net.active:
 		return
-	hood.ui.close(WINDOW)
-	(run as Callable).call()
+	if String((data as Dictionary).get("what", "")) == "shares":
+		var shares = Engine.get_meta(&"hood_rp_shares") if Engine.has_meta(&"hood_rp_shares") else null
+		if shares != null and shares.has_method(&"ask_open"):
+			shares.ask_open()   # views/shares.gd: stocks_open, the window opens on the answer
+		else:
+			net.request("stocks_open", {})
 
 
-func _on_banker_open(data: Variant) -> void:
-	var kind := String((data as Dictionary).get("kind", "")) if data is Dictionary else ""
-	if kind == "" or not net.active:
+func _on_bank_state(data: Variant) -> void:
+	if not data is Dictionary:
 		return
-	open(kind)
+	var d: Dictionary = data
+	if bool(d.get("ok", false)):
+		_pocket = int(d.get("pocket", _pocket))
+		_vault = int(d.get("vault", _vault))
+	var move: Variant = d.get("move", null)
+	if not move is Dictionary or _pending == 0 or int((move as Dictionary).get("req", 0)) != _pending:
+		if amount_open():
+			_refresh_numbers()
+		return
+	_pending = 0
+	set_process(false)
+	if bool((move as Dictionary).get("ok", false)):
+		hood.ui.close(WINDOW)   # the server's alert says how much moved
+		return
+	_refresh()
+	_say(String((move as Dictionary).get("reason", "")))
 
 
-# ------------------------------------------------------------------ the window
+func _process(_delta: float) -> void:
+	if _pending != 0 and Time.get_ticks_msec() - _sent_at > WAIT_MS:
+		_pending = 0
+		set_process(false)
+		_refresh()
+		_say(hood.t("The bank didn't answer. Try again."))
+
+
+# ------------------------------------------------------------------ the amount window
 
 func _build(box: VBoxContainer, _w: Node) -> void:
 	_box = box
-
-
-func _is_open() -> bool:
-	var w = UIManager.find_window(WINDOW)
-	return w != null and w.is_open
 
 
 func _refresh() -> void:
@@ -197,46 +157,107 @@ func _refresh() -> void:
 	for child in _box.get_children():
 		_box.remove_child(child)
 		child.queue_free()
-	_detail = null
 	var head := VBoxContainer.new()
 	head.add_theme_constant_override("separation", 0)
-	var title: String = hood.t(String(TITLES.get(_kind, "Banker")))
-	head.add_child(_label(title.to_upper(), UITheme.FONT_SM, UITheme.TEXT_MUTED, true))
-	var line := _label(hood.t(String(LINES.get(_kind, "What can I do for you?"))), UITheme.FONT_LG,
-		UITheme.ACCENT_BRIGHT, true)
-	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	line.custom_minimum_size = Vector2(340, 0)
-	head.add_child(line)
+	var who: String = hood.t("Bank clerk")
+	head.add_child(_label(who.to_upper(), UITheme.FONT_SM, UITheme.TEXT_MUTED, true))
+	head.add_child(_label(hood.t(String(TITLES.get(_dir, ""))), UITheme.FONT_LG, UITheme.ACCENT_BRIGHT, true))
 	_box.add_child(head)
-	var rows := VBoxContainer.new()
-	rows.add_theme_constant_override("separation", 6)
-	_box.add_child(rows)
-	var list := entries(_kind)
-	if list.is_empty():
-		rows.add_child(_label(hood.t("Nothing on offer here right now."), UITheme.FONT_MD, UITheme.TEXT_MUTED))
-	for e: Dictionary in list:
-		rows.add_child(_row(e))
+	_status = _label("", UITheme.FONT_MD, UITheme.TEXT_MUTED)
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status.custom_minimum_size = Vector2(320, 0)
+	_box.add_child(_status)
+	_field = LineEdit.new()
+	_field.max_length = MAX_DIGITS
+	_field.placeholder_text = hood.t("Amount in dollars")
+	_field.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_field.add_theme_font_override("font", UITheme.font_title())
+	_field.add_theme_font_size_override("font_size", UITheme.FONT_LG)
+	_field.text_changed.connect(_on_text)
+	_field.text_submitted.connect(func(_t: String) -> void: _send())
+	_box.add_child(_field)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var all := _button(hood.t("ALL"))
+	all.pressed.connect(func() -> void:
+		_field.text = str(_most())
+		_on_text(_field.text))
+	row.add_child(all)
+	_confirm = _button(hood.t(String(TITLES.get(_dir, "OK"))))
+	_confirm.pressed.connect(_send)
+	row.add_child(_confirm)
+	_box.add_child(row)
 	_box.add_child(hood.ui.rule())
-	_detail = _label(" ", UITheme.FONT_SM, UITheme.TEXT_MUTED)
-	_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_detail.custom_minimum_size = Vector2(340, 0)
-	_box.add_child(_detail)
-	var bye := _row({"id": "", "label": "LEAVE", "order": 0})
+	var bye := _button(hood.t("CANCEL"))
 	bye.pressed.connect(func() -> void: hood.ui.close(WINDOW))
 	_box.add_child(bye)
+	_refresh_numbers()
+	_field.grab_focus.call_deferred()
 
 
-## One entry: the game's item row on a JuicyButton, like views/interact.gd. Coming soon: the row's disabled look.
-func _row(e: Dictionary) -> Button:
+func _refresh_numbers() -> void:
+	if not is_instance_valid(_status):
+		return
+	var fmt: String = hood.t("Cash on you %s. In your vault %s.")
+	_status.text = fmt % [GameState.format_money(_pocket),
+		GameState.format_money(_vault)]
+	_on_text(_field.text if is_instance_valid(_field) else "")
+
+
+## The most this move can be: the cash on you for a deposit, the vault for a withdraw (the server checks again).
+func _most() -> int:
+	return maxi(0, _pocket if _dir == "deposit" else _vault)
+
+
+func _amount() -> int:
+	if not is_instance_valid(_field):
+		return 0
+	var digits := ""
+	for ch: String in _field.text:
+		if ch >= "0" and ch <= "9":
+			digits += ch
+	return int(digits) if digits != "" else 0
+
+
+func _on_text(text: String) -> void:
+	if not is_instance_valid(_field):
+		return
+	var digits := ""
+	for ch: String in text:
+		if ch >= "0" and ch <= "9":
+			digits += ch
+	if digits != text:
+		_field.text = digits
+		_field.caret_column = digits.length()
+	if is_instance_valid(_confirm):
+		_confirm.disabled = _amount() <= 0 or _pending != 0
+
+
+func _send() -> void:
+	var amount := _amount()
+	if amount <= 0 or _pending != 0 or not TITLES.has(_dir):
+		return
+	_req += 1
+	if not net.request("bank_move", {"dir": _dir, "amount": amount, "req": _req, "via": "teller"}):
+		_say(hood.t("The bank didn't answer. Try again."))
+		return
+	_pending = _req
+	_sent_at = Time.get_ticks_msec()
+	set_process(true)
+	if is_instance_valid(_confirm):
+		_confirm.disabled = true
+	_say(hood.t("One moment..."))
+
+
+func _say(text: String) -> void:
+	if is_instance_valid(_status) and text != "":
+		_status.text = text
+
+
+func _button(text: String) -> Button:
 	var b := JuicyButton.new()
-	var label: String = hood.t(String(e.get("label", "?")))
-	var soon := bool(e.get("soon", false))
-	if soon:
-		var later: String = hood.t("coming soon")
-		label = "%s   (%s)" % [label, later]
-	b.text = label
+	b.text = text
 	b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(0, 38)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -244,14 +265,6 @@ func _row(e: Dictionary) -> Button:
 	b.add_theme_font_override("font", UITheme.font_title())
 	b.add_theme_font_size_override("font_size", UITheme.FONT_MD)
 	b.add_theme_color_override("font_disabled_color", UITheme.TEXT_MUTED)
-	b.disabled = soon
-	b.play_sound = not soon
-	var sub := String(e.get("sub", ""))
-	b.mouse_entered.connect(func() -> void:
-		if is_instance_valid(_detail):
-			_detail.text = hood.t(sub) if sub != "" else " ")
-	if not soon and String(e.get("id", "")) != "":
-		b.pressed.connect(_run.bind(String(e["id"])))
 	return b
 
 
