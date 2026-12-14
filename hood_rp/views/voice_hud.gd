@@ -98,7 +98,7 @@ func snapshot() -> Dictionary:
 	return out
 
 
-## The mic test for F3 > CONTROLS: TEST MIC / STOP TEST, the level meter and a line on what it does.
+## The mic test for F5 > CONTROLS: TEST MIC / STOP TEST, the level meter and a line on what it does.
 func mic_test_box() -> Control:
 	var v := VBoxContainer.new()
 	v.name = "HoodRpMicTest"
@@ -156,7 +156,7 @@ func _process(delta: float) -> void:
 	if is_instance_valid(_test_meter):
 		_test_meter.set_level(level)
 		if not _test_meter.is_visible_in_tree() and voice != null and voice.has_method(&"mic_test_on") 				and bool(voice.call(&"mic_test_on")):
-			voice.call(&"set_mic_test", false)   # F3 closed or another tab: the test stops
+			voice.call(&"set_mic_test", false)   # the menu closed or another tab: the test stops
 			if is_instance_valid(_test_button):
 				_test_button.text = hood.t("TEST MIC")
 	if not net.active or voice == null or not voice.has_method(&"sending"):

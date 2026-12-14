@@ -4,7 +4,7 @@ extends Node
 ##
 ## - Key H sends hands {up}. (The old HANDS UP / HANDS DOWN row in F5 is gone: views/interact.gd refuses "hands_up"
 ##   in MOVED_OUT, so _register_menu adds nothing.) The key is the InputMap action hood_rp_hands_up
-##   (parts/binds.gd): change it in the F3 menu's CONTROLS tab, or in
+##   (parts/binds.gd): change it in the F5 menu's CONTROLS tab, or in
 ##   user://hood_mods/hood_rp/binds.json: {"hands_up": "J"} (a key name as Godot spells it).
 ## - The server shares `hands_up` {"<peer id>": true}. Every frame, for each of those players, this sets the game's
 ##   own `hands_up` clip (Npc.HANDS_UP_CLIP, the held-up shopkeeper's) on that body's arm layer only, so the legs

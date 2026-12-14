@@ -6,45 +6,56 @@ extends Node
 ## run_check(). Every check skips while the server has `crypto` off.
 ##
 ## Checks (CHECKS, normal mode):
-##   crypto_banker_entry    (I3) the Lucky 14 cashier's talk has Crypto, open, pointing to the KASTEL Network app; the
+##   crypto_banker_entry    (I3, J62) the Lucky 14 cashier's talk has CRYPTO, open, on the KASTEL Network, and TRADE
+##                          COINS opens the KASTEL app's exchange (action kastel_crypto); the
 ##                          bank clerk's talk has no crypto option (coins are the Lucky 14's).
 ##   crypto_items           the three miner items and their per coin ids (hood_rp_miner_large_harbourium) are known
 ##                          here, the game takes each as a printer of its size (the client patches are live), as
 ##                          contraband, and with a greyer tint than its printer.
 ##   crypto_miner_tick      crypto_info: the miner pass runs every 60 s (four times lighter than the printers' 15 s),
 ##                          one tick's output per size and coin is per_hour x tick / 3600, every size and coin is worth
-##                          its value_per_hour at base price, at most half a printer of its size, and the pass counter
+##                          its value_per_hour at base price, at most 70 % of a printer of its size, and the pass counter
 ##                          is there.
-##   crypto_coin_key        the coin key: InputMap action hood_rp_miner_coin with a key (C unless binds.json moved it)
-##                          that clashes with no game action, and a miner's look prompt line reads exactly "Press
-##                          [hood_rp_miner_coin] to change coin mining. Head to the Lucky 14 to check the value of your
-##                          coin." (the look prompt draws [action] as the game's keycap).
+##   crypto_coin_key        the coin switch is the miner's own interaction (J81): no HOOD RP key (no InputMap action
+##                          hood_rp_miner_coin, no miner_coin in binds.gd ACTIONS, so C is free), parts/miners.gd
+##                          switches on the game's alt_use_item, and a miner's look prompt line reads exactly "Press
+##                          [alt_use_item] to change coin mining. Head to the Lucky 14 to check the value of your coin."
+##                          (the look prompt draws [action] as the game's keycap).
+##   crypto_devalue_key     (J42) the devalue setting: every miner id with a devalued coin
+##                          (hood_rp_miner_large_harbourium_chromecoin) reads back its size, coin and devalued coin here
+##                          (the same coin twice is no miner), shift + the right mouse is a devalue press and a plain one
+##                          is not, and the prompt's devalue line names the coin pushed down ("off" without).
 ##   crypto_state           crypto_open is answered: ok, the three coins with a price at or over their floor (a coin
 ##                          nobody has mined sits at it, I1) and a history,
 ##                          and none of the keys that could carry the week ahead anywhere in the message.
 ##   crypto_engine          crypto_selftest: the server's own checks on scratch data all pass: miner_tick,
 ##                          miner_rates, coin_switch, coin_output, price_bias, week_drawn_once, buy_sell_round_trip,
 ##                          crash_relaunch, future_never_sent, and the exchange's (G2) exchange_moves_price,
-##                          supply_tracking, supply_floor (I1), network_day.
+##                          supply_tracking, supply_floor (I1), network_day, network_live (J27), devalue_ids,
+##                          devalue_bias (J42), exchange_trickle (G2: a sell lowers every holder's value, coins out
+##                          and stopped miners trickle the push and the network down).
+##   crypto_network_live    (J27) every coin's network in crypto_state is at least the rigs running on it (its `rigs`
+##                          and crypto_info miners_by_coin, the last miner pass): a running rig shows at once.
 ##   crypto_trade_refused_away  a buy of 1 coin away from a Lucky 14 cashier is refused with a reason (skipped at one).
 ## Officer mode (OFFICER_CHECKS):
 ##   crypto_police_hidden   for police the Lucky 14 cashier's talk has no Crypto option, and crypto_open is refused.
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
-const CHECKS := ["crypto_banker_entry", "crypto_items", "crypto_miner_tick", "crypto_coin_key", "crypto_state",
-	"crypto_engine", "crypto_trade_refused_away", "crypto_police_hidden"]
+const CHECKS := ["crypto_banker_entry", "crypto_items", "crypto_miner_tick", "crypto_coin_key", "crypto_devalue_key", "crypto_state",
+	"crypto_engine", "crypto_network_live", "crypto_trade_refused_away", "crypto_police_hidden"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const FEATURE := "crypto"
 const WAIT := 8.0
 const TICK_SECONDS := 60.0
+const MINER_SHARE_MAX := 0.7   # modules/crypto.gd MINER_SHARE_MAX: a miner makes at most this share of a printer
 const IDS := ["kastelkoin", "harbourium", "chromecoin"]
 const SIZES := ["small", "medium", "large"]
-const COIN_LINE := "Press [hood_rp_miner_coin] to change coin mining. Head to the Lucky 14 to check the value of your coin."
+const COIN_LINE := "Press [alt_use_item] to change coin mining. Head to the Lucky 14 to check the value of your coin."
 const FUTURE_KEYS := ["week", "steps", "target", "pos", "from", "weeks"]   # modules/crypto.gd FUTURE_KEYS
 const ENGINE_CHECKS := ["miner_tick", "miner_rates", "coin_switch", "coin_output", "price_bias", "week_drawn_once",
 	"buy_sell_round_trip", "crash_relaunch", "future_never_sent", "exchange_moves_price", "supply_tracking",
-	"supply_floor", "network_day"]
+	"supply_floor", "network_day", "network_live", "devalue_ids", "devalue_bias", "exchange_trickle"]
 
 var hood
 var net: Node
@@ -97,10 +108,14 @@ func run_check(check: String) -> Dictionary:
 			return await _check_tick()
 		"crypto_coin_key":
 			return _check_coin_key()
+		"crypto_devalue_key":
+			return _check_devalue_key()
 		"crypto_state":
 			return await _check_state()
 		"crypto_engine":
 			return await _check_engine()
+		"crypto_network_live":
+			return await _check_network_live()
 		"crypto_trade_refused_away":
 			return await _check_refused_away()
 		"crypto_police_hidden":
@@ -126,8 +141,11 @@ func _check_entry() -> Dictionary:
 	var node: Dictionary = (lucky.get("nodes", {}) as Dictionary).get("rpl_crypto", {})
 	var data := {"lucky14_crypto": node}
 	if node.is_empty() or bool(node.get("soon", true)) or not String(node.get("line", "")).contains("KASTEL"):
-		return _fail("the Lucky 14 cashier's Crypto talk is missing, not open, or does not point to the KASTEL Network app",
-			data)
+		return _fail("the Lucky 14 cashier's CRYPTO talk is missing, not open, or not about the KASTEL Network", data)
+	var trade: Dictionary = (lucky.get("nodes", {}) as Dictionary).get("rpl_crypto_open", {})
+	data["lucky14_trade"] = trade
+	if not (node.get("options", []) as Array).has("rpl_crypto_open") or String(trade.get("action", "")) != "kastel_crypto":
+		return _fail("the Lucky 14 cashier's CRYPTO does not offer TRADE COINS (kastel_crypto)", data)
 	for id: Variant in (bank.get("nodes", {}) as Dictionary):
 		if String(id).contains("crypto"):
 			return _fail("the bank clerk talks about crypto (%s)" % id, data)
@@ -179,6 +197,9 @@ func _miner_ids() -> Array:
 		out.append("hood_rp_miner_" + size)
 		for coin: String in IDS:
 			out.append("hood_rp_miner_%s_%s" % [size, coin])
+			for down: String in IDS:
+				if down != coin:
+					out.append("hood_rp_miner_%s_%s_%s" % [size, coin, down])
 	return out
 
 
@@ -200,8 +221,9 @@ func _check_tick() -> Dictionary:
 		if dollars <= 0.0:
 			return _fail("a %s miner is worth nothing an hour" % size, first)
 		var cash := float(printer.get(size, 0.0))
-		if cash > 0.0 and dollars > cash * 0.5 + 0.001:
-			return _fail("a %s miner makes $%.2f an hour, over half a printer's $%.2f" % [size, dollars, cash], first)
+		if cash > 0.0 and dollars > cash * MINER_SHARE_MAX + 0.001:
+			return _fail("a %s miner makes $%.2f an hour, over %d%% of a printer's $%.2f" % [size, dollars,
+				roundi(MINER_SHARE_MAX * 100.0), cash], first)
 		for coin: String in IDS:
 			var hour := float((per_hour[size] as Dictionary).get(coin, -1.0))
 			var want := hour * secs / 3600.0
@@ -222,28 +244,62 @@ func _check_coin_key() -> Dictionary:
 	var binds = Engine.get_meta(&"hood_rp_binds") if Engine.has_meta(&"hood_rp_binds") else null
 	if binds == null:
 		return _fail("parts/binds.gd is not loaded")
-	if not InputMap.has_action(&"hood_rp_miner_coin"):
-		return _fail("no InputMap action hood_rp_miner_coin")
-	var key: int = int(binds.key_of("miner_coin"))
-	if key == KEY_NONE:
-		return _fail("hood_rp_miner_coin has no key")
-	var clash: Variant = binds.clashes().get("miner_coin", [])
-	var data := {"key": OS.get_keycode_string(key), "default": key == KEY_C, "clash": clash}
-	var clashing: int = (clash as Array).size() if clash is Array else \
-		((clash as PackedStringArray).size() if clash is PackedStringArray else 0)
-	if clashing > 0:
-		return _fail("the coin key %s clashes with %s" % [OS.get_keycode_string(key), str(clash)], data)
+	var ids: Array = []
+	for row: Array in (binds.get_script() as Script).get_script_constant_map().get("ACTIONS", []):
+		ids.append(String(row[0]))
+	var data := {"bind_ids": ids, "old_action": InputMap.has_action(&"hood_rp_miner_coin")}
+	if ids.has("miner_coin") or InputMap.has_action(&"hood_rp_miner_coin"):
+		return _fail("the old coin key (miner_coin, C) is still a HOOD RP key", data)
 	var miners = Engine.get_meta(&"hood_rp_miners") if Engine.has_meta(&"hood_rp_miners") else null
 	if miners == null:
 		return _fail("parts/miners.gd is not loaded", data)
+	var action := String((miners.get_script() as Script).get_script_constant_map().get("ACTION", ""))
+	data["action"] = action
+	if action != "alt_use_item" or not InputMap.has_action(StringName(action)):
+		return _fail("the coin switch is on %s, not the game's alt_use_item" % action, data)
 	var line := String(miners.switch_line())
 	data["line"] = line
 	if line != COIN_LINE:
 		return _fail("the miner prompt line reads \"%s\"" % line, data)
 	if InputHints.split_keys(line).size() != 3:
 		return _fail("the look prompt does not split the line into text, keycap, text", data)
-	return _pass("coin key on %s, no clash; the miner prompt says: %s" % [OS.get_keycode_string(key),
-		line.replace("[hood_rp_miner_coin]", "[%s]" % OS.get_keycode_string(key))], data)
+	var key_text := String(GameConfig.format_event(GameConfig.action_event(action)))
+	return _pass("coin switch on the miner's own interaction (%s); C is free; the miner prompt says: %s" % [key_text,
+		line.replace("[alt_use_item]", "[%s]" % key_text)], data)
+
+
+## J42: the devalue setting on this client (see the header).
+func _check_devalue_key() -> Dictionary:
+	var miners = Engine.get_meta(&"hood_rp_miners") if Engine.has_meta(&"hood_rp_miners") else null
+	if miners == null or not miners.has_method(&"devalue_line"):
+		return _fail("parts/miners.gd has no devalue setting (devalue_line)")
+	var data := {}
+	for size: String in SIZES:
+		for coin: String in IDS:
+			for down: String in IDS:
+				var id := "hood_rp_miner_%s_%s_%s" % [size, coin, down]
+				var got := [String(miners.size_of(id)), String(miners.coin_in_id(id)), String(miners.devalue_in_id(id))]
+				var want: Array = ["", "", ""] if down == coin else [size, coin, down]
+				if got != want:
+					return _fail("%s reads %s, want %s" % [id, str(got), str(want)])
+	if String(miners.devalue_in_id("hood_rp_miner_large_harbourium")) != "":
+		return _fail("a miner with no devalue reads one")
+	var shift := InputEventMouseButton.new()
+	shift.button_index = MOUSE_BUTTON_RIGHT
+	shift.pressed = true
+	shift.shift_pressed = true
+	var plain := InputEventMouseButton.new()
+	plain.button_index = MOUSE_BUTTON_RIGHT
+	plain.pressed = true
+	if not bool(miners.devalue_press(shift)) or bool(miners.devalue_press(plain)):
+		return _fail("shift + right mouse is not the devalue press, or a plain right mouse is")
+	var on := String(miners.devalue_line("hood_rp_miner_large_harbourium_chromecoin"))
+	var off := String(miners.devalue_line("hood_rp_miner_large"))
+	data["on"] = on
+	data["off"] = off
+	if not on.begins_with("Shift + [alt_use_item]") or on.ends_with("off.") or not off.ends_with("off."):
+		return _fail("the devalue prompt lines read \"%s\" and \"%s\"" % [on, off], data)
+	return _pass("ids with a devalued coin read back; shift + right mouse sets it; prompt: %s / %s" % [on, off], data)
 
 
 func _check_state() -> Dictionary:
@@ -294,6 +350,32 @@ func _check_engine() -> Dictionary:
 		if not seen.has(want):
 			return _fail("the server did not run %s" % want, d)
 	return _pass("the server's crypto checks all pass: %s" % ", ".join(PackedStringArray(seen)), d)
+
+
+## J27: the network players see never trails the rigs the miner pass counts.
+func _check_network_live() -> Dictionary:
+	var info := await _ask_info()
+	if info.is_empty():
+		return _fail("no crypto_info within %.0f s" % WAIT)
+	var d := await _ask_state()
+	if d.is_empty() or not bool(d.get("ok", false)):
+		return _skip("no crypto_state here (%s)" % String(d.get("reason", "no answer")))
+	var by_coin: Dictionary = info.get("miners_by_coin", {}) if info.get("miners_by_coin") is Dictionary else {}
+	var rows := {}
+	for c: Variant in d.get("coins", []):
+		if not c is Dictionary:
+			continue
+		var row: Dictionary = c
+		var id := String(row.get("id", ""))
+		if not row.has("rigs"):
+			return _fail("crypto_state has no rigs for %s (an old server?)" % id, d)
+		var rigs := int(row.get("rigs", 0))
+		var shown := float(row.get("network", 0.0))
+		rows[id] = {"network": shown, "rigs": rigs, "info": int(by_coin.get(id, 0))}
+		if shown + 0.001 < float(rigs):
+			return _fail("%s shows a network of %.1f with %d rigs running on it" % [id, shown, rigs], rows)
+	return _pass("every coin's network covers its running rigs: %s (miners running %d)" % [str(rows),
+		int(info.get("miners", 0))], rows)
 
 
 func _check_refused_away() -> Dictionary:

@@ -13,13 +13,19 @@ extends Node
 ##     status_of(printer) -> String    "Needs Power", "Tray full" or "Mining <coin>"
 ##     readout_of(printer) -> String   "Mined: 0.1042 CHRM"
 ##   and patches/miners_prompt.gd (MoneyPrinter.prompt_text) asks prompt_of(printer, player): the game's "Hold" and
-##   "[use_item] Collect", then "Press [C] to change coin mining. Head to the Lucky 14 to check the value of your coin."
-##   with the coin key as the game's keycap (the look prompt turns "[action]" into a keycap; never on a police phone).
+##   "[use_item] Collect", then "Press [alt_use_item] to change coin mining. Head to the Lucky 14 to check the value of
+##   your coin." with the right mouse as the game's keycap (the look prompt turns "[action]" into a keycap; never on a
+##   police phone; only with empty hands, as Collect: with a gun the right mouse aims).
 ##   All from the server's shared crypto_miners {mines: {size: {id, name, tag}}, coins: {coin: {id, name, tag}},
 ##   tray: {size: {coin: coins}}, on}; the coin a miner mines is in its item id (coin_of).
-## - The coin key (parts/binds.gd miner_coin, C unless moved in F3 > CONTROLS) on a mounted miner the look prompt is on:
-##   crypto_miner_coin {rack, index}. The server collects its tray into your wallet, moves it on to the next coin and
-##   answers with an alert.
+## - The coin switch is the miner's own interaction (J81, off C): the game's alt use (right mouse) on a mounted miner
+##   the look prompt is on, hands free of a weapon, sends crypto_miner_coin {rack, index}. The server collects its tray
+##   into your wallet, moves it on to the next coin and answers with an alert. Read in _input, so the game's own right
+##   mouse (a quick pickup) does not take that press.
+## - The devalue setting (J42): shift + the same right mouse sends crypto_miner_coin {rack, index, devalue: true}: the
+##   miner keeps mining its coin and pushes the next coin down (off, then each coin it does not mine, then off). It is
+##   in the item id too (hood_rp_miner_large_harbourium_chromecoin), so it travels with the miner. The status reads
+##   "Mining Harbourium, ChromeCoin down"; the prompt adds DEVALUE_LINE.
 ## patches/miners_is_printer.gd, miners_size_of.gd and miners_cash_total.gd make a miner mount and show like a printer
 ## here too (the build ghost, the rack's model, its cash readout).
 ##
@@ -45,9 +51,12 @@ const KINDS := {
 }
 ## Equal to the ids of hood_rp_server modules/crypto.gd COINS, in the order the coin key goes through them.
 const COINS := ["kastelkoin", "harbourium", "chromecoin"]
-const ACTION := &"hood_rp_miner_coin"
-## The line the coin key adds to a miner's look prompt ([%s]: the keycap of the coin key).
+## The game action that switches the coin (the miner's own interaction: right mouse by default).
+const ACTION := &"alt_use_item"
+## The line the coin switch adds to a miner's look prompt ([%s]: the keycap of ACTION).
 const SWITCH_LINE := "Press [%s] to change coin mining. Head to the Lucky 14 to check the value of your coin."
+## J42: the devalue line after it ([%s]: the same keycap; then the coin pushed down, or "off").
+const DEVALUE_LINE := "Shift + [%s] pushes a coin down: %s."
 ## The film over a miner's model: a half see-through steel grey that washes the printer's green or blue out.
 const FILM := Color(0.52, 0.53, 0.55, 0.6)
 
@@ -94,6 +103,9 @@ static func register_items(api) -> void:
 		var ids: Array = [String(kind["id"])]
 		for coin: String in COINS:
 			ids.append("%s%s_%s" % [PREFIX, size, coin])
+			for down: String in COINS:
+				if down != coin:
+					ids.append("%s%s_%s_%s" % [PREFIX, size, coin, down])
 		for one: Variant in ids:
 			var id := StringName(String(one))
 			if ItemDB.has_item(id):
@@ -108,7 +120,8 @@ static func is_miner(item_id: Variant) -> bool:
 	return String(item_id).begins_with(PREFIX)
 
 
-## "small" / "medium" / "large" for a miner id (plain or with a coin), "" for anything else.
+## "small" / "medium" / "large" for a miner id (plain, with a coin, or with a coin and a devalued coin), "" for
+## anything else. Keep equal to hood_rp_server modules/crypto.gd size_of_miner.
 static func size_of(item_id: Variant) -> String:
 	if not is_miner(item_id):
 		return ""
@@ -116,14 +129,41 @@ static func size_of(item_id: Variant) -> String:
 	var size := rest.get_slice("_", 0)
 	if not KINDS.has(size):
 		return ""
-	var coin := rest.trim_prefix(size).trim_prefix("_")
-	return size if coin == "" or COINS.has(coin) else ""
+	var coins := rest.trim_prefix(size).trim_prefix("_")
+	if coins == "":
+		return size
+	var parts := coins.split("_")
+	if parts.size() == 1:
+		return size if COINS.has(parts[0]) else ""
+	if parts.size() == 2 and COINS.has(parts[0]) and COINS.has(parts[1]) and parts[0] != parts[1]:
+		return size
+	return ""
+
+
+static func _coins_in_id(item_id: Variant) -> PackedStringArray:
+	var size := size_of(item_id)
+	if size == "":
+		return PackedStringArray()
+	var rest := String(item_id).trim_prefix(PREFIX + size).trim_prefix("_")
+	return rest.split("_") if rest != "" else PackedStringArray()
 
 
 ## The coin written into a miner id, "" for a plain id (that one mines its size's coin, from the server).
 static func coin_in_id(item_id: Variant) -> String:
-	var size := size_of(item_id)
-	return String(item_id).trim_prefix(PREFIX + size).trim_prefix("_") if size != "" else ""
+	var parts := _coins_in_id(item_id)
+	return parts[0] if parts.size() >= 1 else ""
+
+
+## J42: the coin this miner pushes down, "" when off.
+static func devalue_in_id(item_id: Variant) -> String:
+	var parts := _coins_in_id(item_id)
+	return parts[1] if parts.size() == 2 else ""
+
+
+## {id, name, tag} of a coin by id, from the server's share ({id} until it has said).
+func coin_info(id: String) -> Dictionary:
+	var coins: Dictionary = _info.get("coins", {}) if _info.get("coins") is Dictionary else {}
+	return coins.get(id, {"id": id}) if coins.get(id) is Dictionary else {"id": id}
 
 
 # ------------------------------------------------------------------ the grey look
@@ -185,7 +225,9 @@ func status_of(printer: Node) -> String:
 		return "Tray full"
 	if not bool(_info.get("on", true)):
 		return "Not mining here"
-	return "Mining %s" % String(coin_of(printer.get(&"item_id")).get("name", "coins"))
+	var down := devalue_in_id(printer.get(&"item_id"))
+	return "Mining %s%s" % [String(coin_of(printer.get(&"item_id")).get("name", "coins")),
+		(", %s down" % String(coin_info(down).get("name", down))) if down != "" else ""]
 
 
 func readout_of(printer: Node) -> String:
@@ -203,15 +245,20 @@ func prompt_of(printer: Node, player: Node) -> String:
 	var text := "Hold"
 	if float(printer.call(&"pocket")) >= 0.000001 and CarryController.lmb_grabs(p):
 		text += "  [use_item] Collect"
-	if switch_shown():
-		text += "  " + switch_line()
+	if switch_shown() and CarryController.lmb_grabs(p):
+		text += "  " + switch_line() + "  " + devalue_line(printer.get(&"item_id"))
 	return text
 
 
-## The coin key line, with the key as the game's keycap: "[hood_rp_miner_coin]" (or the bare key while the action is
-## missing).
+## The coin switch line, with the key as the game's keycap: "[alt_use_item]".
 func switch_line() -> String:
-	return SWITCH_LINE % (String(ACTION) if InputMap.has_action(ACTION) else "C")
+	return SWITCH_LINE % String(ACTION)
+
+
+## J42: "Shift + [alt_use_item] pushes a coin down: ChromeCoin." (or "off") for this miner.
+func devalue_line(item_id: Variant) -> String:
+	var down := devalue_in_id(item_id)
+	return DEVALUE_LINE % [String(ACTION), String(coin_info(down).get("name", down)) if down != "" else "off"]
 
 
 ## The line shows while crypto is on, never on a police phone (police phones show nothing illegal).
@@ -222,16 +269,21 @@ func switch_shown() -> bool:
 	return not (phone != null and phone.has_method(&"police_phone") and bool(phone.police_phone()))
 
 
-# ------------------------------------------------------------------ the coin key
+# ------------------------------------------------------------------ the coin switch
 
-func _unhandled_input(event: InputEvent) -> void:
-	var binds = Engine.get_meta(&"hood_rp_binds") if Engine.has_meta(&"hood_rp_binds") else null
-	if binds == null or not bool(binds.pressed(event, "miner_coin")):
+func _input(event: InputEvent) -> void:
+	if not event.is_pressed() or event.is_echo() or not InputMap.has_action(ACTION) or not event.is_action_pressed(ACTION):
 		return
-	if not net.active or not net.feature_on("crypto"):
+	if net == null or not net.active or not net.feature_on("crypto") or not switch_shown():
 		return
 	if UIManager.is_chat_composing() or not UIManager.gameplay_has_focus():
 		return
+	var me = UIManager.local_player
+	if not me is Player or not CarryController.lmb_grabs(me) or (me as Player).is_in_vehicle():
+		return
+	var carry = (me as Player).carry
+	if carry != null and carry.is_carrying():
+		return   # the right mouse sets down what you carry
 	var miner := looked_at_miner()
 	if miner == null:
 		return
@@ -239,7 +291,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not rack is Node or not is_instance_valid(rack):
 		return
 	get_viewport().set_input_as_handled()
-	net.request("crypto_miner_coin", {"rack": String((rack as Node).get_path()), "index": int(miner.get(&"slot_index"))})
+	var req := {"rack": String((rack as Node).get_path()), "index": int(miner.get(&"slot_index"))}
+	if devalue_press(event):
+		req["devalue"] = true   # J42: shift + right mouse moves the devalue setting on, not the coin
+	net.request("crypto_miner_coin", req)
+
+
+## J42: a press with shift held is the devalue setting.
+static func devalue_press(event: InputEvent) -> bool:
+	return event is InputEventWithModifiers and (event as InputEventWithModifiers).shift_pressed
 
 
 ## The mounted miner the local player's look prompt is on, or null.

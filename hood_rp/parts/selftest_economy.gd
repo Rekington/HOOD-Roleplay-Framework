@@ -44,12 +44,22 @@ extends Node
 ##                       the customer side (0.5 to 4 m flat from the clerk). When a clerk is spawned it must be alive
 ##                       and standing within 2 m of its spot; when none is, the answer must say why. Fails when no
 ##                       spot is found.
+##   economy_provenance  (J38) bank_watch_selftest is answered within TIMEOUT with every engine check passing:
+##                       dirty_refused, legal_cash_banks, spend_dirty_first, unusual_flag, repeat_lead, small_quiet,
+##                       sources, wage_needs_employee, contract_needs_contract, transfer_not_cash, wage_is_expense
+##                       (server modules/economy.gd run_watch_selftest, scratch rows only).
+##   economy_bank_leads  (J38) police {op bank_leads}: a civilian, an officer off duty or below the lead rank gets a
+##                       police_result refusal; an officer on duty at the rank gets police_bank_leads whose rows carry
+##                       name and why and never a place (no at, where, x, pos or peer key).
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 ## It listens to vault_contents and vault_list itself (only in a selftest run), to see the server's answers.
 
 const CHECKS := ["economy_categories", "economy_invoices", "economy_vault_refused", "economy_vault_list",
-	"economy_bank_clerk", "economy_stocks", "economy_bank_read_only"]
+	"economy_bank_clerk", "economy_stocks", "economy_bank_read_only", "economy_provenance", "economy_bank_leads"]
+const WATCH_CHECKS := ["dirty_refused", "legal_cash_banks", "spend_dirty_first", "unusual_flag", "repeat_lead",
+	"small_quiet", "sources", "wage_needs_employee", "contract_needs_contract", "transfer_not_cash", "wage_is_expense"]
+const PLACE_KEYS := ["at", "where", "x", "pos", "peer", "position"]
 const VAULT_WINDOW := &"hood_rp_vault"
 const SELFTEST_ARG := "--hood-rp-selftest="
 const APP_ID := "hood_rp_economy"
@@ -74,6 +84,8 @@ var _vault_contents: Array = []   # every vault_contents heard, [{ms, data}]
 var _vault_lists: Array = []      # every vault_list heard, [{ms, data}]
 var _clerk_states: Array = []     # every bank_clerk_state heard
 var _bank_states: Array = []      # every bank_state heard
+var _watch_results: Array = []    # every bank_watch_selftest_result heard
+var _lead_answers: Array = []     # every police_bank_leads or police_result heard while asking for leads
 
 
 func setup(api, net_in: Node) -> void:
@@ -90,6 +102,9 @@ func setup(api, net_in: Node) -> void:
 			_vault_lists.append({"ms": Time.get_ticks_msec(), "data": d}))
 		net.on("bank_clerk_state", func(d: Variant) -> void: _clerk_states.append(d))
 		net.on("bank_state", func(d: Variant) -> void: _bank_states.append(d))
+		net.on("bank_watch_selftest_result", func(d: Variant) -> void: _watch_results.append(d))
+		net.on("police_bank_leads", func(d: Variant) -> void: _lead_answers.append({"leads": d}))
+		net.on("police_result", func(d: Variant) -> void: _lead_answers.append({"result": d}))
 
 
 func has_check(check: String) -> bool:
@@ -114,6 +129,10 @@ func run_check(check: String) -> Dictionary:
 			return await _check_stocks()
 		"economy_bank_read_only":
 			return await _check_bank_read_only()
+		"economy_provenance":
+			return await _check_provenance()
+		"economy_bank_leads":
+			return await _check_bank_leads()
 	return _fail("no check named %s" % check)
 
 
@@ -601,6 +620,62 @@ func _check_bank_read_only() -> Dictionary:
 	if not problems.is_empty():
 		return _fail("; ".join(problems), data)
 	return _pass("summary on the hub and Bank account; no Deposit or Withdraw; a phone move is refused", data)
+
+
+func _check_provenance() -> Dictionary:
+	var since := _watch_results.size()
+	if not net.request("bank_watch_selftest", {}):
+		return _fail("could not ask bank_watch_selftest (RP not active)")
+	var waited := 0.0
+	while waited < TIMEOUT and _watch_results.size() == since:
+		await get_tree().create_timer(0.2, true, false, true).timeout
+		waited += 0.2
+	if _watch_results.size() == since:
+		return _fail("no bank_watch_selftest_result within %.0f s" % TIMEOUT)
+	var d: Variant = _watch_results[since]
+	if not d is Dictionary:
+		return _fail("bank_watch_selftest_result is not an object", {"got": d})
+	var seen: Array = []
+	for r: Variant in (d as Dictionary).get("results", []):
+		if not r is Dictionary:
+			continue
+		seen.append(String(r.get("name", "")))
+		if not bool(r.get("ok", false)):
+			return _fail("%s: %s" % [r.get("name", "?"), r.get("detail", "")], d)
+	for want: String in WATCH_CHECKS:
+		if not seen.has(want):
+			return _fail("the server did not run %s" % want, d)
+	return _pass("deposit and payment rules pass: %s" % ", ".join(PackedStringArray(seen)), d)
+
+
+func _check_bank_leads() -> Dictionary:
+	var since := _lead_answers.size()
+	if not net.request("police", {"op": "bank_leads"}):
+		return _fail("could not ask police bank_leads (RP not active)")
+	var waited := 0.0
+	while waited < TIMEOUT and _lead_answers.size() == since:
+		await get_tree().create_timer(0.2, true, false, true).timeout
+		waited += 0.2
+	if _lead_answers.size() == since:
+		return _fail("no answer to police bank_leads within %.0f s" % TIMEOUT)
+	var a: Dictionary = _lead_answers[since]
+	if a.has("result"):
+		var res: Variant = a["result"]
+		if res is Dictionary and not bool((res as Dictionary).get("ok", true)) \
+				and String((res as Dictionary).get("reason", "")) != "":
+			return _pass("refused: %s" % (res as Dictionary)["reason"], a)
+		return _fail("police_result without a refusal reason", a)
+	var leads: Variant = a.get("leads")
+	if not leads is Dictionary or not (leads as Dictionary).get("rows") is Array:
+		return _fail("police_bank_leads without rows", a)
+	for row: Variant in (leads as Dictionary)["rows"]:
+		if not row is Dictionary or String((row as Dictionary).get("name", "")) == "" \
+				or String((row as Dictionary).get("why", "")) == "":
+			return _fail("a lead row without name or why", a)
+		for key: String in PLACE_KEYS:
+			if (row as Dictionary).has(key):
+				return _fail("a lead row carries a place key: %s" % key, a)
+	return _pass("%d lead(s), none with a place" % ((leads as Dictionary)["rows"] as Array).size(), a)
 
 
 ## Every FUTURE_KEYS key anywhere in a message (dictionaries and arrays, all the way down).

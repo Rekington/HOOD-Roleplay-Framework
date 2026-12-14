@@ -15,10 +15,15 @@ extends Node
 ##                     snapped line's saved numbers, blocks and Recent are wiped and counted), wipe_others_kept (the
 ##                     other side and the shared thread stay), fried_meta (number, how, when, gang, owner and serial
 ##                     stay on the fried phone).
+##   phoneitem_escape_order  after a phone is opened from the inventory the inventory is the topmost window, so the first
+##                     Escape closes it and leaves the phone (phone_item.gd inventory_on_top). Checked on a fake stack.
+##   phoneitem_build_prompt  the build mode refusal toast (B outside your own place) is "Rent a place in the Leases app (Q)"
+##                     (patches/build_prompt_lease.gd on UIManager.toast): the check sends the game's refusal text with a
+##                     short toast and reads back what the patch showed.
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
-const CHECKS := ["phonesnap_entry", "phonesnap_confirm", "phonesnap_server"]
+const CHECKS := ["phonesnap_entry", "phonesnap_confirm", "phonesnap_server", "phoneitem_escape_order", "phoneitem_build_prompt"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const PHONES := "phones"
 const MESSAGES := "messages"
@@ -61,6 +66,10 @@ func run_check(check: String) -> Dictionary:
 			return _check_confirm()
 		"phonesnap_server":
 			return await _check_server()
+		"phoneitem_escape_order":
+			return _check_escape_order()
+		"phoneitem_build_prompt":
+			return _check_build_prompt()
 	return _fail("no check named %s" % check)
 
 
@@ -74,6 +83,28 @@ func _contacts() -> Object:
 func _texts() -> Object:
 	var texts: Variant = Engine.get_meta(TEXTS_META) if Engine.has_meta(TEXTS_META) else null
 	return texts as Object if texts is Object and is_instance_valid(texts) else null
+
+
+func _check_escape_order() -> Dictionary:
+	var item: Variant = Engine.get_meta(&"hood_rp_phone_item") if Engine.has_meta(&"hood_rp_phone_item") else null
+	if item == null or not is_instance_valid(item) or not (item as Object).has_method(&"inventory_on_top"):
+		return _fail("parts/phone_item.gd is not loaded or has no inventory_on_top")
+	var inv: Object = UIManager.find_window(&"inventory")
+	var phone: Object = UIManager.find_window(&"phone")
+	if inv == null or phone == null:
+		return _skip("no inventory or phone window")
+	var saved: Array = UIManager.open_stack.duplicate()
+	UIManager.open_stack.clear()
+	UIManager.open_stack.append(inv)
+	UIManager.open_stack.append(phone)   # inventory first, phone opened from it: phone on top
+	(item as Object).call(&"inventory_on_top")
+	var top: Object = UIManager.open_stack.back()
+	var ok := top == inv and UIManager.open_stack.has(phone)
+	UIManager.open_stack.clear()
+	UIManager.open_stack.append_array(saved)
+	if not ok:
+		return _fail("the phone is still above the inventory, so Escape would close the phone first")
+	return _pass("the inventory is on top of the phone: Escape closes it first, the phone stays")
 
 
 func _check_entry() -> Dictionary:
@@ -147,6 +178,16 @@ func _check_server() -> Dictionary:
 		if not names.has(want):
 			return _fail("the server ran no %s check" % want, d)
 	return _pass("server: %s all pass" % ", ".join(PackedStringArray(names)), d)
+
+
+func _check_build_prompt() -> Dictionary:
+	Engine.remove_meta(&"hood_rp_build_prompt")
+	UIManager.toast("Build mode works in your own place: your flat, the garage, the crew HQ or a shop the crew owns.",
+		UIManager.ToastKind.WARN, 0.2)
+	var shown := String(Engine.get_meta(&"hood_rp_build_prompt", ""))
+	if shown != "Rent a place in the Leases app (Q)":
+		return _fail("the build mode refusal was not swapped (patches/build_prompt_lease.gd not live?): '%s'" % shown)
+	return _pass("the build mode refusal says to rent a place in the Leases app (Q)")
 
 
 func _pass(detail: String, data: Variant = {}) -> Dictionary:

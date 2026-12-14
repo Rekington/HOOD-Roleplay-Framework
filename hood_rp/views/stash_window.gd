@@ -1,20 +1,26 @@
 extends Node
 ## The illegal vault ("the stash") at the casino downstairs (docs/underground.md). By Rekington. All rights reserved (private test build, see LICENSE). The same window
 ## as the bank vault (views/vault_window.gd): a grid of the game's own inventory slots for the stash and, under it,
-## your pockets. It opens when you ask the cashier "Show me the vault." (server banker_talk.gd), with stash_open; the server
+## your pockets. It opens when you ask the cashier OPEN THE STASH (server banker_talk.gd), with stash_open; the server
 ## (hood_rp_server modules/underground.gd) answers only at the cashier's counter, and closes it once you walk away.
 ## Since G1 (2026-12-11) also from the KASTEL Network app (views/darkweb.gd, stash_open {app: true}) anywhere
 ## downstairs at the Lucky 14; opened that way it closes when you leave the Lucky 14.
 ## - Stash slot, left click: take it into your pockets (stash_take).
 ## - Pocket slot, left click: put that stack in (stash_put). The server checks it: at the counter, the item still in
 ##   that slot, paid for, not cash, the phone or a bag, and a free slot.
+## - J65 (Rekington, 2026-12-14): the stash is bought, then grown. Not owned: the window offers the setup (rows and
+##   price from the server) and nothing else; owned: the grid shows its slots and, under the pockets, the next
+##   upgrade's button while there is one (stash_buy {to}, cash from the pockets).
+## - J65 fix: OPEN THE STASH asks on the server, so the answer comes without our asking; stash_contents with
+##   `open: true` opens the window (after the cashier's talk has closed), like the bank vault's clerk.
 ## Shows and asks only: the server decides.
 ##
 ## Message shapes:
-## - stash_open {app?} -> stash_contents {holder, slots, rows: [{index, id, name, count, missing, wear}]}
-##   or {closed: true, away}
+## - stash_open {app?} -> stash_contents {holder, owned, level, max_level, slots, setup_slots, columns, price, open?,
+##   rows: [{index, id, name, count, missing, wear}]} or {closed: true, away}
 ## - stash_take {index, count}
 ## - stash_put {slot, id, count}: count 0 = the whole stack
+## - stash_buy {to}: 0 sets it up, level + 1 grows it
 ##
 ## Game and loader pieces used: as views/vault_window.gd (hood.ui.window, res://scenes/ui/inventory_slot.tscn in
 ## show_item mode with its `clicked` signal and `count_label`, InputHints.show_in, Player.inventory.slots,
@@ -24,7 +30,7 @@ const WINDOW := &"hood_rp_stash"
 const META := &"hood_rp_stash"
 const SLOT_SCENE := "res://scenes/ui/inventory_slot.tscn"
 const COLUMNS := 6
-const MIN_SLOTS := 24
+const MIN_SLOTS := 18
 const FOOTER := "[LMB] Take or put in"
 const ASK_WAIT := 3.0
 
@@ -57,7 +63,7 @@ func _exit_tree() -> void:
 		Engine.remove_meta(META)
 
 
-## Ask the server for the stash (the cashier's "Show me the vault." asks on the server; app true: the KASTEL Network app's Illegal banking,
+## Ask the server for the stash (the cashier's OPEN THE STASH asks on the server; app true: the KASTEL Network app's Illegal banking,
 ## views/darkweb.gd, which the server allows anywhere downstairs). The window opens on its answer.
 func ask_open(app := false) -> void:
 	if not net.active:
@@ -107,6 +113,20 @@ func _on_contents(data: Variant) -> void:
 		_refresh()
 	elif asked:
 		hood.ui.open(WINDOW)
+	elif bool(data.get("open", false)):
+		_open_from_cashier()
+
+
+## The cashier's talk is closing in the same moment: open once it has gone, and once more shortly after if the
+## game's window manager was still busy with it (views/vault_window.gd _open_from_clerk).
+func _open_from_cashier() -> void:
+	await get_tree().process_frame
+	if _data.is_empty():
+		return
+	hood.ui.open(WINDOW)
+	await get_tree().create_timer(0.3).timeout
+	if not _data.is_empty() and not _is_open():
+		hood.ui.open(WINDOW)
 
 
 func _is_open() -> bool:
@@ -130,10 +150,18 @@ func _refresh() -> void:
 	for row: Variant in _data.get("rows", []):
 		if row is Dictionary:
 			rows.append(row)
+	var price := int(_data.get("price", 0))
+	if not bool(_data.get("owned", true)) and rows.is_empty():
+		_box.add_child(_offer(("You have no stash down here yet. The KASTEL Network sets one up: %d slots, items "
+			+ "only, no money. $%d in cash.") % [int(_data.get("setup_slots", MIN_SLOTS)), price],
+			"SET UP ($%d)" % price, 0))
+		return
 	var slots := int(_data.get("slots", MIN_SLOTS))
-	_box.add_child(hood.ui.text("Your stash downstairs. %d of %d slots in use." % [rows.size(), slots], true))
+	var level := int(_data.get("level", 0))
+	_box.add_child(hood.ui.text("Your stash downstairs. %d of %d slots in use. Upgrades: %d of %d." % [rows.size(), slots,
+		level, int(_data.get("max_level", 0))], true))
 	var grid := _grid()
-	var shown := maxi(maxi(MIN_SLOTS, slots), ceili(rows.size() / float(COLUMNS)) * COLUMNS)
+	var shown := maxi(slots, ceili(rows.size() / float(COLUMNS)) * COLUMNS)
 	for i in shown:
 		var row: Dictionary = rows[i] if i < rows.size() else {}
 		_add_slot(grid, row, _stash_click.bind(row))
@@ -145,6 +173,9 @@ func _refresh() -> void:
 		_add_slot(pockets, row, _pocket_click.bind(row))
 	_box.add_child(_scroll(pockets, 150))
 	_box.add_child(hood.ui.rule())
+	if bool(_data.get("owned", true)) and price > 0:
+		_box.add_child(_offer("Upgrade: two more rows (%d slots) for $%d in cash." % [COLUMNS * 2, price],
+			"UPGRADE ($%d)" % price, level + 1))
 	_detail = hood.ui.text(" ", true)
 	_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_box.add_child(_detail)
@@ -152,6 +183,16 @@ func _refresh() -> void:
 	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_box.add_child(footer)
 	InputHints.show_in(footer, FOOTER)
+
+
+## A line of text and a button that asks stash_buy {to}.
+func _offer(text: String, label: String, to: int) -> VBoxContainer:
+	var box := VBoxContainer.new()
+	var line: Label = hood.ui.text(text, true)
+	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(line)
+	box.add_child(hood.ui.button(label, func() -> void: net.request("stash_buy", {"to": to})))
+	return box
 
 
 func _scroll(grid: GridContainer, height: int) -> ScrollContainer:

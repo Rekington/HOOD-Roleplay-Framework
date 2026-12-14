@@ -6,12 +6,16 @@ extends Node
 ## The bank clerk and the Lucky 14 cashiers talk in the game's own chat box (the dialogue window the shops use): the
 ## server sends the lines and the buttons, and picks up the answers itself. Before I3 this file drew a list window of
 ## entries (banker_open {kind}); that window is gone. What is left on the client:
-##   - The teller's amount window: after "Deposit cash." or "Withdraw cash." at the clerk's counter the server sends
+##   - The teller's amount window: after DEPOSIT or WITHDRAW at the clerk's counter the server sends
 ##     teller_amount {dir, pocket, vault}. You type the amount (or ALL) and confirm; the client sends
 ##     bank_move {dir, amount, req, via: "teller"} and the server checks everything again (at the counter, the cash,
 ##     the vault, room in your pockets). The window closes when the server's bank_state says money moved (move.ok for
 ##     our req), else it shows the server's reason and stays open.
-##   - banker_run {what: "shares"}: the clerk's "Show me the market." opens Stocks and Shares (views/shares.gd).
+##   - banker_run {what: "shares"}: the clerk's SHOW THE MARKET opens Stocks and Shares (views/shares.gd).
+##   - banker_run {what: "licences"}: the clerk's SHOW THE LICENCES opens the phone on Services, Careers
+##     (views/stats.gd open_careers). banker_run {what: "kastel", screen}: the cashier's TRADE COINS and TRADE STOCKS
+##     open the phone on the KASTEL Network app at "crypto" or "stocks" (views/darkweb.gd open_screen). J62: nobody
+##     is told to open an app; the banker opens it.
 ##   - banker_lines_state: the tree a banker would offer you (the tester reads it with lines(kind)).
 ##
 ## Hooks: Engine.get_meta(&"hood_rp_banker") is this node.
@@ -114,6 +118,34 @@ func _on_run(data: Variant) -> void:
 			shares.ask_open()   # views/shares.gd: stocks_open, the window opens on the answer
 		else:
 			net.request("stocks_open", {})
+		return
+	var what := String((data as Dictionary).get("what", ""))
+	if what == "licences" or what == "kastel":
+		_open_phone(what, String((data as Dictionary).get("screen", "")))
+
+
+## The phone, then the page a banker opened for you: Services on Careers, or the KASTEL Network app on a screen. The
+## talk window closes first (a few frames); the phone's own gate (parts/phone_item.gd) still decides.
+func _open_phone(what: String, screen: String) -> void:
+	for i in 3:
+		await get_tree().process_frame
+	var phone: Object = UIManager.find_window(&"phone")
+	if phone == null:
+		return
+	if not bool(phone.get(&"is_open")):
+		UIManager.open(&"phone")
+		for i in 3:
+			await get_tree().process_frame
+	if not bool(phone.get(&"is_open")):
+		return
+	if what == "licences":
+		var services: Object = Engine.get_meta(&"hood_rp_services") if Engine.has_meta(&"hood_rp_services") else null
+		if services != null and services.has_method(&"open_careers"):
+			services.call(&"open_careers", phone, "")
+	else:
+		var app: Object = Engine.get_meta(&"hood_rp_darkweb") if Engine.has_meta(&"hood_rp_darkweb") else null
+		if app != null and app.has_method(&"open_screen"):
+			app.call(&"open_screen", phone, screen)
 
 
 func _on_bank_state(data: Variant) -> void:

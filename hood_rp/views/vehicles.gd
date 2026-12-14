@@ -1,14 +1,19 @@
 extends Node
 ## Vehicles on the in-game phone (feature switch `vehicles`; server: hood_rp_server modules/vehicles.gd, design in
-## docs/vehicles.md). Lives inside the Leases app (phone_layout.gd NESTED), so the phone keeps its nine icons. Drawn
-## like the Leases app with the shared row (phone_row.gd). It only shows and asks; the server checks everything.
+## docs/vehicles.md). Its own icon since J3 (2026-12-14), in the slot that was Territory's (phone_layout.gd), so the
+## phone keeps its nine icons; with the feature off the app says so. Drawn like the Leases app with the shared row
+## (phone_row.gd). It only shows and asks; the server checks everything.
+## Manage your cars from the phone: each car's name, plate and where it is, and its upgrades as read only facts.
+## Nothing is bought here except the impound fee (`release`, the server's own payment). Getting a stored car out
+## needs you at the public parking (the parking attendant, server modules/parking.gd): no remote spawn.
 ##
 ## Screens (`_mode`):
 ##   home    WHILE YOU WERE AWAY (the server's `notices`: a car of yours put away or towed while you were offline,
 ##           newest first), then your cars, each with one state from the server (`status`): OUT, TICKETED (the time
-##           left to move it), STORED (bring it out, free), IMPOUNDED (the release fee); and for an officer on duty a
-##           row to the cars parked nearby
-##   car     one of your cars: what is going on with it, and Bring out / Pay and get it back
+##           left to move it), STORED (at the public parking), IMPOUNDED (the release fee), the plate and where it
+##           is under the name; and for an officer on duty a row to the cars parked nearby
+##   car     one of your cars: where it is and what to do (the attendant, Pay and get it back, Move it), then
+##           UPGRADES: what is fitted, read only
 ##   nearby  officer on duty: player-owned cars around you; TICKET, the time left (tap: the server refuses with the
 ##           time), or IMPOUND once it ran out; a car whose owner is away shows how long until it is put away (a
 ##           ticketed one is towed to the pound then)
@@ -16,10 +21,11 @@ extends Node
 ##           screen and home also get rows from it (car_rows, home_rows), feature car_keys
 ## The phone's back button steps back through these (loader api/phone.gd `on_back`).
 ##
-## Requests: `vehicles` {op: state | bring {node} | release {node} | ticket {node} | impound {node}}.
+## Requests: `vehicles` {op: state | release {node} | ticket {node} | impound {node}} (the server refuses `bring`).
 ## Replies: `vehicles_state` {ok, on, cars, fee, cash, officer, nearby, ticket_range, notices, away_minutes},
 ## `vehicles_result` {ok, reason}.
-## Each car: {node, name, state, status, left, due, fee, where, ticket?} (docs/vehicles.md, Messages).
+## Each car: {node, name, state, status, left, due, fee, where, plate, upgrades: [{slot, label}], ticket?}
+## (docs/vehicles.md, Messages).
 
 const APP_ID := "hood_rp_vehicles"
 const MOD := "hood_rp"
@@ -103,15 +109,6 @@ func _visible() -> bool:
 func _ask() -> void:
 	if _enabled():
 		net.request("vehicles", {"op": "state"})
-
-
-## For a parent app's row (Leases): how many of your cars need you (a ticket, stored or impounded).
-func attention() -> int:
-	var n := 0
-	for car: Dictionary in _state.get("cars", []):
-		if _status_of(car) != "out":
-			n += 1
-	return n
 
 
 # ------------------------------------------------------------------ phone hooks
@@ -231,7 +228,7 @@ func _fill_home(entry: Dictionary) -> void:
 		_plates_view().call(&"home_rows", ui, list)
 	var cars: Array = _state.get("cars", [])
 	list.add_child(_Row.section(ui, hood.t("YOUR CARS"),
-		hood.t("Tap a car to bring it out, get it back from the pound, or see its ticket.")))
+		hood.t("Tap a car to see where it is, its upgrades, its ticket or the pound.")))
 	if cars.is_empty():
 		list.add_child(_Row.make(ui, &"car", hood.t("No cars"), hood.t("Cars you buy show up here."), "-", CHIP_GREY,
 			Callable()))
@@ -257,10 +254,10 @@ func _fill_car(entry: Dictionary) -> void:
 	list.add_child(_Row.make(ui, &"car", String(car.get("name", "Car")), _car_line(car), chip["text"], chip["color"],
 		Callable()))
 	match String(car.get("state", "")):
-		"stored":
-			list.add_child(_Row.make(ui, &"garage", hood.t("Bring it out"),
-				hood.t("Outside your garage, or at the public parking (lowest free floor)"), hood.t("GO"), CHIP_GOOD,
-				_send.bind("bring", _node)))
+		"stored":   # no remote spawn: the attendant brings it out, you have to be there
+			list.add_child(_Row.make(ui, &"garage", hood.t("Get it at the public parking"),
+				hood.t("The parking attendant on Deck Street brings it round"), hood.t("GO THERE"), CHIP_GREY,
+				Callable()))
 		"impounded":
 			var fee := int(car.get("fee", 0))
 			var cash := int(_state.get("cash", 0))
@@ -273,6 +270,22 @@ func _fill_car(entry: Dictionary) -> void:
 					hood.t("A ticketed car that is moved is cleared"), "-", CHIP_GREY, Callable()))
 	if _plates_view() != null:   # plate, lock, stolen report, spare keys (views/plates.gd)
 		_plates_view().call(&"car_rows", ui, list, _node)
+	_upgrade_rows(ui, list, car)
+
+
+## UPGRADES: what is fitted to the car (the server names them from the game's mod catalog). Facts only: nothing is
+## bought or changed here.
+func _upgrade_rows(ui, list: VBoxContainer, car: Dictionary) -> void:
+	var ups: Array = car.get("upgrades", []) if car.get("upgrades") is Array else []
+	list.add_child(_Row.section(ui, hood.t("UPGRADES"), hood.t("What is fitted to it. Change them at a tuning shop.")))
+	if ups.is_empty():
+		list.add_child(_Row.make(ui, &"wrench", hood.t("Stock"), hood.t("No upgrades fitted"), "-", CHIP_GREY,
+			Callable()))
+		return
+	for up: Variant in ups:
+		if up is Dictionary:
+			list.add_child(_Row.make(ui, &"wrench", String((up as Dictionary).get("slot", "")).capitalize(),
+				String((up as Dictionary).get("label", "")), hood.t("FITTED"), CHIP_WHITE, Callable()))
 
 
 func _fill_nearby(entry: Dictionary) -> void:
@@ -352,14 +365,20 @@ func _car_chip(car: Dictionary) -> Dictionary:
 	return {"text": hood.t("OUT"), "color": CHIP_WHITE}
 
 
-## The line under the car's name: the fee and the time left where they apply.
+## The line under the car's name: its plate, then where it is, with the fee and the time left where they apply.
 func _car_line(car: Dictionary) -> String:
+	var plate := String(car.get("plate", ""))
+	var where := _where_line(car)
+	return (plate + ". " + where) if plate != "" else where
+
+
+func _where_line(car: Dictionary) -> String:
 	match _status_of(car):
 		"stored":
 			var where := String(car.get("where", ""))
 			if where != "":
-				return hood.t("Stored from %s. Free to bring out") % where
-			return hood.t("Stored while you were away. Free to bring out")
+				return hood.t("Parked in the public parking (from %s)") % where
+			return hood.t("Parked in the public parking")
 		"impounded":
 			var fee := int(car.get("fee", 0))
 			var cash := int(_state.get("cash", 0))
@@ -371,7 +390,7 @@ func _car_line(car: Dictionary) -> String:
 			if left <= 0:
 				return hood.t("Ticket ran out: it can be impounded (%s fee)") % _money(int(_state.get("fee", 0)))
 			return hood.t("Ticket: move it within %s") % _clock(left)
-	return hood.t("In the city")
+	return hood.t("Out in the city")
 
 
 # ------------------------------------------------------------------ actions and helpers

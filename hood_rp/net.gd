@@ -198,7 +198,11 @@ func _on_toast(from: int, data: Variant) -> void:
 	if from != 1 or not data is Dictionary:
 		return
 	var kinds := {"info": 0, "good": 1, "warn": 2}   # UIManager.ToastKind: INFO, GOOD, WARN, ERROR
-	hood.ui.toast(String(data.get("text", "")), int(kinds.get(String(data.get("kind", "info")), 0)))
+	var kind: int = int(kinds.get(String(data.get("kind", "info")), 0))
+	hood.ui.toast(String(data.get("text", "")), kind)
+	var notes: Object = Engine.get_meta(&"hood_rp_alerts") if Engine.has_meta(&"hood_rp_alerts") else null
+	if notes != null and is_instance_valid(notes):
+		notes.call(&"chat_line", String(data.get("text", "")), kind)   # J10: also a line in this player's chat
 
 
 func _reset() -> void:

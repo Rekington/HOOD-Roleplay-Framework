@@ -9,7 +9,7 @@ extends Node
 ##   - the rider's side is in the Services app, a government service now (views/stats.gd asks rider_rows): call any
 ##     taxi or a listed driver by name, who is coming and how far, the fare so far, Pay / Refuse at drop-off, and
 ##     the free rides of new players.
-## The vanilla Taxi icon is hidden on RP (views/phone_layout.gd HIDDEN_ON_RP); its slot is the Territory app now. Off
+## The vanilla Taxi icon is hidden on RP (views/phone_layout.gd HIDDEN_ON_RP); its slot is the Vehicles app now. Off
 ## RP the game's own Taxi icon and stop list are back, untouched.
 ## For other views: Engine.get_meta(&"hood_rp_taxi") is this node; signal `changed` fires on every new taxi_state.
 ##   driver_rows(ui) / rider_rows(ui) -> Array[Control] (a section heading with its line of context, then the rows)
@@ -85,6 +85,16 @@ func ask() -> void:
 		return
 	_asked_ms = now
 	_send("state")
+
+
+## Taxi tier rows are replaced by GO ON DUTY (the server's one_duty).
+func one_duty() -> bool:
+	return bool(_state.get("one_duty", false))
+
+
+## Is the driver on taxi duty or ride share now (views/jobs_levels.gd opens the Jobs app on the duty job)?
+func on_duty() -> bool:
+	return String(_state.get("duty", "")) != ""
 
 
 ## Changes whenever the rows would: the server's state, the price picked, the switch.
@@ -204,7 +214,7 @@ func _ride_line(ride: Dictionary) -> String:
 	return ""
 
 
-## The two switches: taxi duty and ride share. The server sends why each can't go on (duty_why, share_why).
+## The one switch: go on duty (taxi duty, or ride-share in a car you own). The server sends why neither can go on.
 func _driver_duty(ui, out: Array[Control], duty: String) -> void:
 	var cab: Dictionary = _state.get("cab", {}) if _state.get("cab") is Dictionary else {}
 	var about: String = hood.t("Take calls in a taxi: sit at the wheel of a sedan in taxi paint")
@@ -214,10 +224,12 @@ func _driver_duty(ui, out: Array[Control], duty: String) -> void:
 	if duty != "" and away >= 0:
 		out.append(_row(ui, &"leave", hood.t("Get back in your car"), hood.t("%d s left, or you lose your fares") % away,
 			"%d s" % away, CHIP_STOP))
-	out.append(_switch(ui, &"taxi", hood.t("Taxi duty"), duty == "duty", String(_state.get("duty_why", "")), about,
-		"duty"))
-	out.append(_switch(ui, &"car", hood.t("Ride share"), duty == "rideshare", String(_state.get("share_why", "")),
-		hood.t("Take calls in your own car (V.I.P Cabbie)"), "rideshare"))
+	# One GO ON DUTY: the server picks taxi duty or ride-share from the car; your unlocked levels pick the fares.
+	var why := String(_state.get("duty_why", ""))
+	if String(_state.get("share_why", "")) == "":
+		why = ""
+	out.append(_switch(ui, &"taxi", hood.t("GO ON DUTY"), duty != "", why,
+		about + ". " + hood.t("Fares follow the levels you unlocked"), "auto"))
 
 
 ## The duty job (taxi_state duty_job): the NPC fares the server runs for the driver and the shift's earnings.

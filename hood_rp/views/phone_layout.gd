@@ -1,6 +1,6 @@
 extends Node
 ## The phone's app layout on HOOD RP servers (asked 2026-12-07), and three apps of our own:
-##   Jobs, Economy, Services / Contacts, Map, Territory / Dark web, Leases, Coming soon (three rows of three).
+##   Jobs, Economy, Services / Contacts, Map, Vehicles / Dark web, Leases, Coming soon (three rows of three).
 ## - Economy (views/bank_app.gd) takes the vanilla Bank icon's place: Bank is hidden while RP is on. It holds the bank,
 ##   the vault and the Market.
 ## - Dark web and Services (id STATS: it was the Statistics app until v0.2.104) are placeholders that say what they
@@ -8,9 +8,10 @@ extends Node
 ## - Coming soon lists what's coming in HOOD RP and where each piece stands, drawn like the Leases app. Tapping a
 ##   row opens its page: what works in the game today, what is being tested, and what is left (views/roadmap.gd),
 ##   so the app follows the real development and test results. Back returns to the list.
-## - Territory (2026-12-11) takes the vanilla Taxi icon's place: the Taxi app is gone. Its driver rows are on the
-##   Taxi job's page in Jobs, asking for a lift is in Services (views/taxi_app.gd draws both), and the game's Taxi
-##   icon is hidden while RP is on. Territory is a placeholder for gang territory later (_build_territory).
+## - Vehicles (views/vehicles.gd) takes the vanilla Taxi icon's place: the Taxi app is gone. Its driver rows are on
+##   the Taxi job's page in Jobs, asking for a lift is in Services (views/taxi_app.gd draws both), and the game's Taxi
+##   icon is hidden while RP is on. The slot was Territory's from 2026-12-11; since J3 (2026-12-14) Territory is a
+##   Coming soon row in Contacts, Your Gang (views/contacts.gd), and Vehicles is no longer inside Leases.
 ## Off RP servers our apps are hidden and Quests and Taxi are back, so single player looks like vanilla.
 ##
 ## For the other RP systems (2026-12-07):
@@ -36,7 +37,7 @@ extends Node
 ##   and off): views/police.gd calls `set_police_phone(true)` for anyone in the force. The illegal apps (ILLEGAL_APPS,
 ##   the Dark web) are gone from the grid, not greyed, and the Police app sits in the Dark web's slot so the grid keeps
 ##   nine icons. Other views ask `police_phone()` and listen to `police_phone_changed` to drop their illegal rows
-##   (Contacts: KASTEL Network and Your Gang; Coming soon: roadmap.gd `for_police`; Territory's Dark web hint;
+##   (Contacts: KASTEL Network and Your Gang; Coming soon: roadmap.gd `for_police`;
 ##   Services: crime numbers; Market: Black Market hints).
 ##
 ## Game and loader pieces used: the loader's phone kit (api/phone.gd `add_app`, `on_built`), PhoneWindow `APPS`
@@ -57,16 +58,15 @@ const POLICE := "hood_rp_police"
 const RECORDS := "hood_rp_records"
 const VEHICLES := "hood_rp_vehicles"
 const ECONOMY := "hood_rp_economy"
-const TERRITORY := "hood_rp_territory"
 ## Our apps, shown only while RP is on.
-const RP_APPS := [ECONOMY, DARKWEB, STATS, SOON, TERRITORY, CONTACTS, TEXTS, POLICE, RECORDS, VEHICLES,
+const RP_APPS := [ECONOMY, DARKWEB, STATS, SOON, VEHICLES, CONTACTS, TEXTS, POLICE, RECORDS,
 	"hood_rp_leases"]
 ## Apps that live inside another app (design 2026-12-07: nine icons on the phone). Their icon never shows; the parent
 ## has a row that opens them, and Back returns to the parent.
-const NESTED := {TEXTS: CONTACTS, POLICE: CONTACTS, RECORDS: POLICE, VEHICLES: "hood_rp_leases"}
-## Apps shown only while their feature switch is on (net.feature_on). Dark web, Services and Contacts show either way:
-## each says what is off inside.
-const FEATURE_OF := {TEXTS: "messages", POLICE: "police", RECORDS: "careers", VEHICLES: "vehicles"}
+const NESTED := {TEXTS: CONTACTS, POLICE: CONTACTS, RECORDS: POLICE}
+## Apps shown only while their feature switch is on (net.feature_on). Dark web, Services, Contacts and Vehicles show
+## either way (a grid icon, so the phone keeps nine): each says what is off inside.
+const FEATURE_OF := {TEXTS: "messages", POLICE: "police", RECORDS: "careers"}
 ## Apps a police phone never shows (set_police_phone): gone, not greyed.
 const ILLEGAL_APPS := [DARKWEB]
 ## The owner name a police phone's slot is kept under (put_in_slot).
@@ -74,8 +74,8 @@ const POLICE_PHONE_SLOT := "police_phone"
 ## Vanilla apps hidden while RP is on.
 ## Messages lives in Contacts on RP, Bank in Economy, Taxi in Jobs (driving) and Services (a lift).
 const HIDDEN_ON_RP := ["quests", "messages", "bank", "taxi"]
-## App ids never shown (an old Taxi page, if a stale copy of a view still registers it). Never shown.
-const NEVER_SHOWN := ["hood_rp_taxi"]
+## App ids never shown (an old Taxi or Territory page, if a stale copy of a view still registers it).
+const NEVER_SHOWN := ["hood_rp_taxi", "hood_rp_territory"]
 ## Meta on each grid icon: the app id it opens (read once from its pressed connection).
 const ID_META := &"hood_rp_app_id"
 ## Frames to wait for the old icons to be freed before giving up on renaming (no endless retries).
@@ -100,10 +100,10 @@ const LOOKS := {
 		"title": "KASTEL NETWORK", "sub": "Downstairs at the Lucky 14. The Kastel run this line."},
 }
 ## The grid order. Ids not listed (other mods' apps) keep their place after these.
-const ORDER := ["jobs", "bank", ECONOMY, STATS, "quests", "messages", CONTACTS, TEXTS, "map", TERRITORY, "taxi",
+const ORDER := ["jobs", "bank", ECONOMY, STATS, "quests", "messages", CONTACTS, TEXTS, "map", VEHICLES, "taxi",
 	DARKWEB,
 	"hood_rp_leases",
-	VEHICLES, RECORDS, POLICE, SOON]
+	RECORDS, POLICE, SOON]
 
 ## Chip colours, the phone apps' own palette (as in the Leases app). Playable is the same green, lightened.
 const CHIP_COMPLETE := Color(0.36, 0.86, 0.46)
@@ -133,7 +133,6 @@ var _lock_reasons := {}                   # owner -> what a tap on an icon it lo
 var _slots := {}                          # owner -> [app shown, app whose place it takes] (put_in_slot)
 var _look := ""                           # "" or "police": the home screen's look (set_look)
 var _police_phone := false                # set_police_phone: no illegal apps or rows on this phone
-var _territory_hints: Array = []          # Territory's "UNTIL THEN" section per built phone (hidden for police)
 var _messages_buttons := {}               # phone instance id -> vanilla Messages button held while RP is on
 var _hidden := {}                         # app id -> true: hidden by its own view (Records for non-police)
 var _came_from: Array[Dictionary] = []    # {from, to, restore, first}, newest last: see open_from
@@ -161,7 +160,6 @@ func setup(api, net_in: Node) -> void:
 			_show_soon(-1)
 			return true,
 	}, MOD)
-	hood.phone.add_app({"id": TERRITORY, "label": "Territory", "glyph": &"pin", "build": _build_territory}, MOD)
 	hood.phone.on_built(_on_phone_built)
 	net.active_changed.connect(func(_on: bool) -> void:
 		_came_from.clear()
@@ -441,7 +439,6 @@ func set_police_phone(on: bool) -> void:
 		_slots[POLICE_PHONE_SLOT] = [POLICE, DARKWEB]
 	else:
 		_slots.erase(POLICE_PHONE_SLOT)
-	_show_territory_hints()
 	_apply_all()
 	_show_soon(-1)   # the Coming soon list, with or without its illegal entries
 	police_phone_changed.emit(on)
@@ -838,40 +835,6 @@ func _add_placeholder(id: String, label: String, glyph: StringName, title: Strin
 			list.add_child(ui.padded(text, 14, 10, 14, 0))
 			page.add_child(_Row.back_hint(ui)),
 	}, MOD)
-
-
-## Territory (2026-12-11): a placeholder that says what is coming, in sections with a line of context each. Nothing
-## asks the server. The plan: CYCLES.md "Map stays; territory comes later", roadmap.gd "Turf wars".
-const TERRITORY_PLAN := [
-	["crew", "Districts held", "Which gang holds which part of the city"],
-	["cash", "What they pay", "The cut each district brings its gang"],
-	["crosshair", "Taking a district", "Gangs win ground by what they do there"],
-	["map", "The full map", "Stays on the Map app and the F key"],
-]
-
-
-func _build_territory(page: VBoxContainer, ui) -> void:
-	page.add_child(ui.title("TERRITORY"))
-	page.add_child(_status_line(ui, hood.t("Coming soon.")))
-	var list: VBoxContainer = _Row.list(ui, page)
-	list.add_child(_Row.section(ui, hood.t("GANG TERRITORY"),
-		hood.t("Gangs will hold districts of the city. This app will show who holds what.")))
-	for row: Array in TERRITORY_PLAN:
-		list.add_child(_Row.make(ui, StringName(row[0]), hood.t(row[1]), hood.t(row[2]), hood.t("SOON"), CHIP_LATER,
-			Callable()))
-	var hint: Control = _Row.section(ui, hood.t("UNTIL THEN"),
-		hood.t("Run your gang from Contacts, Your Gang. Plan heists in the Dark web."))
-	list.add_child(hint)
-	_territory_hints.append(hint)
-	_show_territory_hints()
-	page.add_child(_Row.back_hint(ui))
-
-
-## Territory's gang and Dark web hint: not on a police phone.
-func _show_territory_hints() -> void:
-	_territory_hints = _territory_hints.filter(func(n) -> bool: return is_instance_valid(n))
-	for hint: Control in _territory_hints:
-		hint.visible = not police_phone()
 
 
 func _build_soon(page: VBoxContainer, ui) -> void:

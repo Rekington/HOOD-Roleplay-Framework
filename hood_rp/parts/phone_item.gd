@@ -232,6 +232,25 @@ func _process(delta: float) -> void:
 			_open_after = true
 		else:
 			UIManager.open(&"phone")
+			inventory_on_top()
+
+
+## Escape closes the topmost window. A phone opened from the inventory lands above it, so Escape would close the phone
+## first; the game's own order is phone below, inventory on top (UIManager.open_character_sheet). Put the inventory
+## back on top: the first Escape closes it and leaves the phone, the second closes the phone.
+func inventory_on_top() -> bool:
+	var inv: Object = UIManager.find_window(&"inventory")
+	var phone: Object = UIManager.find_window(&"phone")
+	if inv == null or phone == null:
+		return false
+	var stack: Array = UIManager.open_stack
+	var ii := stack.find(inv)
+	var pi := stack.find(phone)
+	if ii < 0 or pi < 0 or ii > pi:
+		return false
+	stack.remove_at(ii)
+	stack.append(inv)
+	return true
 
 
 # ------------------------------------------------------------------ server answers

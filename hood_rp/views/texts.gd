@@ -407,6 +407,14 @@ func _on_contacts(data: Variant) -> void:
 		_refresh()
 
 
+## The game's pop up, and the same line in this player's chat history (parts/alerts.gd chat_line, J10).
+func _notify(text: String, kind: int) -> void:
+	hood.ui.toast(text, kind)
+	var notes: Object = Engine.get_meta(&"hood_rp_alerts") if Engine.has_meta(&"hood_rp_alerts") else null
+	if notes != null and is_instance_valid(notes):
+		notes.call(&"chat_line", text, kind)
+
+
 func _on_result(data: Variant) -> void:
 	if not data is Dictionary:
 		return
@@ -414,7 +422,7 @@ func _on_result(data: Variant) -> void:
 	if not bool(d.get("ok", false)):
 		_status = String(d.get("reason", ""))
 		if not bool(d.get("quiet", false)):
-			hood.ui.toast(_status, 2)   # UIManager.ToastKind.WARN
+			_notify(_status, 2)   # UIManager.ToastKind.WARN
 		if bool(d.get("no_phone", false)):
 			_threads = []
 			_line = ""
@@ -431,7 +439,7 @@ func _on_result(data: Variant) -> void:
 				_thread["saved"] = bool(d["saved"])
 			_thread["name"] = String(d.get("name", _thread.get("name", "")))
 		_status = String(d.get("reason", ""))
-		hood.ui.toast(_status, 0)
+		_notify(_status, 0)
 		if _mode == "save":
 			_mode = "thread" if not _thread.is_empty() else "inbox"
 			_draft = ""
@@ -495,7 +503,7 @@ func _on_phone_result(data: Variant) -> void:
 		_thread = {}
 		_mode = "inbox"   # the phone is gone: parts/phone_item.gd closes the phone menu
 	else:
-		hood.ui.toast(_status, 2)
+		_notify(_status, 2)
 	_refresh()
 
 
@@ -770,7 +778,7 @@ func _fill_phone(entry: Dictionary) -> void:
 		var how: Label = ui.label(hood.t("Snapping breaks your phone and wipes it: its saved numbers, blocks, Recent and texts are gone, and its number goes out of service for good. You keep a fried phone that still shows the old number. It takes a few seconds, and getting hit stops it. A new phone costs $%d at the bank or a hardware store, with a new number and a clean start.") % price, 12, true)
 		list.add_child(how)
 		if in_hand != "" and is_mine:
-			list.add_child(_Row.make(ui, &"contact", hood.t("Snap this phone"), in_hand,
+			list.add_child(_Row.make(ui, &"contact", hood.t("SNAP PHONE"), in_hand,
 				hood.t("SURE?") if _snap_armed else hood.t("SNAP"), CHIP_BAD, _snap))
 		# holding only a dead or someone else's phone: the Phone counter (parts/phone_item.gd) gets you your own
 		if String(_phone.get("own_state", "")) in ["first", "lost", "snapped", "none"]:

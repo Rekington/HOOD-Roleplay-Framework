@@ -5,35 +5,44 @@ extends Node
 ##
 ## - Registers the three case items (hood_rp_case_s / _m / _l) the same way the server does, so saved rows and
 ##   pickups of them are known here. Keep KINDS and FIELDS equal to the server's.
-## - The O key (parts/binds.gd action hood_rp_case_open, rebindable in F3 > CONTROLS): the case you hold, the
+## - The O key (parts/binds.gd action hood_rp_case_open, rebindable in F5 > CONTROLS): the case you hold, the
 ##   case your look prompt is on, else the nearest case in front of you within REACH: cases {op: "open", node}.
 ## - Case window: the case's rows (TAKE), your pockets (PUT), who you trust (REMOVE), FORCE IT OPEN when the server
-##   says a lockpick could open it, and an on-duty officer's lookup.
+##   says your tool fits its lock (J22 tiers: lockpick, advanced lockpick, drill), and an on-duty officer's lookup.
+##   Flex (J22): O on the case in your own hands shows it read only (cases_state flex: true); set it down to move things.
+## - J22 follow-up: whoever carries a case flexes it, and the server shows it to the people near them too (shown_by),
+##   unless the owner locked it. An unlocked case of someone else's opens read only (FORCE IT OPEN when your tool
+##   fits). The owner's controls: LOCK / UNLOCK and GIVE AWAY by character name. Z on a person: GIVE YOUR CASE, and
+##   for an officer DEMAND CASE UNLOCK (gift_to, demand_unlock). The small Case window ASK_WINDOW answers a gift
+##   (ACCEPT / DECLINE) or an officer's demand (UNLOCK IT / REFUSE): cases_gift, cases_demand.
+## - J58 packed rigs: the window lists the packed machines (UNPACK) and what the server says you could pack from where
+##   you stand (PACK: the prop in your hands, a rack in your pockets, a printer or miner on a rack shelf in reach, or
+##   why not). LOOK AGAIN asks for the case again after you pick something up or walk to the rack.
 ## - Your cases and the courier's hires are phone pages, drawn by views/jobs_levels.gd under the Courier job
 ##   (Jobs > Courier > My cases, Hires; 2026-12-10, they were game windows before). This file keeps their data and
-##   asks the server: cases_state() / ask_list(), report_stolen / report_found / buy; hires_state() / ask_hires(),
-##   offer(), contracts(role), answer_offer, hire_done, hire_cancel; the signal `changed` redraws the pages.
-##   An offer to you opens the phone on Jobs > Courier > Hires (when nothing else is open) and toasts.
-## - Hire window (customer side: Z on a courier > HIRE TO MOVE, views/interact.gd; the Services app may call
-##   offer_hire too): a price and your map marker as the destination.
+##   asks the server: cases_state() / ask_list(), report_stolen / report_found / buy (at a hardware store);
+##   hires_state() / ask_hires(), jobs(), contracts(role), lost(), deliver(uid), withdraw(id), take_job(id),
+##   hire_cancel(id); the signal `changed` redraws the pages.
+## - J22 bank deliveries (server courier_hire.gd): the owner books a case for delivery to their bank (deliver), any
+##   courier takes the job (take_job) and hands the case in at the bank clerk. A failed delivery is offered back by
+##   the KASTEL Network in its Contacts thread (views/contacts.gd shows the answers the server sends).
 ## - lines_for(target_id): [detail, extra] for the look prompt of a case ("Duffel bag, 3 of 12", "[O] Open case"),
 ##   for the prompt patch (hood_rp/patches/plates_prompt.gd once it asks this view too).
 ##
 ## For other views: Engine.get_meta(&"hood_rp_cases") is this node: open_cases() and open_hires(phone = null) open
-## the phone pages, offer_hire(peer), give_access(peer), and the data calls above (the customer's own contracts are
-## contracts("customer") with hire_done / hire_cancel, for the Services app).
+## the phone pages, give_access(peer), gift_to(peer), demand_unlock(peer), and the data calls above (the customer's own deliveries are
+## contracts("customer"), for the Services app).
 ##
 ## Game pieces used: ItemDB.has_item / get_item, ItemData.is_carry_only / is_placeable; hood.items.derive / create;
 ## hood.ui window / open / close / text / title / rule / button / toast; UIManager.local_player, find_window,
 ## gameplay_has_focus, is_chat_composing; Player.interaction.focused, Player.carry.holding, Player.inventory.slots;
-## ItemPickup.item_id; MapWindow.has_marker / marker_position (ui/map_window.gd).
+## ItemPickup.item_id.
 
 const META := &"hood_rp_cases"
 const CASE_WINDOW := &"hood_rp_case"
-const HIRE_WINDOW := &"hood_rp_hire"
+const ASK_WINDOW := &"hood_rp_case_ask"   # J22 follow-up: a gift to accept, or an officer's demand to unlock
 const REACH := 3.0
 const AIM_CONE := 0.7
-const PRICE_STEPS := [50, 100, 250, 500, 1000]
 const KINDS := {
 	"s": {"id": "hood_rp_case_s", "name": "Duffel bag", "bases": ["money_bag"], "tint": Color(0.2, 0.22, 0.25)},
 	"m": {"id": "hood_rp_case_m", "name": "Cargo box", "bases": ["job_parcel", "money_bag"],
@@ -59,12 +68,11 @@ signal changed
 var _case := {}            # the last cases_state {view: "case"}
 var _list := {}            # the last cases_state {view: "list"}
 var _hires := {}           # the last courier_hire_state
-var _offer := {}           # an offer to us (courier side)
-var _hire_peer := 0        # the courier we are hiring
-var _hire_price := 100
 var _case_box: VBoxContainer
-var _hire_box: VBoxContainer
 var _watched: Object = null
+var _ask := {}             # the last cases_gift (kind "gift") or cases_demand (kind "demand")
+var _ask_box: VBoxContainer
+var _gift_name: LineEdit
 
 
 func setup(api, net_in: Node) -> void:
@@ -74,19 +82,20 @@ func setup(api, net_in: Node) -> void:
 	_register_items()
 	hood.ui.window(CASE_WINDOW, "Case", func(b: VBoxContainer, _w: Node) -> void: _case_box = b,
 		{"width": 540, "on_open": _on_case_open, "on_close": _on_case_close})
-	hood.ui.window(HIRE_WINDOW, "Hire a courier", func(b: VBoxContainer, _w: Node) -> void: _hire_box = b,
-		{"width": 440, "on_open": func(_w: Node) -> void: _draw_hire()})
 	net.on("cases_state", _on_state)
 	net.on("cases_result", _on_result)
 	net.on("courier_hire_state", _on_hire_state)
+	hood.ui.window(ASK_WINDOW, "Case", func(b: VBoxContainer, _w: Node) -> void: _ask_box = b,
+		{"width": 420, "on_open": func(_w: Node) -> void: _draw_ask()})
+	net.on("cases_gift", func(data: Variant) -> void: _on_ask(data, "gift"))
+	net.on("cases_demand", func(data: Variant) -> void: _on_ask(data, "demand"))
 	net.active_changed.connect(func(on: bool) -> void:
 		if not on:
 			_case = {}
-			_offer = {}
 			_list = {}
 			_hires = {}
-			for w: StringName in [CASE_WINDOW, HIRE_WINDOW]:
-				hood.ui.close(w)
+			hood.ui.close(CASE_WINDOW)
+			hood.ui.close(ASK_WINDOW)
 			changed.emit())
 
 
@@ -187,7 +196,7 @@ func open_key_text() -> String:
 	return _key_text()
 
 
-## The last courier_hire_state: {on, contracts: [{id, role, state, other, cases, price, at_dest, minutes_left}], offer}.
+## The last courier_hire_state: {on, courier, jobs, contracts, lost} (server courier_hire.gd _send_state).
 func hires_state() -> Dictionary:
 	return _hires
 
@@ -197,12 +206,13 @@ func ask_hires() -> void:
 		net.request("courier_hire", {"op": "state"})
 
 
-## The offer to us now (courier side): {id, face, cases, price, dest_area, seconds}, or {}.
-func offer() -> Dictionary:
-	return _offer
+## Bank deliveries waiting for a courier (couriers only): [{id, name, where, at, fee, other}].
+func jobs() -> Array:
+	var rows: Variant = _hires.get("jobs", [])
+	return rows if rows is Array else []
 
 
-## Contracts where we are `role` ("courier" or "customer"; "" = all).
+## Deliveries where we are `role` ("courier" or "customer"; "" = all).
 func contracts(role: String) -> Array:
 	var out: Array = []
 	var rows: Variant = _hires.get("contracts", [])
@@ -210,33 +220,89 @@ func contracts(role: String) -> Array:
 		for c: Variant in rows:
 			if not c is Dictionary:
 				continue
-			var mine := String((c as Dictionary).get("role", "")) == "customer"
-			if role == "" or (role == "customer") == mine:
+			if role == "" or String((c as Dictionary).get("role", "")) == role:
 				out.append(c)
 	return out
 
 
-func answer_offer(id: String, yes: bool) -> void:
-	_offer = {}
-	net.request("courier_hire", {"op": "accept" if yes else "decline", "id": id})
-	changed.emit()
+## Our cases lost on a failed delivery: [{id, name, state, price, items}].
+func lost() -> Array:
+	var rows: Variant = _hires.get("lost", [])
+	return rows if rows is Array else []
 
 
-func hire_done(id: String) -> void:
-	net.request("courier_hire", {"op": "done", "id": id})
+## Book one of our cases for delivery to our bank (the server sets and takes the fee).
+func deliver(uid: String) -> void:
+	net.request("courier_hire", {"op": "post", "uid": uid})
+
+
+func withdraw(id: String) -> void:
+	net.request("courier_hire", {"op": "withdraw", "id": id})
+
+
+func take_job(id: String) -> void:
+	net.request("courier_hire", {"op": "accept", "id": id})
 
 
 func hire_cancel(id: String) -> void:
 	net.request("courier_hire", {"op": "cancel", "id": id})
 
 
-func offer_hire(peer: int) -> void:
-	_hire_peer = peer
-	hood.ui.open(HIRE_WINDOW)
-
-
 func give_access(peer: int) -> void:
 	net.request("cases", {"op": "access", "give": true, "to": peer})
+
+
+## Z on a player: GIVE YOUR CASE (the case in your hands or next to you) and, for an officer, DEMAND CASE UNLOCK.
+func gift_to(peer: int) -> void:
+	net.request("cases", {"op": "gift", "to": peer})
+
+
+func demand_unlock(peer: int) -> void:
+	net.request("cases", {"op": "demand", "to": peer})
+
+
+func _on_ask(data: Variant, kind: String) -> void:
+	if not data is Dictionary:
+		return
+	_ask = (data as Dictionary).duplicate()
+	_ask["kind"] = kind
+	if _is_open(ASK_WINDOW):
+		_draw_ask()
+	else:
+		hood.ui.open(ASK_WINDOW)
+
+
+func _draw_ask() -> void:
+	if not is_instance_valid(_ask_box):
+		return
+	_clear(_ask_box)
+	if _ask.is_empty():
+		return
+	var id := String(_ask.get("id", ""))
+	var gift := String(_ask.get("kind", "")) == "gift"
+	var text := ""
+	if gift:
+		_ask_box.add_child(hood.ui.title("A case for you"))
+		text = hood.t("%s wants to give you their %s (%d things inside). It would be yours.") % [
+			String(_ask.get("from", "?")), String(_ask.get("name", "case")).to_lower(), int(_ask.get("used", 0))]
+	else:
+		_ask_box.add_child(hood.ui.title("Police"))
+		text = hood.t("Officer %s tells you to unlock your case. Refuse, and they may take it.") % String(
+			_ask.get("from", "?"))
+	var line: Label = hood.ui.text(text)
+	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_ask_box.add_child(line)
+	var op := "gift_answer" if gift else "demand_answer"
+	var row := HBoxContainer.new()
+	row.add_child(hood.ui.button("ACCEPT" if gift else "UNLOCK IT", func() -> void:
+		net.request("cases", {"op": op, "id": id, "yes": true})
+		_ask = {}
+		hood.ui.close(ASK_WINDOW)))
+	row.add_child(hood.ui.button("DECLINE" if gift else "REFUSE", func() -> void:
+		net.request("cases", {"op": op, "id": id, "yes": false})
+		_ask = {}
+		hood.ui.close(ASK_WINDOW)))
+	_ask_box.add_child(row)
 
 
 ## For the look prompt patch: [detail, extra] when target_id is the Interactable of a case, else [].
@@ -348,43 +414,15 @@ func _on_state(data: Variant) -> void:
 func _on_result(data: Variant) -> void:
 	if not data is Dictionary:
 		return
-	var op := String((data as Dictionary).get("op", ""))
-	if op == "hire" and bool((data as Dictionary).get("ok", false)) and _is_open(HIRE_WINDOW):
-		hood.ui.close(HIRE_WINDOW)
+	if String((data as Dictionary).get("op", "")) == "hire":
+		ask_hires()
 
 
 func _on_hire_state(data: Variant) -> void:
 	if not data is Dictionary:
 		return
-	var old_rows: Variant = _hires.get("contracts")
-	_hires = (data as Dictionary).duplicate(true)
-	if not _hires.has("contracts") and old_rows is Array:
-		_hires["contracts"] = old_rows   # an offer comes alone ({on, offer}): keep the contracts we had
-	var incoming: Variant = _hires.get("offer")
-	if incoming is Dictionary and String((incoming as Dictionary).get("id", "")) != "":
-		var fresh := String(_offer.get("id", "")) != String((incoming as Dictionary)["id"])
-		_offer = (incoming as Dictionary).duplicate()
-		var id := String(_offer["id"])
-		if fresh:
-			_offer_arrived()
-			get_tree().create_timer(float(_offer.get("seconds", 30))).timeout.connect(func() -> void:
-				if String(_offer.get("id", "")) == id:
-					_offer = {}
-					changed.emit())
+	_hires = (data as Dictionary).duplicate(true)   # a new job is announced by the server's own alert
 	changed.emit()
-
-
-## A hire offer to us: a toast, and the phone opens on Jobs > Courier > Hires when nothing else is open (as an
-## incoming call opens it, views/calls.gd).
-func _offer_arrived() -> void:
-	hood.ui.toast(hood.t("%s wants to hire you to move %d case(s) for $%d. Answer on your phone: Jobs, Courier, Hires.")
-		% [String(_offer.get("face", "Someone")), int(_offer.get("cases", 0)), int(_offer.get("price", 0))], 0)
-	var phone = UIManager.find_window(&"phone")
-	if phone != null and bool(phone.get(&"is_open")):
-		return   # don't pull the phone away from what they are doing; the toast told them
-	if not UIManager.gameplay_active or UIManager.has_blocking_window():
-		return
-	_open_page("hires")
 
 
 # ------------------------------------------------------------------ case window
@@ -427,6 +465,25 @@ func _draw_case() -> void:
 	_case_box.add_child(hood.ui.text(about, true))
 	if String(_case.get("contract", "")) != "":
 		_case_box.add_child(hood.ui.text(String(_case["contract"]), true))
+	var flex := bool(_case.get("flex", false))
+	var owner_me := bool(_case.get("owner_me", false))
+	var flex_text := ""
+	if flex and String(_case.get("shown_by", "")) != "":
+		flex_text = hood.t("%s shows you what is inside.") % String(_case["shown_by"])
+	elif flex and bool(_case.get("carried", false)):
+		flex_text = hood.t("In your hands: set it down to take things out or put things in.")
+	elif flex:
+		flex_text = hood.t("You can look, not touch: only its owner and people they trust take things out.")
+	if flex_text != "":
+		_case_box.add_child(hood.ui.text(flex_text, true))
+	if owner_me:
+		_draw_owner(uid)
+	if flex and bool(_case.get("can_force", false)) and not bool(_case.get("carried", false)):
+		var node_f := String(_case.get("node", ""))
+		_case_box.add_child(hood.ui.button("FORCE IT OPEN (%s)" % hood.t(String(_case.get("lock", "a lockpick"))),
+			func() -> void:
+				net.request("cases", {"op": "force", "node": node_f})
+				hood.ui.close(CASE_WINDOW)))
 	_case_box.add_child(hood.ui.rule())
 	var list := VBoxContainer.new()
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -441,8 +498,12 @@ func _draw_case() -> void:
 		if bool(row.get("missing", false)):
 			list.add_child(_line(text + "  (" + hood.t("its mod is not installed") + ")", []))
 			continue
-		list.add_child(_line(text, [["TAKE", func() -> void:
+		list.add_child(_line(text, [] if flex else [["TAKE", func() -> void:
 			net.request("cases", {"op": "take", "uid": uid, "row": at, "count": count})]]))
+	_draw_rigs(list, uid, flex)
+	if flex:
+		_case_box.add_child(list)
+		return
 	list.add_child(hood.ui.rule())
 	list.add_child(hood.ui.text("Put in from your pockets", true))
 	for slot: Dictionary in _pocket_items():
@@ -451,7 +512,7 @@ func _draw_case() -> void:
 		var put_count: int = int(slot["count"])
 		list.add_child(_line("%s x%d" % [slot["name"], put_count], [["PUT", func() -> void:
 			net.request("cases", {"op": "put", "uid": uid, "slot": put_at, "id": put_id, "count": put_count})]]))
-	if bool(_case.get("owner_me", false)):
+	if owner_me:
 		list.add_child(hood.ui.rule())
 		var access: Array = _case.get("access", [])
 		list.add_child(hood.ui.text("Who else can open it (Z on a person: GIVE CASE ACCESS)", true))
@@ -466,6 +527,69 @@ func _draw_case() -> void:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.add_child(list)
 	_case_box.add_child(scroll)
+
+
+## The owner's controls: LOCK / UNLOCK, and GIVE AWAY by typed character name (Z on a person: GIVE YOUR CASE).
+func _draw_owner(uid: String) -> void:
+	var locked := bool(_case.get("locked", false))
+	var row := HBoxContainer.new()
+	var state: Label = hood.ui.text("Locked: only you open it or see inside." if locked
+		else "Unlocked: anyone can look inside.", true)
+	state.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(state)
+	row.add_child(hood.ui.button("UNLOCK" if locked else "LOCK", func() -> void:
+		net.request("cases", {"op": "lock", "uid": uid, "on": not locked})))
+	_case_box.add_child(row)
+	var gift := HBoxContainer.new()
+	_gift_name = LineEdit.new()
+	_gift_name.placeholder_text = hood.t("Character name")
+	_gift_name.max_length = 48
+	_gift_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gift.add_child(_gift_name)
+	gift.add_child(hood.ui.button("GIVE AWAY", func() -> void:
+		var who := _gift_name.text.strip_edges() if is_instance_valid(_gift_name) else ""
+		if who != "":
+			net.request("cases", {"op": "gift", "uid": uid, "name": who})))
+	_case_box.add_child(gift)
+
+
+## J58: the packed machines (UNPACK) and what could be packed from here (PACK, or why not).
+func _draw_rigs(list: VBoxContainer, uid: String, flex: bool) -> void:
+	var rigs: Array = _case.get("rigs", [])
+	var max_rigs: int = int(_case.get("max_rigs", 0))
+	if rigs.is_empty() and (flex or max_rigs <= 0):
+		return
+	list.add_child(hood.ui.rule())
+	list.add_child(hood.ui.text(hood.t("Packed rig: %d of %d machines") % [rigs.size(), max_rigs], true))
+	for rig: Variant in rigs:
+		if not rig is Dictionary:
+			continue
+		var pid := String(rig.get("pid", ""))
+		list.add_child(_line(String(rig.get("name", rig.get("id", "?"))), [] if flex else [["UNPACK", func() -> void:
+			net.request("cases", {"op": "unpack", "uid": uid, "pid": pid})]]))
+	if flex:
+		return
+	var options: Array = _case.get("pack", [])
+	if options.is_empty():
+		list.add_child(hood.ui.text("Hold a printer, miner or rack, or stand at your rack, to pack it.", true))
+	for o: Variant in options:
+		if not o is Dictionary:
+			continue
+		var opt: Dictionary = o
+		var where: String = String({"hands": "in your hands", "pocket": "in your pockets", "shelf": "on the rack"}.get(
+			String(opt.get("from", "")), ""))
+		var text := "%s (%s)" % [String(opt.get("name", "?")), hood.t(where)]
+		var why := String(opt.get("why", ""))
+		if why != "":
+			list.add_child(_line(text + ": " + hood.t(why), []))
+			continue
+		var req := {"op": "pack", "uid": uid, "from": String(opt.get("from", "")), "rack": String(opt.get("rack", "")),
+			"index": int(opt.get("index", -1)), "slot": int(opt.get("slot", -1))}
+		list.add_child(_line(text, [["PACK", func() -> void: net.request("cases", req)]]))
+	var node := String(_case.get("node", ""))
+	if node != "":
+		list.add_child(hood.ui.button("LOOK AGAIN", func() -> void:
+			net.request("cases", {"op": "open", "node": node})))
 
 
 func _draw_refused() -> void:
@@ -488,7 +612,8 @@ func _draw_refused() -> void:
 	if bool(_case.get("can_force", false)):
 		var node := String(_case.get("node", ""))
 		_case_box.add_child(hood.ui.rule())
-		_case_box.add_child(hood.ui.text("A lockpick could force it. It breaks the lockpick and the case stays marked.", true))
+		_case_box.add_child(hood.ui.text(hood.t("Its lock takes %s. You have one: force it, and the case stays marked.")
+			% String(_case.get("lock", "a lockpick")), true))
 		_case_box.add_child(hood.ui.button("FORCE IT OPEN", func() -> void:
 			net.request("cases", {"op": "force", "node": node})
 			hood.ui.close(CASE_WINDOW)))
@@ -523,56 +648,24 @@ func _rows_of(size: String) -> int:
 	return int({"s": 12, "m": 24, "l": 40}.get(size, 0))
 
 
-# ------------------------------------------------------------------ hiring a courier
-
-func _draw_hire() -> void:
-	if not is_instance_valid(_hire_box):
-		return
-	_clear(_hire_box)
-	_hire_box.add_child(hood.ui.title("Hire to move"))
-	var intro: Label = hood.ui.text("Your cases set down near you go to the marker on your map. The price is held from your cash until they arrive.", true)
-	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	intro.custom_minimum_size = Vector2(380, 0)
-	_hire_box.add_child(intro)
-	var marker := MapWindow.has_marker()
-	_hire_box.add_child(hood.ui.text("Destination: your map marker" if marker else "Set a marker on your map first."))
-	_hire_box.add_child(hood.ui.title("$%d" % _hire_price))
-	var chips := HBoxContainer.new()
-	chips.add_theme_constant_override("separation", 8)
-	for step: int in PRICE_STEPS:
-		var amount: int = step
-		chips.add_child(hood.ui.button("$%d" % amount, func() -> void:
-			_hire_price = amount
-			_draw_hire()))
-	_hire_box.add_child(chips)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 24)
-	row.add_child(hood.ui.button("SEND OFFER", _send_hire))
-	row.add_child(hood.ui.button("NOT NOW", func() -> void: hood.ui.close(HIRE_WINDOW)))
-	_hire_box.add_child(row)
-
-
-func _send_hire() -> void:
-	if not MapWindow.has_marker():
-		hood.ui.toast(hood.t("Set a marker on your map first."), 2)
-		return
-	var at: Vector3 = MapWindow.marker_position()
-	net.request("courier_hire", {"op": "offer", "peer": _hire_peer, "price": _hire_price, "dest": [at.x, at.y, at.z]})
-
+# ------------------------------------------------------------------ bank deliveries
 
 ## The contract's state in words, for the phone pages and the Services app.
-func state_words(state: String, at_dest: bool, minutes: int) -> String:
+## `moved`: the courier has the case on the move (courier_hire_state contracts[].moved).
+func state_words(state: String, moved: bool, minutes: int) -> String:
 	match state:
-		"offered":
-			return hood.t("waiting for an answer")
+		"posted":
+			return hood.t("waiting for a courier")
 		"active":
-			return hood.t("at the destination") if at_dest else hood.t("on the way, %d min left") % minutes
-		"done", "auto_done":
-			return hood.t("delivered")
-		"cancelled":
-			return hood.t("cancelled")
+			return hood.t("picked up, %d min left") % minutes if moved else hood.t("courier on the way, %d min left") % minutes
+		"done":
+			return hood.t("in the vault")
+		"withdrawn":
+			return hood.t("withdrawn")
 		"expired":
-			return hood.t("ran out of time")
+			return hood.t("nobody took it")
+		"failed":
+			return hood.t("failed, the case is lost")
 	return state
 
 

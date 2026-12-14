@@ -4,30 +4,34 @@ extends Node
 ## radial menu, so the function menus are sections of it and you never move your hand off the mouse".
 ##
 ## - Z (hold): the Quick menu ring opens in the middle of the screen (a game window: the mouse is freed and the camera
-##   holds still). Move the mouse toward a slice (it shows pressed), let go of Z: it runs. Let go in the middle:
-##   nothing happens and it closes. A quick tap of Z leaves the ring open to click; Z again or Esc closes it.
+##   holds still). The ring floats on its own (J18): no backdrop, no panel, no title and no BACK button. Move the
+##   mouse toward a slice (it shows pressed) and click: it runs. Letting go of Z closes the ring (and any ring under
+##   it) without running anything; Z again or Esc closes it too.
 ##   Each slice shows its own key in the game's key cap (white text), so every key still works on its own.
 ##   The ring (SLICES, add_slice; clockwise from the top):
 ##     INTERACT      the RP actions on the player you look at (what Z did before; greyed with nobody in front, unless
 ##                   an on_no_target hook can use it, e.g. a dead body to bag): opens the actions ring
 ##     PHONE (Q)     the game's phone key (UIManager.toggle_phone, gated by parts/phone_item.gd)
 ##     RADIO (F2)    the radio window (views/radio.gd, feature voice_radio)
-##     HOOD RP MENU (F3)   views/main_menu.gd on its last tab
+##     HOOD RP MENU (F5)   views/main_menu.gd on its last tab
 ##     ID CARD (F7)  your own card (views/id_card.gd)
+##     KIT           kit up or put your gear away (views/kit.gd; its only home since J81, no key of its own)
 ##     POLICE APP    police only (a police phone): the phone on the Police app
-##     MORE          the second ring: MY CHARACTER (F5), REPORT (F8), ADMIN (F9, staff only)
-##   At most MAX_SLICES slices on a ring: past that, the last slice is MORE and opens the rest (a drilldown); BACK in
-##   the middle of a second ring goes up one ring.
+##     MORE          the second ring: MY CHARACTER (the menu's ME page), REPORT (F8), ADMIN (F9, staff only)
+##   At most MAX_SLICES slices on a ring: past that, the last slice is MORE and opens the rest (a drilldown). A right
+##   click on a second ring (MORE, INTERACT) goes up one ring; there is no BACK button.
 ##   Actions ("player" entries, the INTERACT ring): INTRODUCE YOURSELF (intro_offer {to}, feature `intros`), SHOW ID
-##   CARD (card_show {to}), GIVE YOUR NUMBER (number_give {to}, feature `messages`), HIRE TO MOVE and GIVE CASE ACCESS
-##   (views/cases.gd, features `courier_hire` and `cargo_cases`), SEARCH and ROB (views/robbery.gd, feature
-##   `robbery`; greyed out as coming soon while that feature is off), CUFF / UNCUFF (views/cuffs.gd), GRAB and the
+##   CARD (card_show {to}), SHOW LICENCES (licence_show {to}, feature `careers`), GIVE YOUR NUMBER (number_give {to},
+##   feature `messages`), GIVE CASE ACCESS, GIVE YOUR CASE and (police only) DEMAND CASE UNLOCK (views/cases.gd, feature
+##   `cargo_cases`; HIRE TO MOVE went with J22), CHIP AND PIN (views/card_reader.gd: hold your card reader out), SEARCH and ROB (views/robbery.gd, feature `robbery`; greyed out as coming soon while that
+##   feature is off, except SEARCH while `downed` is on: on someone who is down the server makes it a loot,
+##   docs/downed.md), CUFF / UNCUFF (views/cuffs.gd), GRAB and the
 ##   kidnap rows (views/kidnap.gd), GIVE ITEM greyed out as coming soon.
 ## - Police: on a police phone (views/phone_layout.gd police_phone(), anyone in the force) no illegal option shows on
 ##   any ring: ILLEGAL ids and every entry or slice with `illegal: true` are left out (ROB, GRAB, HUMAN SHIELD, PUT IN
 ##   CAR). Slices with `police: "only"` show only on a police phone, `police: "never"` only off one.
 ## - F5 had a "You" window of "self" entries until 2026-12-10. Every row in it had a home of its own already, so it
-##   was folded into the HOOD RP menu: F5 opens F3 on ME (views/main_menu.gd, which reads the F5 key now).
+##   was folded into the HOOD RP menu, whose first page is ME; the menu itself is on F5 since J81 (views/main_menu.gd).
 ##   add() refuses every "self" entry, and the old ids in MOVED_OUT, so an older caller (views/hands_up.gd,
 ##   views/radio.gd) can't make a second home again. The Quick menu slices only open those homes.
 ## The key is the InputMap action hood_rp_quick (Z) from parts/binds.gd, rebindable.
@@ -44,7 +48,7 @@ extends Node
 ##                       "rob" are replaced this way by views/robbery.gd, which loads before this file and so calls
 ##                       add() deferred; "give_item" is still a placeholder). entry:
 ##                         label: String      button text, CAPITALS like the game's buttons
-##                         who: "player"      the INTERACT ring ("self" is refused: F5 is the F3 menu now)
+##                         who: "player"      the INTERACT ring ("self" is refused: ME is a page of the F5 menu)
 ##                         run: Callable      run(peer: int): the target's peer id; the radial closes first. Ask
 ##                                            the server; never decide on the client.
 ##                         order: int         position (lower first; clockwise from the top); kept from the
@@ -52,6 +56,7 @@ extends Node
 ##                         feature: String    only while this server feature is on ("" = always)
 ##                         soon: bool         shown greyed out with "coming soon", not pressable
 ##                         illegal: bool      never shown on a police phone (ILLEGAL lists the ids known so far)
+##                         police_only: bool  only on a police phone (DEMAND CASE UNLOCK; the server checks duty)
 ##   remove(id)
 ##   add_slice(id, entry)   a slice on the Quick menu ring (kitted mode, H1, adds "kit" this way). entry:
 ##                         label: String      CAPITALS
@@ -99,8 +104,8 @@ const REACH := 3.0             # metres, the server's range for handshakes, ID c
 const AIM_CONE := 0.6          # radians either side of where the camera looks (~35 degrees)
 const CHEST := Vector3(0, 1.2, 0)
 const CONTACT_NAME_MAX := 24   # hood_rp_server modules/texts.gd CONTACT_NAME_MAX
-## Ids that have a home elsewhere (KEYS: F3 CONTROLS; cases and hires: Jobs > Courier on the phone; the old F5 rows:
-## F3 ME, F7, H, F2). Refused by add(), as is every "self" entry.
+## Ids that have a home elsewhere (KEYS: F5 CONTROLS; cases and hires: Jobs > Courier on the phone; the old F5 rows:
+## the menu's ME, F7, H, F2). Refused by add(), as is every "self" entry.
 const MOVED_OUT := ["keys", "my_cases", "my_hires", "describe", "my_id", "hands_up", "radio"]
 ## Player actions that are crimes: never on a police phone (an entry may also say `illegal: true`).
 const ILLEGAL := ["rob", "grab", "kidnap_shield", "kidnap_car"]
@@ -114,8 +119,6 @@ const RING_SIZE := Vector2(660, 420)
 const RING_RADIUS := Vector2(220, 150)
 const SLICE_SIZE := Vector2(210, 44)
 const DEADZONE := 40.0
-## A release of Z sooner than this after the press is a tap: the radial stays open to click.
-const TAP_MS := 250
 
 var hood
 var net: Node
@@ -126,9 +129,8 @@ var _radial_box: VBoxContainer
 var _ring: Control
 var _slices: Array = []        # [{id, button, angle, off}] on the radial now
 var _picked := ""              # the slice the mouse points at ("" = none)
-var _levels: Array = [{"page": "top", "depth": 0}]   # the ring shown is the last; BACK pops one
+var _levels: Array = [{"page": "top", "depth": 0}]   # the ring shown is the last; a right click pops one
 var _target := 0               # the player aimed at when the radial opened (0 = nobody)
-var _opened_ms := 0
 var _held := false             # Z is still down since it opened the radial
 var _given := {}               # the number in the "Phone number" window {from, face, number}
 var _given_box: VBoxContainer
@@ -161,7 +163,7 @@ func _exit_tree() -> void:
 
 func add(id: String, entry: Dictionary) -> void:
 	if MOVED_OUT.has(id) or String(entry.get("who", "")) != "player":
-		return   # one home per thing: these live in F3, on a key of their own or on the phone
+		return   # one home per thing: these live in the F5 menu, on a key of their own or on the phone
 	var e := entry.duplicate()
 	var old: Dictionary = _actions.get(id, {})
 	if not e.has("order"):
@@ -195,14 +197,23 @@ func _add_builtins() -> void:
 		"run": func(peer: int) -> void: _ask("intro_offer", peer)})
 	add("show_id", {"label": "SHOW ID CARD", "who": "player", "order": 20,
 		"run": func(peer: int) -> void: _ask("card_show", peer)})
+	add("show_licences", {"label": "SHOW LICENCES", "who": "player", "order": 25, "feature": "careers",
+		"run": func(peer: int) -> void: _ask("licence_show", peer)})
 	add("give_number", {"label": "GIVE YOUR NUMBER", "who": "player", "order": 30, "feature": "messages",
 		"run": func(peer: int) -> void: _ask("number_give", peer)})
 	# cargo cases and courier hires (views/cases.gd; the server checks the courier, the cases and the range)
-	add("hire_courier", {"label": "HIRE TO MOVE", "who": "player", "order": 40, "feature": "courier_hire",
-		"run": func(peer: int) -> void: _cases_call(&"offer_hire", peer)})
+	# J22: HIRE TO MOVE is gone; deliveries are booked on the phone (Jobs > Courier > My cases).
 	add("case_access", {"label": "GIVE CASE ACCESS", "who": "player", "order": 45, "feature": "cargo_cases",
 		"run": func(peer: int) -> void: _cases_call(&"give_access", peer)})
-	# replaced by views/robbery.gd (feature `robbery`) once it registers
+	# J22 follow-up: give your case to the person in front (they accept or decline); an officer on duty demands a
+	# locked case be unlocked; the chip and pin reader held out to the person in front (views/card_reader.gd)
+	add("case_gift", {"label": "GIVE YOUR CASE", "who": "player", "order": 46, "feature": "cargo_cases",
+		"run": func(peer: int) -> void: _cases_call(&"gift_to", peer)})
+	add("case_demand", {"label": "DEMAND CASE UNLOCK", "who": "player", "order": 47, "feature": "cargo_cases",
+		"police_only": true, "run": func(peer: int) -> void: _cases_call(&"demand_unlock", peer)})
+	add("card_reader", {"label": "CHIP AND PIN", "who": "player", "order": 50,
+		"run": func(peer: int) -> void: _view_call(&"hood_rp_card_reader", &"hold_out", [peer])})
+	# replaced by views/robbery.gd (feature `robbery`; SEARCH also with `downed`, the loot) once it registers
 	add("search", {"label": "SEARCH", "who": "player", "order": 60, "soon": true})
 	add("rob", {"label": "ROB", "who": "player", "order": 70, "soon": true, "illegal": true})
 	add("give_item", {"label": "GIVE ITEM", "who": "player", "order": 85, "soon": true})
@@ -244,6 +255,8 @@ func _list(who: String) -> Array:
 		if feature != "" and not net.feature_on(feature):
 			continue
 		if _illegal_here(String(e.get("id", "")), e):
+			continue
+		if bool(e.get("police_only", false)) and not police_phone():
 			continue
 		out.append(e)
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["order"]) < int(b["order"]))
@@ -295,14 +308,14 @@ func _add_builtin_slices() -> void:
 	add_slice("main_menu", {"label": "HOOD RP MENU", "key": "main_menu", "order": 40, "run": _open_main_menu})
 	add_slice("id_card", {"label": "ID CARD", "key": "id_card", "order": 50,
 		"run": func() -> void: _view_call(&"hood_rp_id_card", &"open_own")})
-	add_slice("kit", {"label": "KIT", "key": "kit", "order": 55, "feature": "kit", "police": "never",
+	add_slice("kit", {"label": "KIT", "key": "", "order": 55, "feature": "kit", "police": "never",
 		"show": func() -> bool: return _meta(&"hood_rp_kit") != null,
 		"sub": func() -> String: return String(_meta(&"hood_rp_kit").call(&"menu_label")) if _meta(&"hood_rp_kit") != null else "",
 		"run": func() -> void: _view_call(&"hood_rp_kit", &"toggle")})
 	add_slice("police_app", {"label": "POLICE APP", "key": "toggle_phone", "order": 60, "feature": "police",
 		"police": "only", "run": func() -> void: _open_phone(POLICE_APP)})
 	# the MORE ring: the other menus with a key of their own
-	add_slice("my_character", {"label": "MY CHARACTER", "key": "interact", "order": 110, "group": "more",
+	add_slice("my_character", {"label": "MY CHARACTER", "key": "", "order": 110, "group": "more",
 		"run": func() -> void: _view_call(&"hood_rp_main_menu", &"open_tab", ["me"])})
 	add_slice("report", {"label": "REPORT", "key": "report", "order": 120, "group": "more",
 		"run": func() -> void: _view_call(&"hood_rp_main_menu", &"open_tab", ["report"])})
@@ -488,9 +501,11 @@ func open_page(page: String) -> void:
 		hood.ui.open(RADIAL)
 
 
+## Up one ring (a right click on a second ring). Nothing on the top ring.
 func _back() -> void:
-	if _levels.size() > 1:
-		_levels.pop_back()
+	if _levels.size() <= 1:
+		return
+	_levels.pop_back()
 	_picked = ""
 	_refresh_radial()
 	_center_mouse.call_deferred()
@@ -506,7 +521,6 @@ func _activate(id: String) -> void:
 			var level: Dictionary = _levels[-1]
 			_levels.append({"page": String(level["page"]), "depth": int(level["depth"]) + 1})
 			_picked = ""
-			_held = false
 			_refresh_radial()
 			_center_mouse.call_deferred()
 		"player":
@@ -517,7 +531,6 @@ func _activate(id: String) -> void:
 			if not run is Callable or not (run as Callable).is_valid():
 				return
 			if bool(e.get("stays", false)):
-				_held = false
 				(run as Callable).call()
 				return
 			hood.ui.close(RADIAL)
@@ -541,19 +554,25 @@ func _unhandled_input(event: InputEvent) -> void:
 		_press_z()
 
 
-## Z let go: run the slice the mouse points at. Read in _input, as the radial window is open by then.
+## While the radial is open (read in _input, before its window): a left click runs the slice the mouse points at
+## (shown pressed), a right click goes up one ring, and letting go of Z closes everything.
 func _input(event: InputEvent) -> void:
-	if not _held or not InputMap.has_action(QUICK) or not event.is_action_released(QUICK):
-		return
-	_held = false
 	if not _is_open(RADIAL):
+		_held = false
 		return
-	get_viewport().set_input_as_handled()
-	if _picked != "":
-		_activate(_picked)
-	elif Time.get_ticks_msec() - _opened_ms >= TAP_MS:
-		hood.ui.close(RADIAL)   # held and let go in the middle: cancelled
-	# a tap: the radial stays open to click
+	var mb := event as InputEventMouseButton
+	if mb != null and mb.pressed:
+		if mb.button_index == MOUSE_BUTTON_RIGHT and _levels.size() > 1:
+			get_viewport().set_input_as_handled()
+			_back()
+		elif mb.button_index == MOUSE_BUTTON_LEFT and _picked != "":
+			get_viewport().set_input_as_handled()
+			_activate(_picked)
+		return
+	if _held and InputMap.has_action(QUICK) and event.is_action_released(QUICK):
+		_held = false
+		get_viewport().set_input_as_handled()
+		hood.ui.close(RADIAL)
 
 
 func _press_z() -> void:
@@ -566,7 +585,6 @@ func _press_z() -> void:
 	get_viewport().set_input_as_handled()
 	_target = target_peer()
 	_levels = [{"page": "top", "depth": 0}]
-	_opened_ms = Time.get_ticks_msec()
 	_held = true
 	hood.ui.open(RADIAL)
 
@@ -647,10 +665,31 @@ func _build_radial(box: VBoxContainer, _w: Node) -> void:
 	_radial_box = box
 
 
-func _on_radial_open(_w: Node) -> void:
+func _on_radial_open(w: Node) -> void:
+	_strip_frame(w)
 	_picked = ""
 	_refresh_radial()
 	_center_mouse.call_deferred()
+
+
+## J18: the ring floats on its own. The window stays (it frees the mouse and blocks gameplay keys) but its backdrop
+## is see-through, its panel has the game's empty style, and its title, rule and BACK button are hidden: only the
+## content (the ring) shows.
+func _strip_frame(w: Node) -> void:
+	if w == null:
+		return
+	var backdrop := w.get_node_or_null(^"Backdrop") as CanvasItem
+	if backdrop != null:
+		backdrop.self_modulate.a = 0.0   # still catches clicks; the window's fade only tweens modulate
+	var panel := w.get_node_or_null(^"Center/Panel") as PanelContainer
+	if panel == null:
+		return
+	panel.add_theme_stylebox_override("panel", UITheme.empty())
+	var content: Variant = w.get(&"content")
+	for col: Node in panel.get_children():
+		for part: Node in col.get_children():
+			if part != content and part is CanvasItem:
+				(part as CanvasItem).visible = false
 
 
 ## The mouse starts in the middle of the ring, so only a move toward a slice picks it.
@@ -695,13 +734,8 @@ func _refresh_radial() -> void:
 		head = _head("Looking at", _target_name(_target))
 	else:
 		head = _head("HOOD RP", hood.t("More") if int(level["depth"]) > 0 else hood.t("Quick menu"))
-	if _levels.size() > 1:
-		var back := _text_button(hood.t("BACK"), _back)
-		back.name = "Back"
-		back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		head.add_child(back)
 	head.custom_minimum_size = Vector2(SLICE_SIZE.x, 0)
-	head.size = Vector2(SLICE_SIZE.x, 90 if _levels.size() > 1 else 60)
+	head.size = Vector2(SLICE_SIZE.x, 60)
 	head.position = middle - head.size / 2.0
 	for l: Node in head.get_children():
 		if l is Label:
@@ -718,11 +752,12 @@ func _refresh_radial() -> void:
 		b.mouse_entered.connect(_pick.bind(String(it["id"])))
 		_ring.add_child(b)
 		_slices.append({"id": String(it["id"]), "button": b, "angle": angle, "off": bool(it["off"])})
-	_radial_box.add_child(hood.ui.rule())
 	var z := _key_text("quick", "Z")
-	var hint: String = hood.t("Hold %s, point at a slice, let go. Tap %s to click instead. Each key still works on its own. Esc closes.") % [z, z]
+	var hint: String = hood.t("Hold %s and click a slice. Let go of %s to close.") % [z, z]
+	if _levels.size() > 1:
+		hint += " " + hood.t("Right click goes back.")
 	var h := _label(hint, UITheme.FONT_SM, UITheme.TEXT_MUTED)
-	h.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	h.custom_minimum_size = Vector2(RING_SIZE.x, 0)
 	_radial_box.add_child(h)
@@ -838,17 +873,6 @@ func _slice_button(it: Dictionary) -> Button:
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(words)
-	return b
-
-
-func _text_button(text: String, on_press: Callable) -> Button:
-	var b := JuicyButton.new()
-	b.text = text
-	b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	b.focus_mode = Control.FOCUS_NONE
-	UITheme.apply_text_button(b, UITheme.FONT_MD)
-	b.add_theme_stylebox_override("focus", UITheme.empty())
-	b.pressed.connect(on_press)
 	return b
 
 

@@ -13,12 +13,15 @@ extends Node
 ##                                  its lamp internals are there; every shared outage is held down here.
 ##   power_duty_toggle              (normal) duty on answers on true (or a refusal naming the licence, then skip),
 ##                                  duty off answers on false.
-##   power_duty_refused_officer     (officer) on police duty, electrician duty is refused; police duty off again.
+##   power_fix_prompt               (normal, J14) on Maintenance duty, parts/power_lines.gd has one fix prompt (a game
+##                                  Interactable at the pole) per shared outage; off duty again, none. Skips when duty
+##                                  needs a licence this account lacks.
+##   power_duty_refused_officer     (officer) on police duty, Maintenance duty is refused; police duty off again.
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
 const CHECKS := ["power_state", "power_repair_refused_off_duty", "power_lamps_seen", "power_duty_toggle",
-	"power_duty_refused_officer"]
+	"power_fix_prompt", "power_duty_refused_officer"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const FEATURE := "power_grid"
 const GAP := 0.5                      # between two requests of one op (the server takes one per 400 ms)
@@ -62,6 +65,8 @@ func run_check(check: String) -> Dictionary:
 			return await _check_lamps()
 		"power_duty_toggle":
 			return await _check_duty()
+		"power_fix_prompt":
+			return await _check_fix_prompt()
 		"power_duty_refused_officer":
 			return await _check_officer()
 	return _fail("no power check named " + check)
@@ -146,6 +151,40 @@ func _check_duty() -> Dictionary:
 	return _pass("on duty (%s), then off again" % on.get("text", ""), {"on": on, "off": off_state})
 
 
+func _check_fix_prompt() -> Dictionary:
+	var off := _off_reason()
+	if off != "":
+		return _fail(off)
+	var lines := _part()
+	if lines == null or not lines.has_method(&"fix_report"):
+		return _fail("parts/power_lines.gd has no fix_report (the J14 fix prompt is missing)")
+	await _wait(1.5)   # power_grid drops a second duty request inside REQUEST_GAP_MS (power_duty_toggle just ran)
+	var on := await _ask({"op": "duty", "on": true})
+	if on.is_empty():
+		return _fail("no power_grid_state within 10 s after duty on")
+	if not bool(on.get("on", false)):
+		var why := String(on.get("refused", on.get("need", "")))
+		if why.to_lower().contains("licence"):
+			return _skip("duty needs a licence this account lacks: %s" % why, on)
+		return _fail("duty on refused: %s" % why, on)
+	await _wait(2.5)   # one check pass of power_lines
+	var on_report: Dictionary = lines.call(&"fix_report")
+	await _wait(1.5)
+	await _ask({"op": "duty", "on": false})
+	await _wait(0.5)
+	var off_report: Dictionary = lines.call(&"fix_report")
+	var data := {"on": on_report, "off": off_report}
+	if not bool(on_report.get("duty", false)):
+		return _fail("power_lines did not see the duty on", data)
+	if int(on_report.get("spots", -1)) != int(on_report.get("listed", -2)):
+		return _fail("%d fix prompt(s) for %d outage(s) on duty" % [int(on_report.get("spots", 0)),
+			int(on_report.get("listed", 0))], data)
+	if bool(off_report.get("duty", true)) or int(off_report.get("spots", -1)) != 0:
+		return _fail("fix prompts still up off duty", data)
+	return _pass("on duty %d fix prompt(s) for %d outage(s), none off duty" % [int(on_report.get("spots", 0)),
+		int(on_report.get("listed", 0))], data)
+
+
 func _check_officer() -> Dictionary:
 	var off := _off_reason()
 	if off != "":
@@ -170,9 +209,9 @@ func _check_officer() -> Dictionary:
 	if bool(got.get("on", false)):
 		await _wait(GAP)
 		await _ask({"op": "duty", "on": false})
-		return _fail("an officer on duty went on electrician duty", got)
+		return _fail("an officer on duty went on Maintenance duty", got)
 	if String(got.get("refused", "")) == "":
-		return _fail("electrician duty was not refused with a reason", got)
+		return _fail("Maintenance duty was not refused with a reason", got)
 	return _pass("refused on police duty: %s" % got.get("refused", ""), got)
 
 

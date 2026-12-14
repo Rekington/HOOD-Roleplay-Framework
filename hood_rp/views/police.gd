@@ -19,6 +19,8 @@ extends Node
 ##            A player who is not an officer sees only that last block.
 ##   section  one category's page (_section_id: bodycam, jobs, career, record or a hook id). Back: home
 ##   warrants open warrants (op warrants -> police_warrants)
+##   bank_leads (J38) the bank's deposit leads (op bank_leads -> police_bank_leads): who, why and the figures on file;
+##            no place. The server refuses below its lead rank (the reason shows on the page)
 ##   incident players near the officer plus "Nobody / don't know" and a "Your incident logs" row; pick one;
 ##            incident_text: type what happened (or tap a preset), then LOG IT (op incident {target, text})
 ##   incident_logs the officer's last logs. Back: incident
@@ -37,7 +39,8 @@ extends Node
 ##   check    the phone checking its owner (police_phone from the server): big words, game sounds, then home
 ##   ranks    the rank ladder and what each rank unlocks at the armoury (officers). Back: the career page
 ##            (roster and promos too; teams goes back to the Job listings page)
-##   roster   every officer and their rank (police_roster); the Chief taps one below Chief to change their rank
+##   roster   every officer and their rank (police_roster); the Chief taps one below Chief to change their rank. A force
+##            over ROSTER_INLINE_MAX shows one category row per rank (roster_groups) that opens that rank's officers
 ##   promote  the ranks below Chief for the officer picked; pick one to promote or demote them (Chief only)
 ##   promos   promotion applications (police and EMS) this officer may see; promo: one of them, APPROVE or DENY
 ##   teams    fireteams (Captains and the Chief); team: one of them; team_pick: its members (green ON / red OFF)
@@ -61,7 +64,7 @@ extends Node
 ## shouldn't even see anything illegal, on or off duty, it just looks like a civ phone without any of the illegal
 ## gubbins"): that is phone_layout.gd `set_police_phone(true)`, on duty and off. The Dark web (CRIMINAL_APPS) is gone
 ## from the grid, not greyed, and the Police app holds its slot (nine icons; off duty too, since they are still
-## police); Contacts, Coming soon, Territory, Services and the Market drop their illegal rows, and the server sends
+## police); Contacts, Coming soon, Services and the Market drop their illegal rows, and the server sends
 ## no Kastel texts, Dark web or heist content to police. When the owner is a civilian again ({verdict: "civilian"})
 ## it is
 ## overjoyed, plays the game's objective sound and switches them back on. Labels and colours only, the game's sounds
@@ -169,6 +172,8 @@ const DEPARTMENT := "DEPARTMENT"
 ## Page titles of the category pages ("section" mode); a hook's page uses its own title.
 const SECTION_PAGES := {"bodycam": "BODYCAM", "jobs": "JOB LISTINGS", "career": "MY CAREER", "record": "MY RECORD"}
 ## Incident log: longest text (the server cuts at 200 too) and quick texts an officer can tap and then edit.
+## A force bigger than this shows the Officers page as one category row per rank (highest first) that opens its officers.
+const ROSTER_INLINE_MAX := 6
 const INCIDENT_MAX := 200
 const INCIDENT_PRESETS := ["Stopped and searched, nothing found", "Warned and let go", "Vehicle pursuit",
 	"Shots fired, scene secured", "Used force to detain"]
@@ -196,6 +201,7 @@ var _held_toasts: Array = []         # [text, kind] shown after the check ends
 var _roster: Array = []              # last police_roster officers
 var _roster_chief := false           # police_roster says we may change ranks
 var _picked := {}                    # the officer picked on the roster
+var _roster_rank := ""               # the rank category open on the Officers page ("" = the categories or the whole list)
 var _roster_teams: Array = []        # police_roster teams
 var _roster_lead := false            # police_roster says we organise fireteams
 var _team_max := 4
@@ -208,6 +214,7 @@ var _nearby_left := 0.0
 var _redraw_left := 0.0
 var _hooks: Array = []                # add_section: {id, title, rows_fn, after}
 var _warrant_rows: Array = []         # last police_warrants rows
+var _lead_rows: Array = []            # last police_bank_leads rows
 var _incident_target := {}            # the player picked for an incident log ({} = nobody)
 var _incident_text := ""
 var _bodycam_key := ""                # the bodycam incident open on the "bodycam" page (_fine_key)
@@ -253,6 +260,7 @@ func setup(api, net_in: Node) -> void:
 	net.on("police_phone", _on_phone_check)
 	net.on("police_roster", _on_roster)
 	net.on("police_warrants", _on_warrants)
+	net.on("police_bank_leads", _on_bank_leads)
 
 
 func _process(delta: float) -> void:
@@ -303,7 +311,7 @@ func _on_back(_page: Control, _phone) -> bool:
 		"offence":
 			_go_nearby("ticket")
 			return true
-		"ticket", "arrest", "search", "mine", "warrants", "incident", "found", "section":
+		"ticket", "arrest", "search", "mine", "warrants", "bank_leads", "incident", "found", "section":
 			_mode = "home"
 		"bodycam":
 			_open_section("bodycam")
@@ -312,13 +320,20 @@ func _on_back(_page: Control, _phone) -> bool:
 			_open_section("jobs")
 			return true
 		"ranks", "roster", "promos":
+			if _mode == "roster" and _roster_rank != "":   # one rank's officers: back to the rank categories
+				_roster_rank = ""
+				_status = ""
+				_refresh()
+				return true
 			_open_section("career")
 			return true
 		"incident_logs":
 			_go_nearby("incident")
 			return true
-		"promote":
-			_open_roster()
+		"promote":   # back to the same list (the roster is already here)
+			_mode = "roster"
+			_status = ""
+			_refresh()
 			return true
 		"promo":
 			_mode = "promos"
@@ -413,7 +428,7 @@ func _on_state(data: Variant) -> void:
 		_device_hold = _device_locked   # a check is coming: switch apps at its flip step, not now
 		_await_until = Time.get_ticks_msec() + int(AWAIT_CHECK * 1000.0)
 	var officer_only: bool = _mode in ["ticket", "offence", "fine", "arrest", "search", "found", "ranks", "roster",
-			"promote", "promos", "promo", "teams", "team", "team_pick", "warrants", "incident", "incident_text",
+			"promote", "promos", "promo", "teams", "team", "team_pick", "warrants", "bank_leads", "incident", "incident_text",
 			"incident_logs", "jobs_done", "bodycam"] or _mode.begins_with("ems") or _mode.begins_with("orders") \
 			or (_mode == "section" and _section_id != "record")
 	if not bool(_state.get("officer", false)) and officer_only:
@@ -701,8 +716,15 @@ func _open_ranks() -> void:
 
 func _open_roster() -> void:
 	_mode = "roster"
+	_roster_rank = ""
 	_status = ""
 	net.request("police", {"op": "roster"})
+	_refresh()
+
+
+func _open_roster_rank(rank: String) -> void:
+	_roster_rank = rank
+	_status = ""
 	_refresh()
 
 
@@ -791,6 +813,7 @@ func _team_op(op: String) -> void:
 func _set_rank(rank: String) -> void:
 	net.request("police", {"op": "rank", "card": String(_picked.get("card", "")), "rank": rank})
 	_mode = "roster"
+	_roster_rank = ""
 	_status = ""
 	_refresh()
 
@@ -853,6 +876,8 @@ func _fill(entry: Dictionary) -> void:
 			_fill_team_pick(entry)
 		"warrants":
 			_fill_warrants(entry)
+		"bank_leads":
+			_fill_bank_leads(entry)
 		"incident":
 			_fill_nearby(entry)
 		"incident_text":
@@ -1173,6 +1198,8 @@ func _database_rows() -> Array:
 		out.append({"title": "People and records", "render": _render_records})
 	out.append(_row(&"news", hood.t("Warrants"), hood.t("Everyone with an unpaid ticket gone to warrant"),
 		hood.t("LIST"), CHIP_BAD, _open_warrants))
+	out.append(_row(&"news", hood.t("Bank leads"), hood.t("Unusual deposits the bank has on file"),
+		hood.t("REQUEST"), CHIP_YELLOW, _open_bank_leads))
 	return out
 
 
@@ -1384,7 +1411,19 @@ func _fill_roster(entry: Dictionary) -> void:
 		empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		list.add_child(ui.padded(empty, 14, 10, 14, 0))
 		return
-	for o: Dictionary in _roster:
+	var shown: Array = _roster
+	if _roster.size() > ROSTER_INLINE_MAX:   # a big force: one category row per rank, each opens its officers
+		var groups := roster_groups()
+		if _roster_rank == "" or not groups.any(func(g: Dictionary) -> bool: return String(g["rank"]) == _roster_rank):
+			_roster_rank = ""
+			for g: Dictionary in groups:
+				list.add_child(_Row.make(ui, &"star" if String(g["rank"]) == "chief" else &"person", String(g["name"]),
+					String(g["sub"]), str(g["count"]), CHIP_YELLOW if String(g["rank"]) == "chief" else CHIP_WHITE,
+					_open_roster_rank.bind(String(g["rank"]))))
+			return
+		(entry["title"] as Label).text = String((groups.filter(func(g: Dictionary) -> bool: return String(g["rank"]) == _roster_rank)[0])["name"]).to_upper()
+		shown = _roster.filter(func(o: Dictionary) -> bool: return String(o.get("rank", "")) == _roster_rank)
+	for o: Dictionary in shown:
 		var me := bool(o.get("me", false))
 		var sub: String = hood.t("offline")
 		if bool(o.get("on_duty", false)):
@@ -1404,6 +1443,28 @@ func _fill_roster(entry: Dictionary) -> void:
 		list.add_child(_Row.make(ui, &"star" if chief_row else &"person", title, sub,
 			hood.t(String(o.get("rank_name", ""))).to_upper(), chip_colour,
 			_pick_officer.bind(o) if can_tap else Callable()))
+
+
+## The officers grouped by rank, highest first: [{rank, name, count, sub}] (the Officers page's category rows; the
+## tester reads it).
+func roster_groups() -> Array:
+	var out: Array = []
+	var ranks: Array = _state.get("ranks", [])
+	var order: Array = []
+	for i in range(ranks.size() - 1, -1, -1):
+		order.append(String((ranks[i] as Dictionary).get("id", "")))
+	for o: Dictionary in _roster:   # a rank the ladder does not know goes last
+		var id := String(o.get("rank", ""))
+		if not order.has(id):
+			order.append(id)
+	for id: String in order:
+		var here: Array = _roster.filter(func(o: Dictionary) -> bool: return String(o.get("rank", "")) == id)
+		if here.is_empty():
+			continue
+		var on := here.filter(func(o: Dictionary) -> bool: return bool(o.get("on_duty", false))).size()
+		out.append({"rank": id, "name": hood.t(String((here[0] as Dictionary).get("rank_name", id))), "count": here.size(),
+			"sub": hood.t("%d on duty") % on if on > 0 else hood.t("Nobody on duty")})
+	return out
 
 
 ## The Chief picks a new rank (below Chief) for the officer picked on the roster.
@@ -1729,6 +1790,33 @@ func _fill_warrants(entry: Dictionary) -> void:
 			sub += hood.t(", in the city now")
 		list.add_child(_Row.make(ui, &"person", String(w.get("name", "?")), sub, hood.t("WARRANT"), CHIP_BAD,
 			Callable()))
+
+
+func _open_bank_leads() -> void:
+	_mode = "bank_leads"
+	_status = ""
+	_lead_rows = []
+	net.request("police", {"op": "bank_leads"})
+	_refresh()
+
+
+func _on_bank_leads(data: Variant) -> void:
+	if data is Dictionary and (data as Dictionary).get("rows") is Array:
+		_lead_rows = data["rows"]
+		_refresh()
+
+
+func _fill_bank_leads(entry: Dictionary) -> void:
+	var ui = entry["ui"]
+	var list: VBoxContainer = entry["list"]
+	(entry["title"] as Label).text = "BANK LEADS"
+	(entry["status"] as Label).text = _status if _status != "" else (hood.t("No open leads.") \
+		if _lead_rows.is_empty() else hood.t("Leads, not proof. Investigate before you act."))
+	for l: Dictionary in _lead_rows:
+		var sub: String = hood.t("%s. %s unexplained this week, %s known income, %d flags, last %s ago") % [
+			hood.t(String(l.get("why", ""))), GameState.format_money(int(l.get("unexplained_week", 0))),
+			GameState.format_money(int(l.get("income_week", 0))), int(l.get("flags", 0)), _time(int(l.get("ago", 0)))]
+		list.add_child(_Row.make(ui, &"person", String(l.get("name", "?")), sub, hood.t("LEAD"), CHIP_YELLOW, Callable()))
 
 
 ## One bodycam fine's key: its time and kind (the server sends `at` and `kind` since 2026-12-11), else what and how

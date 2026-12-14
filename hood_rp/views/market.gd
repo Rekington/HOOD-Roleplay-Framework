@@ -581,7 +581,7 @@ func _fill_offer(market: String, entry: Dictionary) -> void:
 		_answer(market, false)
 		_go(market, "front")))
 	var secs := int((_state[market] as Dictionary).get("deliver_secs", 240))
-	list.add_child(_note(phone, hood.t("Accept and it becomes a job in your phone's Jobs. Take the goods to the marked door within %d min and press E: you're paid on hand-over.") % maxi(secs / 60, 1)))
+	list.add_child(_note(phone, hood.t("Accept and it becomes a job in your phone's Jobs. Take the goods to the marked door within %d min and press F: you're paid on hand-over.") % maxi(secs / 60, 1)))
 
 
 func _fill_deal(market: String, entry: Dictionary) -> void:
@@ -610,9 +610,9 @@ func _fill_deal(market: String, entry: Dictionary) -> void:
 				_confirm = key
 				_redraw_market(market)))
 	if pickup:
-		list.add_child(_note(phone, hood.t("The pickup is in your phone's Jobs. Follow the yellow marker to the door, on foot with the cash on you, and press E: you pay there and take the goods. Nothing is paid until then; if you don't make it, the listing goes back up.")))
+		list.add_child(_note(phone, hood.t("The pickup is in your phone's Jobs. Follow the yellow marker to the door, on foot with the cash on you, and press F: you pay there and take the goods. Nothing is paid until then; if you don't make it, the listing goes back up.")))
 	else:
-		list.add_child(_note(phone, hood.t("The drop-off is in your phone's Jobs. Follow the yellow marker to the door, on foot with the goods on you, and press E to hand them over. You're paid there.")))
+		list.add_child(_note(phone, hood.t("The drop-off is in your phone's Jobs. Follow the yellow marker to the door, on foot with the goods on you, and press F to hand them over. You're paid there.")))
 
 
 ## A listing For sale by locals: what it is, the price, and Buy (a pickup job; the cash goes at the door).
@@ -647,7 +647,7 @@ func _fill_local(market: String, entry: Dictionary) -> void:
 			net.request("market_local_buy", {"market": market, "local": id})
 			_redraw_market(market)))
 	var secs := int(s.get("pickup_secs", 300))
-	list.add_child(_note(phone, hood.t("Only locals sell this. Nothing is paid now: it becomes a job in your phone's Jobs. Go to the marked door within %d min with $%d cash on you and press E to pay and take it. Once you buy, it's gone for everyone; if you don't make it, nothing is lost and it goes back up.") % [maxi(secs / 60, 1), price]))
+	list.add_child(_note(phone, hood.t("Only locals sell this. Nothing is paid now: it becomes a job in your phone's Jobs. Go to the marked door within %d min with $%d cash on you and press F to pay and take it. Once you buy, it's gone for everyone; if you don't make it, nothing is lost and it goes back up.") % [maxi(secs / 60, 1), price]))
 
 
 # ------------------------------------------------------------------ actions

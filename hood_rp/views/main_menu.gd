@@ -1,28 +1,31 @@
 extends Node
-## The HOOD RP menu (F3). By Rekington. All rights reserved (private test build, see LICENSE). Design: docs/research/menus_voice_hud_and_kastel_quest.md section 1.
+## The HOOD RP menu (F5; F3 until J81). By Rekington. All rights reserved (private test build, see LICENSE). Design: docs/research/menus_voice_hud_and_kastel_quest.md section 1.
 ##
 ## The one form menu (docs/interact_menu.md "Where everything lives"): out of character things that are better as a
 ## form. What your character does in the world is on the phone, on the Z radial or on a key of its own (H, L, F2,
 ## F7), not here. Four tabs:
 ##   ME        your character's name and card number, how strangers see you, EDIT DESCRIPTION (views/intros.gd,
 ##             feature `intros`; its only home since 2026-12-10), MY ID CARD (a link to the F7 card, views/id_card.gd)
-##             and a few numbers (stats_get / stats, feature `statistics`). F5 opens the menu on this tab (the F5
-##             "You" window was folded in here on 2026-12-10: everything in it had a home already).
-##   CONTROLS  every HOOD RP key, what it does, and CHANGE / RESET ALL (parts/binds.gd build_keys).
-##   GUIDE     a short plain explanation per system (GUIDE), written for players.
+##             and a few numbers (stats_get / stats, feature `statistics`). ME is the menu's first page; F5 opens
+##             the menu where it was left (J81: the menu moved from F3 to F5 and the ME key went).
+##   CONTROLS  every HOOD RP key, what it does, CHANGE / HOLD or TOGGLE / RESET ALL and KEY GUIDE (parts/binds.gd
+##             build_keys).
+##   GUIDE     KEY GUIDE (the key table for new players, hood_rp/keys.json through parts/binds.gd open_guide), then a
+##             short plain explanation per system (GUIDE), written for players.
 ##   REPORT    a one line report to the staff, sent as the chat line "/report <text>" (the server's reports module
 ##             keeps it out of the chat, saves it and answers with a toast). F8 opens the menu on this tab.
 ## The radio's settings have one home, the radio window (F2, views/radio.gd); the RADIO tab that only opened it is
 ## gone, the GUIDE says where it is. Every function key stays a shortcut to its own screen.
 ##
 ## F3 and the game's debug menu: the game binds F3 to its action debug_menu, which only opens the debug window with
-## Settings "Debug Tools" on (autoload/dev_tools.gd: debug_menu pressed and GameConfig.debug_tools_on()). With Debug
-## Tools on, a press of our key that is also debug_menu is left alone (not handled), so the debug menu keeps working
-## for staff; the first time this happens a toast says the menu also opens from F8 and can be moved in CONTROLS.
-## parts/binds.gd lets main_menu share F3 with debug_menu only (SHARES_GAME_ACTION), so F3 is not shown red.
+## Settings "Debug Tools" on (autoload/dev_tools.gd: debug_menu pressed and GameConfig.debug_tools_on()). Our menu is
+## on F5 now; a player who moves it back to F3 shares it: with Debug Tools on, a press of our key that is also
+## debug_menu is left alone (not handled), so the debug menu keeps working; the first time this happens a toast says
+## the menu also opens from F8 and can be moved in CONTROLS. parts/binds.gd lets main_menu share F3 with debug_menu
+## only (SHARES_GAME_ACTION), so F3 is not shown red.
 ##
 ## Only on an RP server (net.active), like every other HOOD RP key. Keys are the InputMap actions hood_rp_main_menu
-## (F3), hood_rp_interact (F5, ME) and hood_rp_report (F8, REPORT) (parts/binds.gd, rebindable).
+## (F5) and hood_rp_report (F8, REPORT) (parts/binds.gd, rebindable).
 ##
 ## For the self-test and other views: Engine.get_meta(&"hood_rp_main_menu") is this node.
 ##   open_tab(tab)   open the menu on a tab ("me", "controls", "guide", "report")
@@ -35,9 +38,8 @@ extends Node
 
 const MOD := "hood_rp"
 const WINDOW := &"hood_rp_main_menu"
-const ACTION := &"hood_rp_main_menu"     # F3 by default (parts/binds.gd)
+const ACTION := &"hood_rp_main_menu"     # F5 by default (parts/binds.gd)
 const REPORT_ACTION := &"hood_rp_report" # F8 by default
-const ME_ACTION := &"hood_rp_interact"   # F5 by default: the ME tab
 const GAME_DEBUG_ACTION := &"debug_menu"
 const DESCRIBE_WINDOW := &"hood_rp_describe"   # views/intros.gd
 const TABS := [["me", "ME"], ["controls", "CONTROLS"], ["guide", "GUIDE"], ["report", "REPORT"]]
@@ -49,26 +51,24 @@ const ME_STATS := [["playtime", "Playtime"], ["money_earned", "Money earned"], [
 ## What each key does, under its row in CONTROLS. Ids from parts/binds.gd ACTIONS; a key without a line here just
 ## shows its name.
 const ABOUT := {
-	"main_menu": "This menu: your character, keys, the guide and reports.",
-	"interact": "This menu on ME: your character and how strangers see you.",
-	"quick": "Hold for the Quick menu ring: point at a slice with the mouse and let go. INTERACT holds the actions on the player in front of you (introduce yourself, show your card, give your number and more); the phone, radio, this menu and your ID card are there too.",
+	"main_menu": "This menu: ME (your character), your keys, the guide and reports.",
+	"quick": "Hold for the Quick menu ring: point at a slice with the mouse and click. INTERACT holds the actions on the player in front of you (introduce yourself, show your card, give your number and more); the phone, radio, this menu, your ID card and KIT are there too.",
 	"id_card": "Your ID card. SHOW holds it out to the nearest player.",
 	"hands_up": "Tap: hands up or down (you can only walk). Hold: surrender. Mash while held: struggle free.",
 	"door_lock": "Lock or unlock the door of a place you lease, or your car.",
-	"kit": "Kit up: your illegal gear comes out and WANTED shows over your head. Press again (after the wait) to put it away.",
 	"give_up": "Hold it while down to give up and respawn, after a short wait.",
 	"radio_menu": "The radio window: channels, mute and volume. The only place for radio settings.",
-	"voice_ptt": "Hold to talk to the people near you.",
-	"radio_ptt": "Hold to talk on your radio channel.",
+	"voice_ptt": "Talk to the people near you. Mouse 4 works too. HOLD or TOGGLE: hold the key, or press once to start and again to stop.",
+	"radio_ptt": "Talk on your radio channel. Mouse 5 works too. HOLD or TOGGLE as for voice.",
 	"report": "Report a problem to the staff (the REPORT tab of this menu).",
 	"admin": "The staff panel. Staff only.",
 	"case_open": "Open a cargo case you look at, if you hold its access.",
-	"miner_coin": "Look at a crypto miner in a rack: it moves on to the next coin. Its mined coins go to your wallet first.",
+	"build_tilt": "In build mode, hold it and use the wheel to tilt the piece forward or back; with Shift, left or right; with Alt, in fine steps. Hold it and press R to set it level. Seats, beds, racks, storage and wall pieces stay level.",
 }
 ## The GUIDE tab: [title, lines]. Plain words for players: what it is and how to start. No dashes.
 const GUIDE := [
 	["Jobs", [
-		"Open the Jobs app on your phone to pick a legal job: Courier, Electrician, Trash Collector, Locksmith or Cabbie.",
+		"Open the Jobs app on your phone to pick a legal job: Courier, Maintenance, Trash Collector, Locksmith or Cabbie.",
 		"Each job has three levels. Work earns XP, and each level opens better work and pay.",
 		"Each level needs its licence from Careers. Your first licence is free.",
 		"Collect the work vehicle at the job's depot and bring it back to get paid.",
@@ -131,7 +131,7 @@ const GUIDE := [
 	["Radio", [
 		"Radios are issued to the police and EMS on duty; anyone else only has one if they took it.",
 		"Press F2 to open your radio: pick what you hear, which channel you talk on, and the volume.",
-		"Hold Caps Lock to talk on it. Hold V to talk to the people near you.",
+		"Hold Caps Lock or Mouse 5 to talk on it. Hold V or Mouse 4 to talk to the people near you.",
 	]],
 	["Courier work", [
 		"Couriers move other players' cargo cases. Everything for it is on your phone: Jobs, Courier.",
@@ -225,16 +225,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var menu_key := InputMap.has_action(ACTION) and event.is_action_pressed(ACTION)
 	var report_key := InputMap.has_action(REPORT_ACTION) and event.is_action_pressed(REPORT_ACTION)
-	var me_key := InputMap.has_action(ME_ACTION) and event.is_action_pressed(ME_ACTION) and not event.is_echo()
-	if not menu_key and not report_key and not me_key:
+	if not menu_key and not report_key:
 		return
 	if menu_key and _debug_menu_wants(event):
 		if not _debug_hint_shown:
 			_debug_hint_shown = true
 			hood.ui.toast(hood.t("Debug Tools are on, so %s opens the game's debug menu. The HOOD RP menu also opens with %s; move its key in CONTROLS.")
-				% [_key_text("main_menu", "F3"), _key_text("report", "F8")], 0)
+				% [_key_text("main_menu", "F5"), _key_text("report", "F8")], 0)
 		return   # not handled: the game's debug menu takes it
-	var want := "report" if report_key and not menu_key else ("me" if me_key and not menu_key else "")
+	var want := "report" if report_key and not menu_key else ""
 	if _is_open():
 		if want == "" or tab == want:
 			hood.ui.close(WINDOW)
@@ -323,7 +322,7 @@ func _refresh() -> void:
 			_me_page()
 	_box.add_child(hood.ui.rule())
 	var foot := HBoxContainer.new()
-	var hint := _label(hood.t("Out of character. %s or Esc closes") % _key_text("main_menu", "F3"), UITheme.FONT_SM,
+	var hint := _label(hood.t("Out of character. %s or Esc closes") % _key_text("main_menu", "F5"), UITheme.FONT_SM,
 		UITheme.TEXT_MUTED)
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -406,7 +405,7 @@ func _own_card() -> Dictionary:
 # ------------------------------------------------------------------ CONTROLS
 
 func _controls_page() -> void:
-	var intro := _label(hood.t("Every HOOD RP key and what it does. The function keys are shortcuts; this menu reaches the same screens. Debug Tools on? Then the game's debug menu keeps F3."),
+	var intro := _label(hood.t("Every HOOD RP key and what it does. The function keys are shortcuts; this menu reaches the same screens. Interact is the game's F; KIT is on the Z menu."),
 		UITheme.FONT_SM, UITheme.TEXT_DIM)
 	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	intro.custom_minimum_size = Vector2(560, 0)
@@ -429,6 +428,15 @@ func _controls_page() -> void:
 # ------------------------------------------------------------------ GUIDE
 
 func _guide_page() -> void:
+	var binds := _binds()
+	if binds != null and binds.has_method(&"open_guide"):
+		var top := HBoxContainer.new()
+		top.add_theme_constant_override("separation", 16)
+		top.add_child(_text_button(hood.t("KEY GUIDE"), func() -> void: binds.call(&"open_guide")))
+		var note := _label(hood.t("Every key on one page, for new players."), UITheme.FONT_SM, UITheme.TEXT_DIM)
+		note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		top.add_child(note)
+		_page.add_child(top)
 	var list := VBoxContainer.new()
 	list.add_theme_constant_override("separation", 10)
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -456,14 +464,14 @@ func guide_titles() -> Array:
 # ------------------------------------------------------------------ REPORT
 
 func _report_page() -> void:
-	var text := _label(hood.t("Tell the staff about a problem: what you did, what you expected, what happened. They see where you were when you sent it. One line; send more for a longer report. /report in chat does the same."),
+	var text := _label(hood.t("Tell the staff about a problem: what you did, what you expected, what happened. They see where you were when you sent it. One line; to add more to your last report, type /reportcontinue and your text in chat. /report in chat does the same."),
 		UITheme.FONT_MD, UITheme.TEXT)
 	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	text.custom_minimum_size = Vector2(560, 0)
 	_page.add_child(text)
 	_report_edit = LineEdit.new()
 	_report_edit.max_length = REPORT_MAX
-	_report_edit.placeholder_text = hood.t("pressed E at my door, expected it to open, it said Locked")
+	_report_edit.placeholder_text = hood.t("pressed F at my door, expected it to open, it said Locked")
 	_report_edit.custom_minimum_size = Vector2(560, 0)
 	_report_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_report_edit.text_submitted.connect(func(_t: String) -> void: _send_report())

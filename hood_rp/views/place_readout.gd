@@ -244,7 +244,8 @@ func pin_hidden(npc: Node) -> bool:
 	return npc != null and is_instance_valid(npc) and npc.has_meta(HIDE_META)
 
 
-## The landmark sources, once per game run (CompassCatalog keeps registered sources in a static list).
+## The landmark sources, each only once (CompassCatalog keeps registered sources in a static list; checked again
+## on every map sync).
 func _register_landmarks() -> void:
 	var have := {}
 	for src: Dictionary in CompassCatalog.all_sources():
@@ -266,6 +267,7 @@ func _register_landmarks() -> void:
 ## One landmark per listed place the game doesn't pin (not owned, so free to lease), at its entrance, while RP is on.
 ## Places leased since, or gone from the table, lose theirs.
 func _sync_landmarks() -> void:
+	_register_landmarks()   # G7: again each pass, so the Public parking pin source is never missing from the list
 	var want := {}
 	if _active() and RealEstate != null and GameState != null:
 		for pid: String in _table():

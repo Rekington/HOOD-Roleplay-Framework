@@ -2,15 +2,21 @@ extends Node
 ## Kit, client side: civilian and kitted modes (server: hood_rp_server modules/kit.gd, feature `kit`; docs/kit.md).
 ## Copyright (c) 2026 Rekington. Shows and asks; the server decides who is kitted.
 ##
-## - Key K (parts/binds.gd "kit") sends kit {op: "toggle"}: kit up when civilian, put the gear away when kitted (only
-##   after the server's wait), stop when kitting. Other menus (the Z radial) call Engine.get_meta(&"hood_rp_kit")
-##   .toggle() and show .menu_label() ("KIT UP", "PUT GEAR AWAY", "STOP KITTING"); .mode() is the local mode.
+## - KIT on the Z menu (views/interact.gd; its only home since J81, K is kept for a vehicle menu) calls
+##   Engine.get_meta(&"hood_rp_kit").toggle(), which sends kit {op: "toggle"}: kit up when civilian, put the gear away
+##   when kitted (only after the server's wait), stop when kitting. The slice shows .menu_label() ("KIT UP", "PUT GEAR
+##   AWAY", "STOP KITTING"); .mode() is the local mode.
 ## - kit_state from the server (your own): mode, seconds left, seconds (this kitting's total, from the weights of the
 ##   gear coming out or going away), the kit down wait (lock_left), and `stow` {"<slot>": id}. The stow
 ##   map goes on your own Player as meta hood_rp_stow, which patches/kit_holstered.gd reads: your own game then shows
 ##   no gun in your hands and fires nothing from a stowed slot (the server refuses it anyway). The hand is redrawn at
 ##   once (the same steps as the game's own holster).
-## - Shared `kit` {"<peer id>": {s: "up" | "kitted" | "down", n: seconds}}:
+## - Suspicion (J2): the server sets the level of a kitted player ("low", "medium", "high", kit_state level) from
+##   what shows on them (worn, in the hands, guns on the body); this view only shows it. Your own: the game's wanted meter at the top of your HUD
+##   shows level_title() in level_color() (DISGUISED - LOW SUSPICION green, INVESTIGATE - MEDIUM SUSPICION amber,
+##   WANTED - HIGH SUSPICION red). Others: WANTED over the name tag when the shared row says w (high); police on duty
+##   also get kit_levels {"<peer id>": level} and see every kitted player's level there.
+## - Shared `kit` {"<peer id>": {s: "up" | "kitted" | "down", n: seconds, w: WANTED shows}}:
 ##     kitted, down: a WANTED label over that player's name tag (a copy of the game's own name tag Label3D, so it
 ##                   follows it into cars and fades with it behind walls, parts/names.gd), in the title font and the
 ##                   red of the game's own wanted meter. The game has no wanted state over other players' heads, so
@@ -26,7 +32,8 @@ extends Node
 ##                   the gear comes out. The cues fit the kitting time (cues()): a short kit (under 2 s, a lone
 ##                   pistol) is one zip and a click; a long one rummages in between.
 ## - Inventory (patches/kit_inventory_helpers.gd on ui/inventory_window.gd): the Kit and Disguise tabs read sets_on(),
-##   sets() and mode() here and call assign(); state_changed tells them to refresh.
+##   sets() and mode() here and call assign() (also the item menu's Set as main set / Set as disguise); state_changed
+##   tells them to refresh.
 ## - HUD (hood.ui.add_hud): while kitting, a centred line and bar ("KITTING UP", "PUTTING GEAR AWAY"). While kitted,
 ##   the game's wanted meter with one line under it: "Gear away in 0:42", then "K: put your gear away".
 ##
@@ -39,11 +46,12 @@ extends Node
 signal state_changed
 
 const SHARE_KEY := "kit"
-const ACTION := &"hood_rp_kit"
 const META := &"hood_rp_kit"
 const STOW_META := &"hood_rp_stow"
 const ARMS_CLIP := &"phone_idle"
 const RED := Color(0.86, 0.16, 0.14)   # the game's own WANTED_TEXT (ui/hud.gd)
+const LEVELS := {"low": "DISGUISED - LOW SUSPICION", "medium": "INVESTIGATE - MEDIUM SUSPICION",
+	"high": "WANTED - HIGH SUSPICION"}
 const ZIP := &"hood_rp_zipper"
 const CLOTH := &"hood_rp_cloth"
 const RUMMAGE := &"dumpster_atm_interact"
@@ -57,7 +65,8 @@ var net: Node
 var _table := {}            # "<peer id>" -> {s, n}
 var _state := {}            # the last kit_state
 var _state_ms := 0          # when it came (ticks ms)
-var _labels := {}           # peer -> Label3D (WANTED)
+var _labels := {}           # peer -> Label3D (WANTED, or the level for police on duty)
+var _police_levels := {}    # "<peer id>" -> level (kit_levels: only sent to police on duty)
 var _posed := {}            # character instance id -> weakref
 var _clips := {}            # character instance id -> clip name
 var _plays := {}            # peer -> {key, start_ms, n, list, next}
@@ -75,6 +84,8 @@ func setup(api, net_in: Node) -> void:
 	process_priority = 100   # after the bodies have animated this frame (like views/hands_up.gd)
 	Engine.set_meta(META, self)
 	net.on("kit_state", _on_state)
+	net.on("kit_levels", func(d: Variant) -> void:
+		_police_levels = (d as Dictionary).duplicate() if d is Dictionary else {})
 	net.shared_changed.connect(func(key: String, value: Variant) -> void:
 		if key == SHARE_KEY:
 			_table = value if value is Dictionary else {})
@@ -82,6 +93,7 @@ func setup(api, net_in: Node) -> void:
 		if not on:
 			_table = {}
 			_state = {}
+			_police_levels = {}
 			_set_stow({})
 			_uncrouch()
 			state_changed.emit())
@@ -118,6 +130,36 @@ func wanted_on() -> bool:
 	return m == "kitted" or m == "down"
 
 
+## Your suspicion level as the server last said ("low", "medium", "high"; "high" while it hasn't said yet).
+func level() -> String:
+	var got := String(_state.get("level", ""))
+	return got if LEVELS.has(got) else "high"
+
+
+## The wanted meter's title for your level.
+func level_title() -> String:
+	return level_title_of(level())
+
+
+## The wanted meter's colour for your level.
+func level_color() -> Color:
+	return level_color_of(level())
+
+
+static func level_title_of(lvl: String) -> String:
+	return String(LEVELS.get(lvl, LEVELS["high"]))
+
+
+## Green, amber (the game's own UITheme GOOD and WARN) or the red of the game's WANTED_TEXT.
+static func level_color_of(lvl: String) -> Color:
+	match lvl:
+		"low":
+			return UITheme.GOOD
+		"medium":
+			return UITheme.WARN
+	return RED
+
+
 ## The line under the wanted meter: the time before you may put your gear away, then the key to do it.
 func wanted_line() -> String:
 	var m := mode()
@@ -129,7 +171,7 @@ func wanted_line() -> String:
 	var left := maxf(float(_state.get("lock_left", 0.0)) - since, 0.0)
 	if left > 0.0:
 		return "Gear away in %s" % _clock(left)
-	return "%s: put your gear away" % _key_text()
+	return "Hold %s, KIT: put your gear away" % _key_text()
 
 
 ## The inventory's Kit and Disguise tabs show (an RP server with kitting on; patches/kit_inventory_helpers.gd).
@@ -137,35 +179,23 @@ func sets_on() -> bool:
 	return net != null and net.active and bool(_state.get("on", false))
 
 
-## Your Kit and Disguise sets as the server last said: {kit: {"<slot>": id}, disguise: {...}}.
+## Your Kit and Disguise sets as the server last said: {kit: {"<slot>": {id, on, wear}}, disguise: {...}}. The server
+## holds those pieces (not your pockets); on: worn now.
 func sets() -> Dictionary:
 	var got: Variant = _state.get("sets", {})
 	return got if got is Dictionary else {}
 
 
-## Puts a piece from your pockets in a Kit or Disguise slot ("" empties it); the server decides.
-func assign(set_name: String, slot: int, id: String) -> void:
-	net.request("kit", {"op": "assign", "set": set_name, "slot": slot, "id": id})
+## Puts a piece from your pockets (pocket slot `index`, -1 for any) into a Kit or Disguise slot, swapping out what it
+## held; id "" takes the slot's piece back to your pockets. The server decides.
+func assign(set_name: String, slot: int, id: String, index := -1) -> void:
+	net.request("kit", {"op": "assign", "set": set_name, "slot": slot, "id": id, "index": index})
 
 
 ## Kit up / put away / stop (the server decides).
 func toggle() -> void:
 	if net.request("kit", {"op": "toggle"}):
 		hood.log_info("kit toggle sent (%s)" % mode(), "hood_rp")
-
-
-func _unhandled_input(event: InputEvent) -> void:
-	if not net.active or not InputMap.has_action(ACTION) or not event.is_action_pressed(ACTION) or event.is_echo():
-		return
-	if UIManager.is_chat_composing() or not UIManager.gameplay_has_focus() or _phone_typing():
-		return
-	get_viewport().set_input_as_handled()
-	toggle()
-
-
-func _phone_typing() -> bool:
-	var keys = Engine.get_meta(&"hood_rp_phone_keys") if Engine.has_meta(&"hood_rp_phone_keys") else null
-	return keys != null and keys.has_method(&"typing") and bool(keys.typing())
 
 
 # ------------------------------------------------------------------ your own state
@@ -231,7 +261,7 @@ func _process(_delta: float) -> void:
 	# WANTED labels
 	for peer: int in _labels.keys():
 		var row: Variant = _table.get(str(peer))
-		if not bodies.has(peer) or not row is Dictionary or not _wanted(row as Dictionary):
+		if not bodies.has(peer) or not row is Dictionary or _shown_level(peer, row as Dictionary) == "":
 			_drop_label(peer)
 	var seen := {}
 	for key: Variant in _table:
@@ -240,8 +270,9 @@ func _process(_delta: float) -> void:
 		if not row is Dictionary or not bodies.has(peer):
 			continue
 		var body: Player = bodies[peer]
-		if _wanted(row as Dictionary) and not body.is_local:
-			_place_label(peer, body)
+		var lvl := _shown_level(peer, row as Dictionary)
+		if lvl != "" and not body.is_local:
+			_place_label(peer, body, lvl)
 		var s := String((row as Dictionary).get("s", ""))
 		if s == "up" or s == "down":
 			_play(peer, body, s, float((row as Dictionary).get("n", 7.0)), now)
@@ -268,7 +299,19 @@ func _process(_delta: float) -> void:
 
 static func _wanted(row: Dictionary) -> bool:
 	var s := String(row.get("s", ""))
-	return s == "kitted" or s == "down"
+	return (s == "kitted" or s == "down") and bool(row.get("w", true))
+
+
+## The level shown over this player's name tag: "high" (WANTED, everyone sees it), the level police on duty were
+## sent, or "" for none.
+func _shown_level(peer: int, row: Dictionary) -> String:
+	var s := String(row.get("s", ""))
+	if s != "kitted" and s != "down":
+		return ""
+	var lvl := String(_police_levels.get(str(peer), ""))
+	if LEVELS.has(lvl):
+		return lvl
+	return "high" if _wanted(row) else ""
 
 
 func _release_all() -> void:
@@ -286,20 +329,25 @@ func _release_all() -> void:
 # ------------------------------------------------------------------ WANTED over the head
 
 ## A WANTED Label3D made from the game's own name tag (size, billboard, outline) in the wanted meter's title font
-## and red.
-func make_wanted_label(tag: Label3D) -> Label3D:
+## and red. lvl low or medium (police on duty only): that level's title and colour.
+func make_wanted_label(tag: Label3D, lvl := "high") -> Label3D:
 	var label := tag.duplicate(0) as Label3D
 	label.name = "HoodRpWanted"
-	label.text = "WANTED"
 	label.set_script(null)
-	label.modulate = RED
+	_style_label(label, lvl)
 	UITheme.apply_label3d(label, true)   # the title font, like the game's own wanted meter
 	label.outline_modulate = Color(0.0, 0.0, 0.0, tag.outline_modulate.a)
 	label.offset = Vector2(tag.offset.x, tag.offset.y + float(tag.font_size) * 1.15)
 	return label
 
 
-func _place_label(peer: int, body: Player) -> void:
+func _style_label(label: Label3D, lvl: String) -> void:
+	label.text = "WANTED" if lvl == "high" or not LEVELS.has(lvl) else level_title_of(lvl)
+	label.modulate = level_color_of(lvl)
+	label.set_meta(&"hood_rp_level", lvl)
+
+
+func _place_label(peer: int, body: Player, lvl := "high") -> void:
 	var tag: Label3D = body.name_tag
 	if tag == null or not is_instance_valid(tag) or tag.get_parent() == null:
 		return
@@ -309,9 +357,11 @@ func _place_label(peer: int, body: Player) -> void:
 		label = got
 	else:
 		_drop_label(peer)
-		label = make_wanted_label(tag)
+		label = make_wanted_label(tag, lvl)
 		tag.get_parent().add_child(label)
 		_labels[peer] = label
+	if String(label.get_meta(&"hood_rp_level", "")) != lvl:
+		_style_label(label, lvl)
 	label.position = tag.position
 	label.visible = tag.visible
 	label.modulate.a = tag.modulate.a
@@ -568,8 +618,8 @@ func _draw_hud(now: int) -> void:
 func _key_text() -> String:
 	var binds = Engine.get_meta(&"hood_rp_binds") if Engine.has_meta(&"hood_rp_binds") else null
 	if binds != null and binds.has_method(&"key_text"):
-		return String(binds.key_text("kit"))
-	return "K"
+		return String(binds.key_text("quick"))
+	return "Z"
 
 
 static func _clock(seconds: float) -> String:

@@ -47,11 +47,12 @@ const ENTRIES := [
 		],
 	},
 	{
-		"glyph": &"workbench", "title": "The HOOD RP menu and your keys", "line": "F3 for you, your keys, a guide and reports", "state": "playable",
+		"glyph": &"workbench", "title": "The HOOD RP menu and your keys", "line": "F5 for you, your keys, a guide and reports", "state": "playable",
 		"works": [
-			"F3 opens the HOOD RP menu: ME, CONTROLS, GUIDE and REPORT.",
-			"ME shows how strangers see you, your description and your card. F5 opens the menu right there.",
-			"CONTROLS lists every HOOD RP key. CHANGE waits for your next key; Esc cancels.",
+			"F5 opens the HOOD RP menu: ME, CONTROLS, GUIDE and REPORT.",
+			"ME shows how strangers see you, your description and your card.",
+			"CONTROLS lists every HOOD RP key. CHANGE waits for your next key or mouse button; Esc cancels.",
+			"Push to talk, radio and aim can be held or toggled. KEY GUIDE shows every key on one page.",
 			"Keys that clash with the game show up red. RESET ALL puts every key back how it came.",
 			"REPORT sends a line to the staff. F8 opens the menu right there.",
 		],
@@ -121,7 +122,7 @@ const ENTRIES := [
 	{
 		"glyph": &"bank", "title": "The bank and your vault", "line": "Talk to the clerk at the bank counter", "state": "playable",
 		"works": [
-			"Talk to the clerk at the bank counter (E) to open your vault, with real inventory slots.",
+			"Talk to the clerk at the bank counter (F) to open your vault, with real inventory slots.",
 			"The phone's Economy app lists what is in your vault, from anywhere (read only).",
 			"The bank refuses guns, ammo, drugs, contraband and unpaid goods.",
 			"Bags keep their contents. Evicted things and lost cases end up here.",
@@ -135,7 +136,7 @@ const ENTRIES := [
 	{
 		"glyph": &"jobs", "title": "Jobs and levels", "line": "Five legal jobs, three levels each", "state": "playable",
 		"works": [
-			"Courier, Electrician, Trash Collector, Locksmith and Cabbie, three tiers each, in the Jobs app.",
+			"Courier, Maintenance, Trash Collector, Locksmith and Cabbie, three tiers each, in the Jobs app.",
 			"Tap a job for its details, your level and your XP.",
 			"Work gives XP; each level opens the next tier and better pay.",
 			"Each tier needs its licence; your first one is free.",
@@ -150,15 +151,15 @@ const ENTRIES := [
 		],
 	},
 	{
-		"glyph": &"wrench", "title": "Electrician and the power grid", "line": "Crafting, and the city's lights", "state": "playable",
+		"glyph": &"wrench", "title": "Maintenance and the power grid", "line": "Crafting, and the city's lights", "state": "playable",
 		"works": [
-			"The Electrician is the city's crafter: buy junk, break it down at the Recycler, build from the parts.",
+			"Maintenance is the city's crafter: buy junk, break it down at the Recycler, build from the parts.",
 			"Junk comes from the pawn shop, the furniture shop and other players on the Market app.",
 			"The Recycler is free for you; glass panes come only from it.",
 			"A street lamp knocked over by a car stays down for everyone until it is fixed.",
-			"Go on duty in the Jobs app with the Trainee Electrician licence.",
-			"On duty, your phone rings for every light that goes down, with a pin on your map.",
-			"Stand by the stump on foot and repair it; you get paid by level and earn XP.",
+			"Go on duty in the Jobs app with the Maintenance Trainee licence.",
+			"On duty, every broken power line gets a marker on your HUD and map until it is fixed.",
+			"Walk up to the pole on foot and press interact to fix it; you get paid by level and earn XP.",
 			"Knocking down lamps in a row gets the police called.",
 			"With you on duty nearby, anyone can use the Recycler machine for a fee to you.",
 		],
@@ -273,10 +274,10 @@ const ENTRIES := [
 		],
 		"testing": [
 			"Nine icons in three rows of three, the same layout on every phone.",
-			"Jobs, Economy, Services, Contacts, Map, Territory, Dark web, Leases and Coming soon.",
+			"Jobs, Economy, Services, Contacts, Map, Vehicles, Dark web, Leases and Coming soon.",
 			"Apps are grouped into sections, each with a line of context.",
 			"The Taxi app is gone: driving lives on the Taxi job in Jobs, asking for a lift in Services.",
-			"Texts and Police live in Contacts, Vehicles in Leases, Careers in Services.",
+			"Texts and Police live in Contacts, Careers in Services.",
 		],
 		"todo": [],
 	},
@@ -338,7 +339,7 @@ const ENTRIES := [
 		"testing": [
 			"Your car is stored when you log off and comes back when you join.",
 			"Stored cars come out at the public parking on Deck Street.",
-			"Leases, Vehicles shows where each car is and its state.",
+			"The Vehicles app shows each car, its plate, where it is and its upgrades.",
 			"Police ticket parked cars; ignore the ticket and the car can be impounded.",
 			"Pay the release fee from the car's screen or Invoices to get it back.",
 		],
@@ -349,7 +350,7 @@ const ENTRIES := [
 		"works": [],
 		"testing": [
 			"The public parking on Deck Street has its own map and compass marker.",
-			"On its bottom floor an attendant (E) lists your stored cars.",
+			"On its bottom floor an attendant (F) lists your stored cars.",
 			"Pick one and it comes out in a free spot, ground floor first, the roof last.",
 			"A car you leave behind when you log off stays out 5 minutes, longer while someone uses it.",
 			"The Vehicles screen in Leases still brings a stored car out by your garage.",
@@ -374,7 +375,7 @@ const ENTRIES := [
 		"works": [],
 		"testing": [
 			"Locksmiths pick street doors, then harder doors, then locked homes, which can trip an alarm.",
-			"The Recycler machine breaks down Electricians' junk and takes Trash Collectors' street bags.",
+			"The Recycler machine breaks down Maintenance workers' junk and takes Trash Collectors' street bags.",
 		],
 		"todo": [],
 	},
@@ -476,7 +477,7 @@ const ENTRIES := [
 		"glyph": &"cash", "title": "The Lucky 14", "line": "The casino downstairs, the city's other side", "state": "testing",
 		"police": false,
 		"works": [
-			"Talk to a cashier (E) to see what they offer.",
+			"Talk to a cashier (F) to see what they offer.",
 		],
 		"testing": [
 			"It carries its right name, the Lucky 14, everywhere.",
@@ -521,7 +522,7 @@ const ENTRIES := [
 		"works": [],
 		"testing": [
 			"Crypto miners: grey cousins of the printer from the Black Market locals, mining coins slowly and quietly.",
-			"They sit in the same racks as printers; press C on a miner to pick which coin it mines.",
+			"They sit in the same racks as printers; right click a miner (hands free) to pick which coin it mines.",
 			"Three coins: KastelKoin, Harbourium and ChromeCoin, traded at the Lucky 14 cashier.",
 			"Coin prices follow the market's daily rhythm, and the more printers run in the city, the more coins are worth.",
 			"An officer who collects a miner's coins seizes them.",
@@ -567,7 +568,7 @@ const ENTRIES := [
 			"Everyone goes down instead of dying, for about 5 minutes.",
 			"Heists keep the game's own rules for going down.",
 			"Only EMS or police on duty can get you up. After a short wait, hold R to give up.",
-			"Going down ends your job, taxi shift and Electrician duty.",
+			"Going down ends your job, taxi shift and Maintenance duty.",
 			"Join EMS from the Police app with a clean record.",
 			"On duty: whites, work apps, a radio, and every downed player rings your phone.",
 			"EMS jobs: treat a patient where they are, or take one across town.",
@@ -712,7 +713,7 @@ const ENTRIES := [
 		"police": false,
 		"works": [], "testing": [],
 		"todo": [
-			"The Territory app on your phone is waiting for this.",
+			"Territory waits in your gang screen (Contacts, Your Gang) as Coming soon.",
 			"Gangs take districts from each other by what they do there.",
 			"A territory page: districts held and what they pay.",
 			"A gang account in the Economy app.",
@@ -750,7 +751,7 @@ const ENTRIES := [
 		"glyph": &"shop", "title": "Shop counters", "line": "Shops run by players", "state": "later",
 		"works": [], "testing": [],
 		"todo": [
-			"Shopkeepers make way for counters: press E to buy from the player who runs the shop.",
+			"Shopkeepers make way for counters: press F to buy from the player who runs the shop.",
 			"The owner sets the stock and the prices; the till keeps selling while they're away.",
 		],
 	},

@@ -38,12 +38,19 @@ const CHECKS := [
 	"character",
 	"phone_layout",
 	"phone_apps",
-	"territory_icon",
+	"vehicles_icon",
 	"pause_players",
 	"server_body_hidden",
 	"kastel_no_build",
 	"announce",
 	"binds",
+	"keys_table",
+	"keys_game_moves",
+	"keys_mouse",
+	"keys_priority",
+	"keys_modes",
+	"keys_aim_patch",
+	"keys_guide",
 	"menu_bind",
 	"menu_opens",
 	"menu_f5_me",
@@ -58,10 +65,14 @@ const CHECKS := [
 	"interact_ring_top",
 	"interact_ring_more",
 	"interact_ring_rules",
+	"interact_ring_frameless",
+	"interact_search_live",
+	"interact_loot_engine",
 	"admin_denied",
 	"admin_mod",
 	"admin_view",
 	"admin_reports",
+	"alert_chat_line",
 	"admin_teleport",
 	"admin_file_route",
 	"voice_hud_idle",
@@ -85,6 +96,8 @@ const CHECKS := [
 	"trash_state",
 	"trash_shift_clock",
 	"trash_bin_refused",
+	"trash_van_stack",
+	"trash_cargo_pack",
 	"cabbie_state",
 	"cabbie_max_price",
 	"cabbie_free_rides",
@@ -92,19 +105,28 @@ const CHECKS := [
 	"cabbie_driver_list",
 	"cabbie_direct_call_refused",
 	"cabbie_no_wage",
+	"cabbie_one_duty",
+	"cabbie_per_fare",
 	"kastelnet_contacts_gone",
 	"kastelnet_crew_gone",
 	"kastelnet_lore",
 	"jobcore_titles",
 	"jobcore_scrap_board",
+	"jobcore_scrap_text",
+	"jobcore_duty_opens",
+	"jobcore_skills",
+	"jobcore_skill_engine",
 	"darkweb_lenny_casino",
 	"darkweb_alert_casino",
 	"darkweb_start_gate",
 	"darkweb_legal_serial", "darkweb_illegal_no_serial", "weapons_careers_rows", "weapons_ladder",
 	"weapons_illegal_not_city", "weapons_darkweb_rows", "weapons_radio_perk", "weapons_shop_catalogue",
 	"weapons_shop_gating", "weapons_specials_need_i1", "weapons_respawn_timer", "weapons_car_pick",
-	"weapons_dealer_pin", "weapons_blackmarket_pin",
+	"weapons_dealer_pin", "weapons_blackmarket_pin", "weapons_legal_crowd", "weapons_underground_only",
 	"skate_catalogue", "skate_gating", "skate_shop_price",
+	"clothing_rule", "clothing_table", "clothing_shop_price",
+	"pawnbox_engine", "pawnbox_away", "pawnbox_put_away",
+	"invcols_engine", "invcols_layout", "invcols_hud", "invcols_window", "invcols_select6",
 	"economy_categories",
 	"economy_invoices",
 	"economy_vault_refused",
@@ -112,10 +134,13 @@ const CHECKS := [
 	"economy_bank_clerk",
 	"economy_stocks",
 	"economy_bank_read_only",
+	"economy_provenance",
+	"economy_bank_leads",
 	"atm_patch_live",
 	"atm_balance_server",
 	"atm_refused",
 	"banker_options",
+	"banker_command_words",
 	"banker_legal_clean",
 	"banker_cross_refused",
 	"banker_teller_amount",
@@ -125,17 +150,34 @@ const CHECKS := [
 	"parking_bring_refused",
 	"parking_bottom_first",
 	"parking_away_rules",
+	"parking_attendant_ground",
+	"parking_clear_of_attendant",
+	"parking_phone_cars",
+	"parking_phone_no_bring",
 	"power_state",
 	"power_repair_refused_off_duty",
 	"power_lamps_seen",
 	"admin_licence",
 	"power_duty_toggle",
+	"power_fix_prompt",
 	"admin_licence_take",
 	"case_bind",
 	"case_items",
 	"case_list",
 	"case_open_refused",
 	"case_hire_self",
+	"case_locks",
+	"case_buy_hardware",
+	"case_store_away",
+	"case_deliver_refused",
+	"case_deliveries_state",
+	"case_rig_engine",
+	"case_rig_list",
+	"case_pack_refused",
+	"case_lock_refused",
+	"case_gift_refused",
+	"case_card_reader_self",
+	"case_card_pin_short",
 	"surrender_hold",
 	"surrender_move_refused",
 	"surrender_pull_back",
@@ -151,19 +193,27 @@ const CHECKS := [
 
 	"underground_banker_entries",
 	"underground_stash_refused",
+	"underground_stash_buy_refused",
 	"underground_phone_refused",
 	"printers_tick_interval", "printers_per_tick", "printers_running_count", "printers_no_pops", "stocks_banker_entry",
-	"stocks_state", "stocks_engine", "stocks_trade_refused_away", "crypto_banker_entry", "crypto_items",
-	"crypto_miner_tick", "crypto_coin_key", "crypto_state", "crypto_engine", "crypto_trade_refused_away",
-	"kastelapp_swap", "kastelapp_stash", "kastelapp_exchange", "kastelapp_views", "kastelapp_stocks",
-	"kastelapp_stocks_engine",
+	"stocks_state", "stocks_engine", "stocks_trade_refused_away", "stocks_phone_section", "stocks_window", "crypto_banker_entry", "crypto_items",
+	"crypto_miner_tick", "crypto_coin_key", "crypto_devalue_key", "crypto_state", "crypto_engine", "crypto_network_live", "crypto_trade_refused_away",
+	"kastelapp_unlock", "kastelapp_swap", "kastelapp_stash", "kastelapp_exchange", "kastelapp_views", "kastelapp_supply_network", "kastelapp_stocks",
+	"kastelapp_stocks_engine", "kastelapp_stocks_orders",
 	"contraband_client_sort", "contraband_server",
-	"phonesnap_entry", "phonesnap_confirm", "phonesnap_server", "itemfacts_server", "itemfacts_lines",
+	"phonesnap_entry", "phonesnap_confirm", "phonesnap_server", "phoneitem_escape_order", "phoneitem_build_prompt", "itemfacts_server", "itemfacts_lines",
 	"itemfacts_tooltip", "itemfacts_prompt_split",
-	"kit_bind", "kit_patch_live", "kit_server", "kit_round_trip",   # round trip leaves the tester kitted
-	"heistdoors_table", "heistdoors_sealed",
+	"kit_bind", "kit_patch_live", "kit_server", "kit_item_menu", "kit_round_trip",   # round trip kits up and straight back down (J2: no lock before combat)
+	"heistdoors_table", "heistdoors_sealed", "heistdoors_no_printers",
+	"leasesetup_engine", "leasesetup_refused", "leasesetup_view",   # J71 lease setups, J28 rigs 80/20
+	"npcexits_edges", "npcexits_on_road",
+	"idcard_licence_card", "idcard_licence_show_alone", "idcard_licence_window",
+	"tilt_bind", "tilt_rules", "tilt_patch_live", "tilt_steps", "tilt_engine",   # J80 built tilt (parts/selftest_tilt.gd)
 	"atm_withdraw",   # last: run_tester.py brings us beside an ATM
 	"banker_show_vault",   # after it: run_tester.py brings us to a Lucky 14 cashier
+	"banker_stash_window",   # J65: still at the cashier, the Stash window opens from its answer
+	"banker_crypto_talk",   # J64: the cashier's coin talk (banker_try, needs no position)
+	"banker_back_up",   # last: brings us back up top from the Lucky 14 cashier
 ]
 ## --hood-rp-selftest-mode=officer: the tester's account is police (run_tester.py --officer put it on the roster as a
 ## Lieutenant); the police_* checks (parts/selftest_police.gd) test duty at the bank, then leave us standing there so
@@ -175,6 +225,8 @@ const OFFICER_CHECKS := [
 	"police_car_refused_away",
 	"police_duty_bank",
 	"police_gear_serials",
+	"police_dispatch_place_only",
+	"police_shoplift_restock",
 	"police_incident_logged",
 	"police_app_sections",
 	"police_jobs_done_hidden",
@@ -184,14 +236,19 @@ const OFFICER_CHECKS := [
 	"police_car_gone_off_duty",
 	"economy_bank_clerk",
 	"economy_stocks",
+	"economy_bank_leads",
 	"stocks_round_trip",
+	"stocks_short_round_trip",
 	"crypto_police_hidden",
 	"kastelapp_police",
 	"officer_phone",
 	"interact_radial_player",
+	"idcard_licence_card", "idcard_licence_window",
 	"interact_ring_top",
 	"interact_ring_more",
 	"interact_ring_rules",
+	"interact_search_live",
+	"interact_loot_engine",
 	"services_app",
 	"services_panic",
 	"services_end_reason",
@@ -214,6 +271,8 @@ const OFFICER_CHECKS := [
 	"weapons_car_pick",
 	"weapons_dealer_pin",
 	"weapons_blackmarket_pin",
+	"weapons_legal_crowd",
+	"weapons_underground_only",
 	"skate_catalogue",
 	"skate_gating",
 	"voice_hud_idle",
@@ -232,47 +291,56 @@ const OFFICER_CHECKS := [
 	"call_states",
 ]
 ## Checks that make no sense once the join failed.
-const NEEDS_JOIN := ["rp_active", "character", "phone_layout", "phone_apps", "territory_icon", "pause_players",
+const NEEDS_JOIN := ["rp_active", "character", "phone_layout", "phone_apps", "vehicles_icon", "pause_players",
 	"server_body_hidden", "kastel_no_build", "announce", "officer_phone", "admin_denied", "admin_mod", "admin_view",
-	"admin_reports", "admin_teleport", "admin_file_route", "interact_radial_player", "interact_phone_rows",
-	"interact_ring_top", "interact_ring_more", "interact_ring_rules",
+	"admin_reports", "alert_chat_line", "admin_teleport", "admin_file_route", "interact_radial_player", "interact_phone_rows",
+	"interact_ring_top", "interact_ring_more", "interact_ring_rules", "interact_ring_frameless",
+	"interact_search_live", "interact_loot_engine",
 	"voice_node_rpcs", "voice_echo_near", "voice_echo_far", "voice_hud_idle", "voice_caps", "radio_channels_by_duty",
 	"radio_echo", "radio_tx_refused", "call_self_refused", "call_no_answer", "voice_hud_talking", "radio_hud_callsign",
 	"call_states", "plate_lookup_refused_civilian", "plate_assigned", "plate_lookup_officer", "trash_state",
-	"trash_shift_clock", "trash_officer_refused", "trash_bin_refused", "cabbie_state", "cabbie_max_price",
+	"trash_shift_clock", "trash_officer_refused", "trash_bin_refused", "trash_van_stack", "trash_cargo_pack", "cabbie_state", "cabbie_max_price",
 	"cabbie_free_rides",
 	"cabbie_duty_refused", "cabbie_driver_list", "cabbie_direct_call_refused", "cabbie_no_wage",
-	"cabbie_officer_refused", "kastelnet_contacts_gone", "kastelnet_crew_gone", "kastelnet_lore", "jobcore_titles",
-	"jobcore_scrap_board", "economy_categories", "economy_invoices", "power_state", "power_repair_refused_off_duty",
-	"power_lamps_seen", "admin_licence", "power_duty_toggle", "admin_licence_take", "power_duty_refused_officer",
-	"case_bind", "case_items", "case_list", "case_open_refused", "case_hire_self", "police_duty_bank",
-	"police_gear_serials", "police_own_item_kept", "police_gear_taken", "police_hammer_no_superior",
+	"cabbie_officer_refused", "cabbie_one_duty", "cabbie_per_fare", "kastelnet_contacts_gone", "kastelnet_crew_gone", "kastelnet_lore", "jobcore_titles",
+	"jobcore_scrap_board", "jobcore_scrap_text", "jobcore_duty_opens", "jobcore_skills", "jobcore_skill_engine", "economy_categories", "economy_invoices",
+	"power_state", "power_repair_refused_off_duty", "power_lamps_seen", "admin_licence", "power_duty_toggle", "power_fix_prompt", "admin_licence_take",
+	"power_duty_refused_officer",
+	"case_bind", "case_items", "case_list", "case_open_refused", "case_hire_self", "case_locks", "case_buy_hardware",
+	"case_store_away", "case_deliver_refused", "case_deliveries_state", "case_rig_engine", "case_rig_list",
+	"case_pack_refused", "case_lock_refused", "case_gift_refused", "case_card_reader_self", "case_card_pin_short",
+	"police_duty_bank",
+	"police_gear_serials", "police_dispatch_place_only", "police_shoplift_restock", "police_own_item_kept", "police_gear_taken", "police_hammer_no_superior",
 	"police_car_gone_off_duty", "surrender_hold", "surrender_move_refused",
 	"surrender_pull_back", "surrender_release", "menu_opens", "economy_vault_refused", "economy_vault_list",
-	"economy_bank_clerk", "economy_stocks", "economy_bank_read_only", "underground_banker_entries", "underground_stash_refused", "underground_phone_refused",
-	"darkweb_lenny_casino", "darkweb_alert_casino", "darkweb_start_gate", "darkweb_legal_serial",
+	"economy_bank_clerk", "economy_stocks", "economy_bank_read_only", "economy_provenance", "economy_bank_leads", "underground_banker_entries", "underground_stash_refused",
+	"underground_stash_buy_refused", "underground_phone_refused", "darkweb_lenny_casino", "darkweb_alert_casino", "darkweb_start_gate", "darkweb_legal_serial",
 	"darkweb_illegal_no_serial", "plate_world_car",
 	"plate_world_lookup_officer", "police_car_refused_away", "police_incident_logged", "police_app_sections",
 	"police_jobs_done_hidden", "kidnap_hands_walk_only", "kidnap_grab_refused", "kidnap_grab_far_refused",
 	"kidnap_release", "call_contacts_sections", "call_texts_no_calls", "call_gang_no_number", "call_firmware_count",
 	"interact_no_self", "menu_f5_me", "services_app", "services_achievements", "services_panic", "services_end_reason",
 	"bodybag_state", "bodybag_rules", "bodybag_refused_civilian", "bodybag_officer_no_body", "parking_pin", "parking_attendant",
-	"parking_cars", "parking_bring_refused", "parking_bottom_first", "parking_away_rules", "weapons_careers_rows", "weapons_ladder", "weapons_illegal_not_city",
+	"parking_cars", "parking_bring_refused", "parking_bottom_first", "parking_away_rules", "parking_attendant_ground", "parking_clear_of_attendant", "parking_phone_cars",
+	"parking_phone_no_bring", "weapons_careers_rows", "weapons_ladder", "weapons_illegal_not_city",
 	"weapons_darkweb_rows", "weapons_police_refused", "weapons_radio_perk", "weapons_shop_catalogue",
-	"weapons_shop_gating", "weapons_specials_need_i1", "weapons_respawn_timer", "weapons_car_pick", "weapons_dealer_pin", "weapons_blackmarket_pin", "skate_catalogue", "skate_gating",
-	"skate_shop_price", "printers_tick_interval",
+	"weapons_shop_gating", "weapons_specials_need_i1", "weapons_respawn_timer", "weapons_car_pick", "weapons_dealer_pin", "weapons_blackmarket_pin", "weapons_legal_crowd", "weapons_underground_only", "skate_catalogue", "skate_gating",
+	"skate_shop_price", "clothing_rule", "clothing_table", "clothing_shop_price", "pawnbox_engine", "pawnbox_away",
+	"pawnbox_put_away", "invcols_engine", "invcols_layout", "invcols_hud", "invcols_window", "invcols_select6", "printers_tick_interval",
 	"printers_per_tick", "printers_running_count", "printers_no_pops", "stocks_banker_entry", "stocks_state",
-	"stocks_engine", "stocks_trade_refused_away", "stocks_round_trip", "crypto_banker_entry", "crypto_items",
-	"crypto_miner_tick", "crypto_state", "crypto_engine", "crypto_trade_refused_away", "crypto_police_hidden",
+	"stocks_engine", "stocks_trade_refused_away", "stocks_phone_section", "stocks_window", "stocks_round_trip", "stocks_short_round_trip", "crypto_banker_entry", "crypto_items",
+	"crypto_miner_tick", "crypto_state", "crypto_engine", "crypto_network_live", "crypto_trade_refused_away", "crypto_police_hidden",
 	"contraband_client_sort", "contraband_server", "phonesnap_entry", "phonesnap_confirm", "phonesnap_server",
-	"itemfacts_server", "itemfacts_lines", "itemfacts_tooltip", "crypto_coin_key", "kastelapp_swap", "kastelapp_stash",
-	"kastelapp_exchange", "kastelapp_views", "kastelapp_stocks", "kastelapp_stocks_engine", "kastelapp_police",
+	"itemfacts_server", "itemfacts_lines", "itemfacts_tooltip", "crypto_coin_key", "crypto_devalue_key", "kastelapp_unlock", "kastelapp_swap", "kastelapp_stash",
+	"kastelapp_exchange", "kastelapp_views", "kastelapp_supply_network", "kastelapp_stocks", "kastelapp_stocks_engine", "kastelapp_stocks_orders", "kastelapp_police",
 	"atm_patch_live", "atm_balance_server", "atm_refused", "atm_withdraw",
-	"kit_bind", "kit_patch_live", "kit_server", "kit_round_trip", "banker_options", "banker_legal_clean",
-	"banker_cross_refused", "banker_teller_amount", "banker_show_vault"]
+	"kit_bind", "kit_patch_live", "kit_server", "kit_item_menu", "kit_round_trip",
+	"tilt_bind", "tilt_rules", "tilt_patch_live", "tilt_steps", "tilt_engine", "banker_options",
+	"banker_command_words", "banker_legal_clean", "banker_cross_refused", "banker_teller_amount", "banker_show_vault",
+	"banker_stash_window", "banker_crypto_talk", "banker_back_up", "leasesetup_engine", "leasesetup_refused", "leasesetup_view"]
 ## Checks that live in another piece (parts/selftest_voice.gd, selftest_radio.gd, selftest_calls.gd): name prefix to
 ## the forwarder that runs them. voice_caps stays the last voice check, it uses up the server's voice rate cap.
-const FORWARDED := {"voice_": "_voice_check", "radio_": "_radio_check", "call_": "_calls_check", "plate_": "_plates_check", "trash_": "_trash_check", "cabbie_": "_taxi_check", "kastelnet_": "_kastelnet_check", "jobcore_": "_jobcore_check", "economy_": "_economy_check", "power_": "_power_check", "case_": "_cases_check", "police_": "_police_check", "surrender_": "_surrender_check", "kidnap_": "_kidnap_check", "menu_": "_menu_check", "interact_": "_interact_check", "underground_": "_underground_check", "darkweb_": "_darkweb_check", "services_": "_services_check", "bodybag_": "_bodybag_check", "parking_": "_parking_check", "weapons_": "_licences_check", "printers_": "_printers_check", "stocks_": "_stocks_check", "crypto_": "_crypto_check", "contraband_": "_contraband_check", "phonesnap_": "_phonesnap_check", "itemfacts_": "_itemfacts_check", "kastelapp_": "_kastelapp_check", "atm_": "_atm_check", "skate_": "_skate_check", "kit_": "_kit_check", "heistdoors_": "_heistdoors_check", "banker_": "_bankers_check"}
+const FORWARDED := {"voice_": "_voice_check", "radio_": "_radio_check", "call_": "_calls_check", "plate_": "_plates_check", "trash_": "_trash_check", "cabbie_": "_taxi_check", "kastelnet_": "_kastelnet_check", "jobcore_": "_jobcore_check", "economy_": "_economy_check", "power_": "_power_check", "case_": "_cases_check", "police_": "_police_check", "surrender_": "_surrender_check", "kidnap_": "_kidnap_check", "menu_": "_menu_check", "interact_": "_interact_check", "underground_": "_underground_check", "darkweb_": "_darkweb_check", "services_": "_services_check", "bodybag_": "_bodybag_check", "parking_": "_parking_check", "weapons_": "_licences_check", "printers_": "_printers_check", "stocks_": "_stocks_check", "crypto_": "_crypto_check", "contraband_": "_contraband_check", "phonesnap_": "_phonesnap_check", "phoneitem_": "_phonesnap_check", "itemfacts_": "_itemfacts_check", "kastelapp_": "_kastelapp_check", "atm_": "_atm_check", "skate_": "_skate_check", "clothing_": "_clothing_check", "pawnbox_": "_pawnbox_check", "invcols_": "_invcols_check", "kit_": "_kit_check", "heistdoors_": "_heistdoors_check", "npcexits_": "_npcexits_check", "banker_": "_bankers_check", "idcard_": "_idcard_check", "keys_": "_keys_check", "leasesetup_": "_leasesetups_check", "tilt_": "_tilt_check"}
 ## Admin checks run_tester.py takes part in: it watches the mods log for "admin step <token> <step> [args]" lines and
 ## then edits rp_admin/staff.json (staff_mod, unstaff) or writes an admin_*.json command file (bring, file_announce,
 ## file_ban). It also checks the server log for the admin_refused / admin_action / admin_command rows afterwards.
@@ -281,9 +349,11 @@ const KEYS_WINDOW := &"hood_rp_keys"
 ## The nine icons the RP phone is designed to show (views/phone_layout.gd header). Reported next to the set the
 ## layout's own rules give.
 ## 2026-12-11: Territory took the Taxi icon's slot (the Taxi app is gone: driving in Jobs, a lift in Services).
-const DESIGN_NINE := ["jobs", "hood_rp_economy", "hood_rp_stats", "hood_rp_contacts", "map", "hood_rp_territory",
+## J3 (2026-12-14): Vehicles took that slot; Territory is a Coming soon row in Contacts, Your Gang.
+const DESIGN_NINE := ["jobs", "hood_rp_economy", "hood_rp_stats", "hood_rp_contacts", "map", "hood_rp_vehicles",
 	"hood_rp_darkweb", "hood_rp_leases", "hood_rp_soon"]
 const TAXI_APP := "hood_rp_taxi"
+const VEHICLES_APP := "hood_rp_vehicles"
 const TERRITORY_APP := "hood_rp_territory"
 const RP_CHAR_WINDOW := &"hood_rp_char_create"
 const GAME_CREATOR := &"character_creator"
@@ -708,46 +778,59 @@ func _check_phone_apps() -> Dictionary:
 	return _pass("%d app pages opened%s" % [rows.size(), (", skipped " + ", ".join(skipped)) if not skipped.is_empty() else ""], data)
 
 
-## The Taxi app is gone (2026-12-11): on RP the game's Taxi icon is hidden, no hood_rp_taxi page is registered, and
-## the Territory icon sits in that slot and opens its placeholder page. While a restrict list (police on duty) leaves
-## Territory out, only the Taxi half is checked.
-func _check_territory_icon() -> Dictionary:
+## The Taxi app is gone (2026-12-11): on RP the game's Taxi icon is hidden and no hood_rp_taxi page is registered.
+## J3 (2026-12-14): the Vehicles icon sits in that slot and opens its page; no Territory icon or page is left, and
+## Territory waits in Contacts, Your Gang (contacts.gd GANG_SOON). While a restrict list (police on duty) leaves
+## Vehicles out, its icon half is skipped.
+func _check_vehicles_icon() -> Dictionary:
 	var phone: Object = _phone()
 	var layout: Object = _layout()
 	if phone == null or layout == null or phone.get(&"_apps_box") == null:
 		return _fail("no built phone or no layout")
 	var taxi := _icon_of(phone, "taxi") as CanvasItem
-	var icon := _icon_of(phone, TERRITORY_APP) as BaseButton
+	var territory := _icon_of(phone, TERRITORY_APP) as CanvasItem
+	var icon := _icon_of(phone, VEHICLES_APP) as BaseButton
 	var allowed: Variant = layout.get(&"_allowed")
-	var restricted: bool = allowed is Array and not (allowed as Array).is_empty() 		and not (allowed as Array).has(TERRITORY_APP)
+	var restricted: bool = allowed is Array and not (allowed as Array).is_empty() \
+		and not (allowed as Array).has(VEHICLES_APP)
+	var contacts: Object = Engine.get_meta(&"hood_rp_contacts") if Engine.has_meta(&"hood_rp_contacts") else null
+	var soon: Variant = (contacts.get_script() as Script).get_script_constant_map().get("GANG_SOON") \
+		if contacts != null else null
 	var data := {"taxi_icon_visible": taxi != null and taxi.visible, "taxi_app_registered": hood.phone.apps.has(TAXI_APP),
-		"territory_icon": icon != null, "territory_visible": icon != null and icon.visible, "restricted": restricted}
+		"territory_icon_visible": territory != null and territory.visible,
+		"territory_app_registered": hood.phone.apps.has(TERRITORY_APP),
+		"vehicles_icon": icon != null, "vehicles_visible": icon != null and icon.visible, "restricted": restricted,
+		"gang_soon": soon}
 	var problems: Array = []
 	if bool(data["taxi_icon_visible"]):
 		problems.append("the game's Taxi icon shows on RP")
 	if bool(data["taxi_app_registered"]):
 		problems.append("a %s page is still registered" % TAXI_APP)
+	if bool(data["territory_icon_visible"]) or bool(data["territory_app_registered"]):
+		problems.append("Territory is still an app on the phone")
+	if contacts != null and not (soon is Array and str(soon).contains("Territory")):
+		problems.append("no Territory row in Contacts, Your Gang (contacts.gd GANG_SOON)")
 	if not restricted:
 		if icon == null:
-			problems.append("no Territory icon in the grid")
+			problems.append("no Vehicles icon in the grid")
 		elif not icon.visible:
-			problems.append("the Territory icon is hidden")
+			problems.append("the Vehicles icon is hidden")
 		else:
 			phone.call(&"show_page", &"menu")
 			await _frames(2)
 			icon.pressed.emit()
 			await _frames(4)
 			var on_page := String(phone.get(&"_page"))
-			var page: Control = phone.call(&"mod_page", TERRITORY_APP)
+			var page: Control = phone.call(&"mod_page", VEHICLES_APP)
 			data["phone_page"] = on_page
-			data["territory_children"] = page.get_child_count() if page != null else 0
-			if on_page != "mod:" + TERRITORY_APP or page == null or not page.visible:
-				problems.append("the Territory icon opened %s" % on_page)
+			data["vehicles_children"] = page.get_child_count() if page != null else 0
+			if on_page != "mod:" + VEHICLES_APP or page == null or not page.visible:
+				problems.append("the Vehicles icon opened %s" % on_page)
 			phone.call(&"show_page", &"menu")
 	if not problems.is_empty():
 		return _fail("; ".join(problems), data)
-	return _pass("Taxi icon hidden, no Taxi app%s" % ("; Territory opens its page" if not restricted
-		else "; Territory left out by the restrict list"), data)
+	return _pass("Taxi icon hidden, no Taxi or Territory app, Territory in Your Gang%s" % ("; Vehicles opens its page"
+		if not restricted else "; Vehicles left out by the restrict list"), data)
 
 
 func _check_pause_players() -> Dictionary:
@@ -882,7 +965,7 @@ func _announce_seen(from: int) -> bool:
 ## gone (not greyed) and the Police icon in its slot, nothing locked. On duty: the same nine icons, only
 ## views/police.gd ON_DUTY_APPS open, every other icon greyed out and locked ("Off duty only."), the police look.
 ## Both: no illegal icon, no KASTEL Network or Your Gang row in Contacts, no Kastel row in Recent, no illegal Coming
-## soon entry or line, Territory's Dark web hint hidden, and the server sends no Kastel thread, Dark web or heist
+## soon entry or line, and the server sends no Kastel thread, Dark web or heist
 ## content, no Kastel text thread and no crime numbers. run_tester.py --officer made this account an officer with an
 ## rp_admin police file; here it goes on duty like the app's Duty switch does, then off again.
 func _check_officer_phone() -> Dictionary:
@@ -1035,11 +1118,6 @@ func _illegal_rows(layout: Object, when: String) -> Dictionary:
 		data["soon_illegal"] = bad_soon
 		if not bad_soon.is_empty():
 			problems.append("%s: Coming soon shows illegal content: %s" % [when, "; ".join(bad_soon)])
-	# Territory: its gang and Dark web hint hidden
-	for hint: Variant in layout.get(&"_territory_hints"):
-		if hint is CanvasItem and is_instance_valid(hint) and (hint as CanvasItem).visible:
-			problems.append("%s: Territory shows its Dark web hint" % when)
-			break
 	# the server: no Kastel thread, Dark web, heist, Kastel text or crime content for police
 	_last_msg.clear()
 	net.request("kastel_thread", {})
@@ -1086,7 +1164,7 @@ func _visible_order(phone: Object) -> Array:
 # ------------------------------------------------------------------ keys and admin (voice_radio_admin.md part C)
 
 ## parts/binds.gd: every hood_rp_* action is in the InputMap; hood_rp_quick (the Z radial) is bound, to Z by default;
-## a binds.json that puts hood_rp_quick on E (the game's interact) logs a clash and keeps Z; ids that are not in
+## a binds.json that puts hood_rp_quick on the game's interact key (F since J81) logs a clash and keeps Z; ids not in
 ## ACTIONS (old_menu, and vault, F6 until 2026-12-10: the vault opens at the bank clerk now) are ignored and
 ## hood_rp_vault is not in the InputMap; the KEYS window builds. The player's own binds.json is put back afterwards.
 func _check_binds() -> Dictionary:
@@ -1114,7 +1192,13 @@ func _check_binds() -> Dictionary:
 	var f := FileAccess.open(file, FileAccess.WRITE)
 	if f == null:
 		return _fail("cannot write %s" % file)
-	f.store_string(JSON.stringify({"hood_rp_quick": "E", "old_menu": "Q", "vault": "J"}))
+	var interact_event: Variant = GameConfig.action_event("interact") if GameConfig.has_method(&"action_event") else null
+	var interact_key := "F"
+	if interact_event is InputEventKey:
+		var ik := interact_event as InputEventKey
+		interact_key = OS.get_keycode_string(ik.physical_keycode if ik.physical_keycode != KEY_NONE else ik.keycode)
+	f.store_string(JSON.stringify({"hood_rp_quick": interact_key, "old_menu": "Q", "vault": "J", "_game_keys": 1,
+		"_defaults": 2}))
 	f.close()
 	binds.call(&"load_binds")
 	var quick_key := int(binds.call(&"key_of", "quick"))
@@ -1125,7 +1209,7 @@ func _check_binds() -> Dictionary:
 	var logged := ""
 	var lines := _mod_log_lines()
 	for i in range(lines_before, lines.size()):
-		if lines[i].contains("binds.json: quick on E clashes with"):
+		if lines[i].contains("binds.json: quick on %s clashes with" % interact_key):
 			logged = lines[i]
 	# put the player's file back
 	if had:
@@ -1164,14 +1248,14 @@ func _check_binds() -> Dictionary:
 	if refused.filter(func(r: Dictionary) -> bool: return r["id"] == "quick" and (r["with"] as Array).has("interact")).is_empty():
 		problems.append("no clash of quick with interact recorded: %s" % str(refused))
 	if logged == "":
-		problems.append("no 'binds.json: quick on E clashes with' log line")
+		problems.append("no 'binds.json: quick on %s clashes with' log line" % interact_key)
 	if not keys_open:
 		problems.append("the KEYS window did not open")
 	if not problems.is_empty():
 		return _fail("; ".join(problems), data)
 	var clash_row: Dictionary = refused.filter(func(r: Dictionary) -> bool: return r["id"] == "quick")[0]
-	return _pass("%d actions in the InputMap; quick on %s; E for quick clashed with %s and Z was kept; unknown id ignored; KEYS window built" % [
-		keys.size(), OS.get_keycode_string(quick_now), ", ".join(PackedStringArray(clash_row["with"]))], data)
+	return _pass("%d actions in the InputMap; quick on %s; %s for quick clashed with %s and Z was kept; unknown id ignored; KEYS window built" % [
+		keys.size(), OS.get_keycode_string(quick_now), interact_key, ", ".join(PackedStringArray(clash_row["with"]))], data)
 
 
 ## Not staff: give_cash is refused, admin_me has no role (run_tester.py checks the server's admin_refused row).
@@ -1310,6 +1394,18 @@ func _check_admin_reports() -> Dictionary:
 		return _fail("our report row has no position", data)
 	var id := String(row["id"])
 	data["report_id"] = id
+	# J74: a second /report is its own report; /reportcontinue then lands in that second report's thread
+	await _wait_seconds(16.0)
+	UIManager.submit_player_chat("/report second " + _announce_token)
+	var second := await _report_row("second " + _announce_token)
+	await _wait_seconds(16.0)
+	UIManager.submit_player_chat("/reportcontinue more " + _announce_token)
+	var more := await _report_row("more " + _announce_token)
+	data.merge({"second": second, "more": more}, true)
+	if second.is_empty() or String(second.get("thread", "")) == id or String(second.get("thread", "")) != String(second.get("id", "")):
+		return _fail("a second /report did not start its own report", data)
+	if more.is_empty() or String(more.get("thread", "")) != String(second.get("id", "")):
+		return _fail("/reportcontinue did not join the latest report's thread", data)
 	var handled := await _admin("report_handled", {"id": id, "reason": "tester check"})
 	var again := await _admin("reports_list")
 	var marked := false
@@ -1322,6 +1418,45 @@ func _check_admin_reports() -> Dictionary:
 	if not marked:
 		return _fail("reports_list does not show #%s as handled" % id, data)
 	return _pass("report #%s listed with position %s, then marked handled" % [id, str(row["position"])], data)
+
+
+## The reports_list row whose text contains `part` ({} after 15 s).
+func _report_row(part: String) -> Dictionary:
+	var found := {}
+	for i in 8:
+		var list := await _admin("reports_list")
+		for r: Variant in list.get("rows", []):
+			if r is Dictionary and String(r.get("text", "")).contains(part):
+				found = r
+				break
+		if not found.is_empty():
+			break
+		await _wait_seconds(1.5)
+	return found
+
+
+## J10: a pop up is also a line in this player's chat: marked as a notice, written once for a repeat within a few
+## seconds, and written again after the gap.
+func _check_alert_chat_line() -> Dictionary:
+	var notes: Object = Engine.get_meta(&"hood_rp_alerts") if Engine.has_meta(&"hood_rp_alerts") else null
+	var chat: Variant = UIManager.get(&"_chat")
+	if notes == null or chat == null:
+		return _skip("no alerts part or no chat HUD here")
+	var line := "chat copy check " + (_announce_token if _announce_token != "" else str(Time.get_ticks_msec()))
+	var first: bool = bool(notes.call(&"chat_line", line, 2))
+	var again: bool = bool(notes.call(&"chat_line", line, 2))
+	var count := 0
+	for t: String in chat.get(&"_line_texts"):
+		if t.contains(line):
+			count += 1
+	var data := {"first": first, "again": again, "count": count}
+	if not first or count < 1:
+		return _fail("the notice never reached the chat history", data)
+	if again or count != 1:
+		return _fail("the same notice was written twice (%d lines)" % count, data)
+	if not (chat as Object).call(&"has_text", "[Notice] " + line):
+		return _fail("the chat line is not marked as a notice", data)
+	return _pass("one marked notice line, the repeat skipped", data)
 
 
 ## run_tester.py writes admin_tester_bring.json {"action": "bring", "target": us, "at": [x, y, z]}: our body must
@@ -1367,8 +1502,8 @@ func _check_admin_file_route() -> Dictionary:
 
 
 ## Staff licences (admin_actions licence_give / licence_take): run_tester.py writes a licence_give file with role mod
-## (must fail: admin and owner only), then one with role admin for TEST_LICENCE (Trainee Electrician), so the
-## electrician duty check after this one runs for real. careers_state must then show it held.
+## (must fail: admin and owner only), then one with role admin for TEST_LICENCE (Maintenance Trainee), so the
+## Maintenance duty check after this one runs for real. careers_state must then show it held.
 const TEST_LICENCE := "scrap_1"
 
 
@@ -1494,6 +1629,11 @@ func _power_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_power", check)
 
 
+## parts/selftest_leasesetups.gd (J71 lease setups, J28 rigs back to the vault at 80/20).
+func _leasesetups_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_leasesetups", check)
+
+
 ## parts/selftest_cases.gd.
 func _cases_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_cases", check)
@@ -1578,6 +1718,16 @@ func _heistdoors_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_heistdoors", check)
 
 
+## parts/selftest_npcexits.gd (J83: NPCs come in and leave by two road ends at the map's edge).
+func _npcexits_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_npcexits", check)
+
+
+## parts/selftest_idcard.gd (J2b, the licence card of views/id_card.gd).
+func _idcard_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_idcard", check)
+
+
 ## parts/selftest_contraband.gd (printers and miners as Black Market contraband, police seizures).
 func _contraband_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_contraband", check)
@@ -1601,6 +1751,31 @@ func _licences_check(check: String) -> Dictionary:
 ## parts/selftest_skate.gd (the skateboard paywall, H5).
 func _skate_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_skate", check)
+
+
+## parts/selftest_clothing.gd (the clothing price rule, J12).
+func _clothing_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_clothing", check)
+
+
+## parts/selftest_pawnbox.gd (the pawn box, J8).
+func _pawnbox_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_pawnbox", check)
+
+
+## parts/selftest_tilt.gd (J80: built tilt, the build ghost tilted on its axes).
+func _tilt_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_tilt", check)
+
+
+## parts/selftest_keys.gd (J81: the key redesign, mouse binds, game key moves, priority, hold or toggle, key guide).
+func _keys_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_keys", check)
+
+
+## parts/selftest_invcols.gd (the sixth inventory column, J82).
+func _invcols_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_invcols", check)
 
 
 func _menu_check(check: String) -> Dictionary:

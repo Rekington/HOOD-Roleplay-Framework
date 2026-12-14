@@ -4,7 +4,9 @@ extends Node
 ## inventory, only the list for the open session.
 ##
 ## - Z radial (views/interact.gd), aimed at a player: SEARCH (rob_begin {target, mode: "search"}) and ROB
-##   (rob_begin {target, mode: "rob"}). While the feature is off they stay the menu's greyed "coming soon" rows.
+##   (rob_begin {target, mode: "rob"}). While the feature is off they stay the menu's greyed "coming soon" rows,
+##   except SEARCH while `downed` is on (J73): aimed at someone who is down, the server makes the search a loot
+##   (mode "loot" in rob_view: TAKE rows like ROB, after a few seconds of going through the pockets).
 ## - "Search request" window (hood_rp_search_ask): someone asks to search you (search_ask {ask, face, seconds}).
 ##   LET THEM or NO (search_answer {ask, yes}); closing it or letting it run out is a no.
 ## - "Pockets" window (hood_rp_rob): what the server sends (rob_view {session, mode, face, rows, takes_left,
@@ -16,6 +18,7 @@ extends Node
 ## api/ui.gd); UIManager.find_window (autoload/ui_manager.gd).
 
 const FEATURE := "robbery"
+const LOOT_FEATURE := "downed"   # SEARCH on someone who is down (server robbery.gd, mode "loot")
 const ASK_WINDOW := &"hood_rp_search_ask"
 const ROB_WINDOW := &"hood_rp_rob"
 
@@ -58,7 +61,11 @@ func _register_menu() -> void:
 	if menu == null or not menu.has_method(&"add"):
 		return
 	if not net.feature_on(FEATURE):   # off on this server (or not known yet): the menu's greyed "coming soon"
-		menu.add("search", {"label": "SEARCH", "who": "player", "order": 60, "soon": true})
+		if net.feature_on(LOOT_FEATURE):   # SEARCH still goes through a downed player's pockets
+			menu.add("search", {"label": "SEARCH", "who": "player", "order": 60,
+				"run": func(peer: int) -> void: _begin(peer, "search")})
+		else:
+			menu.add("search", {"label": "SEARCH", "who": "player", "order": 60, "soon": true})
 		menu.add("rob", {"label": "ROB", "who": "player", "order": 70, "soon": true})
 		return
 	menu.add("search", {"label": "SEARCH", "who": "player", "order": 60, "feature": FEATURE,
@@ -176,7 +183,7 @@ func _refresh() -> void:
 	if _view.is_empty():
 		_rob_box.add_child(hood.ui.text("Nothing open.", true))
 		return
-	var rob := String(_view.get("mode", "")) == "rob"
+	var rob := String(_view.get("mode", "")) != "search"   # rob and loot both take
 	var session := int(_view.get("session", 0))
 	var face := String(_view.get("face", "Someone"))
 	_rob_box.add_child(hood.ui.title(hood.t("%s's pockets") % face))

@@ -24,14 +24,23 @@ extends Node
 ##                          parking_preview, nothing spawned). The garage has at least 2 levels, the first car goes
 ##                          on floor 1 (the bottom; skipped if the bottom is full), and the floors never go down.
 ##                          Before 2026-12-11 cars came out on the roof.
+##   parking_attendant_ground  the attendant's spot (attendant_at, source floor) is on the lowest floor found
+##                          (parking_state floors, last), within 1 m: he stands on the ground floor (G7).
+##   parking_clear_of_attendant  none of the spots the next cars would come out on (preview at) is within 3.2 m (flat)
+##                          of the attendant's spot on his floor (J4: a car came out on him).
 ##   parking_away_rules     vehicles {op: "state"} carries the away timer's minutes (away_minutes, default 5) and a
 ##                          notices array of {at, text, kind} (the WHILE YOU WERE AWAY rows). The timer itself, the
 ##                          tow on a ticket and the login notice need a second player: hand checks PARK-06 to PARK-10.
+##   parking_phone_cars     the phone's Vehicles app (J3): vehicles_state cars each carry a status (out, stored,
+##                          ticketed, impounded), a plate string and upgrades, an array of {slot, label} strings.
+##   parking_phone_no_bring vehicles {op: "bring"} from the phone is refused (vehicles_result ok false with a reason):
+##                          no remote spawn, a stored car comes out at the parking attendant only.
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
 const CHECKS := ["parking_pin", "parking_attendant", "parking_cars", "parking_bring_refused", "parking_bottom_first",
-	"parking_away_rules"]
+	"parking_away_rules", "parking_attendant_ground", "parking_clear_of_attendant", "parking_phone_cars",
+	"parking_phone_no_bring"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const FEATURE := "vehicles"
 const PIN_KIND := &"hood_rp_public_parking"   # views/place_readout.gd PARKING_ID
@@ -45,6 +54,7 @@ var _on := false
 var _states: Array = []    # every parking_state
 var _results: Array = []   # every parking_result
 var _vstates: Array = []   # every vehicles_state
+var _vresults: Array = []  # every vehicles_result
 
 
 func setup(api, net_in: Node) -> void:
@@ -65,6 +75,9 @@ func setup(api, net_in: Node) -> void:
 	net.on("vehicles_state", func(d: Variant) -> void:
 		if d is Dictionary:
 			_vstates.append((d as Dictionary).duplicate(true)))
+	net.on("vehicles_result", func(d: Variant) -> void:
+		if d is Dictionary:
+			_vresults.append((d as Dictionary).duplicate(true)))
 
 
 func has_check(check: String) -> bool:
@@ -89,6 +102,14 @@ func run_check(check: String) -> Dictionary:
 			return await _check_bottom_first()
 		"parking_away_rules":
 			return await _check_away_rules()
+		"parking_attendant_ground":
+			return await _check_attendant_ground()
+		"parking_clear_of_attendant":
+			return await _check_clear_of_attendant()
+		"parking_phone_cars":
+			return await _check_phone_cars()
+		"parking_phone_no_bring":
+			return await _check_phone_no_bring()
 	return _fail("no check named %s" % check)
 
 
@@ -161,6 +182,43 @@ func _check_attendant() -> Dictionary:
 		return _fail("no attendant spawned and no reason given", d)
 	return _pass("attendant placed (%s) at height %.1f; not spawned yet: %s" % [source, (at as Vector3).y,
 		String(d["why"])], d)
+
+
+func _check_attendant_ground() -> Dictionary:
+	var d := await _ask_state()
+	if d.is_empty():
+		return _fail("no parking_state within %.0f s" % WAIT)
+	if not bool(d.get("found", false)) or String(d.get("source", "")) != "floor":
+		return _skip("no attendant spot found from the floors (not placed yet or an admin spot)", d)
+	var at: Variant = _vec(d.get("attendant_at"))
+	var floors: Array = d.get("floors", []) if d.get("floors") is Array else []
+	if at == null or floors.is_empty():
+		return _fail("parking_state has no attendant_at or floors", d)
+	var low := float(floors[floors.size() - 1])
+	if absf((at as Vector3).y - low) > 1.0:
+		return _fail("the attendant stands at %.1f m, the lowest floor is at %.1f m: not on the ground floor" % [
+			(at as Vector3).y, low], d)
+	return _pass("the attendant stands on the ground floor (%.1f m, lowest floor %.1f m)" % [(at as Vector3).y, low], d)
+
+
+func _check_clear_of_attendant() -> Dictionary:
+	var d := await _ask_state()
+	if d.is_empty():
+		return _fail("no parking_state within %.0f s" % WAIT)
+	var at: Variant = _vec(d.get("attendant_at"))
+	if at == null:
+		return _skip("no attendant spot yet", d)
+	var preview: Variant = d.get("preview")
+	var spots: Array = (preview as Dictionary).get("at", []) if preview is Dictionary and (preview as Dictionary).get("at") is Array else []
+	if spots.is_empty():
+		return _skip("no free spot to look at", d)
+	for row: Variant in spots:
+		var p: Variant = _vec(row)
+		if p != null and Vector2((p as Vector3).x - (at as Vector3).x, (p as Vector3).z - (at as Vector3).z).length() < 3.2 \
+				and absf((p as Vector3).y - (at as Vector3).y) < 3.0:
+			return _fail("a car would come out %.1f m from the attendant" % Vector2((p as Vector3).x - (at as Vector3).x,
+				(p as Vector3).z - (at as Vector3).z).length(), d)
+	return _pass("none of the %d next spots is on the attendant" % spots.size(), d)
 
 
 func _check_cars() -> Dictionary:
@@ -246,7 +304,65 @@ func _check_away_rules() -> Dictionary:
 		{"away_minutes": minutes, "notices": d["notices"]})
 
 
+func _check_phone_cars() -> Dictionary:
+	var d := await _ask_vstate()
+	if d.is_empty():
+		return _fail("no vehicles_state within %.0f s" % WAIT)
+	if not bool(d.get("on", false)):
+		return _skip("the server says vehicle storage is off", d)
+	if not d.get("cars") is Array:
+		return _fail("vehicles_state has no cars array", d)
+	var ups := 0
+	for car: Variant in d["cars"]:
+		if not car is Dictionary:
+			return _fail("a car row is not a dictionary", d)
+		var c: Dictionary = car
+		if not ["out", "stored", "ticketed", "impounded"].has(String(c.get("status", ""))):
+			return _fail("a car has no known status (%s)" % str(c.get("status")), d)
+		if not c.get("plate") is String:
+			return _fail("a car has no plate string (server without J3?)", d)
+		if not c.get("upgrades") is Array:
+			return _fail("a car has no upgrades array (server without J3?)", d)
+		for up: Variant in c["upgrades"]:
+			if not up is Dictionary or not (up as Dictionary).get("slot") is String \
+					or not (up as Dictionary).get("label") is String:
+				return _fail("an upgrade is not {slot, label}", d)
+			ups += 1
+	return _pass("%d car(s) with status, plate and upgrades (%d upgrade(s))" % [(d["cars"] as Array).size(), ups],
+		{"cars": d["cars"]})
+
+
+func _check_phone_no_bring() -> Dictionary:
+	await get_tree().create_timer(0.5).timeout
+	var since := _vresults.size()
+	net.request("vehicles", {"op": "bring", "node": "tv_0"})
+	var waited := 0.0
+	while waited < WAIT and _vresults.size() == since:
+		await get_tree().create_timer(0.2).timeout
+		waited += 0.2
+	if _vresults.size() == since:
+		return _fail("no vehicles_result within %.0f s" % WAIT)
+	var d: Dictionary = _vresults[since]
+	if bool(d.get("ok", true)):
+		return _fail("a bring from the phone was accepted (remote spawn)", d)
+	if String(d.get("reason", "")) == "":
+		return _fail("refused without a reason", d)
+	return _pass("the phone can't bring a car out: %s" % String(d["reason"]), d)
+
+
 # ------------------------------------------------------------------ helpers
+
+## vehicles {op: "state"} -> the next vehicles_state, or {} after WAIT seconds.
+func _ask_vstate() -> Dictionary:
+	await get_tree().create_timer(0.5).timeout
+	var since := _vstates.size()
+	net.request("vehicles", {"op": "state"})
+	var waited := 0.0
+	while waited < WAIT and _vstates.size() == since:
+		await get_tree().create_timer(0.2).timeout
+		waited += 0.2
+	return _vstates[since] if _vstates.size() > since else {}
+
 
 ## parking {op: "state"} -> the next parking_state, or {} after WAIT seconds. Waits out the server's 400 ms gap.
 func _ask_state() -> Dictionary:

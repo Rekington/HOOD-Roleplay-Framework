@@ -23,7 +23,7 @@ const CHECKS := ["itemfacts_server", "itemfacts_lines", "itemfacts_tooltip", "it
 const SELFTEST_ARG := "--hood-rp-selftest="
 const WAIT := 8.0
 const SERVER_CHECKS := ["gun_no_serial", "city_gear_civilian", "gun_serial_unknown", "printer", "miner", "drug",
-	"legal_item", "blank_phone", "reasons"]
+	"legal_item", "blank_phone", "kind_lines", "reasons"]
 ## [id, serial, red lines, green lines]
 const CASES := [
 	["pistol", 0, ["No serial", "Illegal: no serial"], []],

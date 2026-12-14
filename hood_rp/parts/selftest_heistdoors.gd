@@ -15,10 +15,13 @@ extends Node
 ##                      client part sealed has no lockpick, no DrillSocket and no heist tie, and its prompt is not the
 ##                      game's "Plan this job in the Mission Planner"; a sealed door the server has synced is locked
 ##                      and shut. Hand checks HDOOR-01 to HDOOR-05 walk up to them.
+##   heistdoors_no_printers  no printer rack the map placed (no placed_by meta) inside any heist site, kept or freed,
+##                      shows a mounted printer in this client's world (J61: the server empties them every pass).
+##                      Runs whatever the `heist_doors` switch says: J61 is always on.
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
-const CHECKS := ["heistdoors_table", "heistdoors_sealed"]
+const CHECKS := ["heistdoors_table", "heistdoors_sealed", "heistdoors_no_printers"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const FEATURE := "heist_doors"
 const TABLE := "heist_doors"
@@ -49,6 +52,8 @@ func has_check(check: String) -> bool:
 func run_check(check: String) -> Dictionary:
 	if not _on:
 		return _skip("not a selftest run")
+	if check == "heistdoors_no_printers":
+		return await _check_no_printers()
 	if not net.feature_on(FEATURE):
 		return _skip("the heist_doors feature is off on this server")
 	match check:
@@ -127,6 +132,42 @@ func _check_sealed() -> Dictionary:
 	if shut < sealed:
 		return _fail("%d of %d sealed door(s) are open or unlocked" % [sealed - shut, sealed], data)
 	return _pass("%d door(s) of freed sites are plain locked doors" % sealed, data)
+
+
+func _check_no_printers() -> Dictionary:
+	var sites: Array = get_tree().get_nodes_in_group(&"heist_site")
+	if sites.is_empty():
+		return _skip("no heist site in this world yet")
+	var waited := 0.0
+	var data := {}
+	while true:
+		var racks := 0
+		var full: Array = []
+		for node: Node in get_tree().get_nodes_in_group(&"money_printer_rack"):
+			var rack := node as Node3D
+			if rack == null or not rack.is_inside_tree() or rack.has_meta(&"placed_by"):
+				continue
+			var site := ""
+			for s: Node in sites:
+				if s.has_method(&"contains_point") and bool(s.call(&"contains_point", rack.global_position)):
+					site = String(s.get(&"site_id"))
+					break
+			if site == "":
+				continue
+			racks += 1
+			if rack.has_method(&"mounted_count") and int(rack.call(&"mounted_count")) > 0:
+				full.append("%s in %s (%d)" % [rack.name, site, int(rack.call(&"mounted_count"))])
+		data = {"heist_racks": racks, "with_printers": full}
+		if full.is_empty():
+			if racks == 0:
+				return _skip("no map printer rack inside a heist site in this world", data)
+			return _pass("%d map rack(s) inside heist sites, none holds a printer" % racks, data)
+		if waited >= WAIT * 2.0:   # the server pass runs every 5 s
+			break
+		await get_tree().create_timer(1.0).timeout
+		waited += 1.0
+	return _fail("%d heist rack(s) still hold printers: %s" % [data["with_printers"].size(),
+		"; ".join((data["with_printers"] as Array).slice(0, 4))], data)
 
 
 # ------------------------------------------------------------------ helpers

@@ -6,7 +6,7 @@ extends Node
 ## `downed_state` when you go down; 30 by default): the game's own toast says "Hold R to give up and respawn.". Holding
 ## the key HOLD_SECONDS sends `downed_give_up`; the server checks the time itself and ends the down with the game's own
 ## bleed-out, so the death screen and the respawn are the game's. The key is the InputMap action hood_rp_give_up
-## (parts/binds.gd): change it in F3 > CONTROLS, or in user://hood_mods/hood_rp/binds.json: {"give_up": "T"}
+## (parts/binds.gd): change it in F5 > CONTROLS, or in user://hood_mods/hood_rp/binds.json: {"give_up": "T"}
 ## (a key name as Godot spells it).
 ##
 ## Game pieces used: UIManager.local_player and is_chat_composing (autoload/ui_manager.gd), Player.is_session_downed

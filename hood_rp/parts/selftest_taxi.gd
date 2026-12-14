@@ -33,12 +33,16 @@ extends Node
 ##                              calls" and makes no call.
 ##   cabbie_no_wage             the duty wage is gone: no key with "wage" anywhere in taxi_state (run_tester.py adds
 ##                              the server side: no taxi_duty_wage log row, none in the installed taxi.gd).
+##   cabbie_one_duty            one GO ON DUTY: taxi_state has one_duty and npc_mult (a gentle ladder), duty mode "auto"
+##                              with no car is refused with a taxi.refused alert (or lists, then is switched off).
+##   cabbie_per_fare            J5b: taxi_state per_fare matches one_duty (duty fares pay on the spot, no end of shift
+##                              collect); earned_shift is never negative.
 ##   cabbie_officer_refused     officer mode: on police duty, taxi duty and ride-share are refused for the duty.
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
 const CHECKS := ["cabbie_state", "cabbie_max_price", "cabbie_free_rides", "cabbie_duty_refused",
-	"cabbie_driver_list", "cabbie_direct_call_refused", "cabbie_no_wage", "cabbie_officer_refused"]
+	"cabbie_driver_list", "cabbie_direct_call_refused", "cabbie_no_wage", "cabbie_officer_refused", "cabbie_one_duty", "cabbie_per_fare"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const FEATURE := "taxi"
 const GAP := 0.6                      # between requests (the server takes one of each op per 300 ms)
@@ -105,6 +109,8 @@ func run_check(check: String) -> Dictionary:
 			return await _check_free_rides()
 		"cabbie_duty_refused":
 			return await _check_duty_refused()
+		"cabbie_one_duty":
+			return await _check_one_duty()
 		"cabbie_driver_list":
 			return await _check_driver_list()
 		"cabbie_direct_call_refused":
@@ -113,6 +119,8 @@ func run_check(check: String) -> Dictionary:
 			return await _check_no_wage()
 		"cabbie_officer_refused":
 			return await _check_officer()
+		"cabbie_per_fare":
+			return await _check_per_fare()
 	return _fail("unknown check " + check)
 
 
@@ -272,6 +280,46 @@ func _check_duty_refused() -> Dictionary:
 		return _fail("; ".join(problems), data)
 	return _pass("not in a car, so not listed (the price level is only checked once in a taxi). Duty: %s Ride-share: %s"
 		% [why, share_why], data)
+
+
+## J5: one GO ON DUTY. State says one_duty and a sane NPC pay ladder; "auto" with no car is refused like duty.
+func _check_one_duty() -> Dictionary:
+	var first: Dictionary = await _state()
+	if first.is_empty():
+		return _fail("no taxi_state within %d s" % int(WAIT))
+	if not first.has("one_duty") or not first.has("npc_mult"):
+		return _fail("taxi_state has no one_duty / npc_mult", _brief(first))
+	var mult: Array = first["npc_mult"] if first["npc_mult"] is Array else []
+	if mult.size() != 3 or float(mult[0]) < 1.0 or float(mult[1]) < float(mult[0]) or float(mult[2]) < float(mult[1]) \
+			or float(mult[2]) > 1.75 * float(mult[0]):
+		return _fail("npc_mult %s is not a gentle ladder (1 <= t1 <= t2 <= t3 <= 1.75 x t1)" % str(mult), _brief(first))
+	if String(first.get("duty", "")) != "":
+		return _pass("already listed as %s, ladder %s" % [first["duty"], str(mult)], _brief(first))
+	await _wait(GAP)
+	var alerts_from := _alerts.size()
+	var st: Dictionary = await _ask({"op": "duty", "mode": "auto"})
+	if String(st.get("duty", "")) != "":
+		await _wait(GAP)
+		await _ask({"op": "duty", "mode": ""})
+		return _pass("auto went on duty as %s (the tester sits in a car), ladder %s" % [st["duty"], str(mult)], _brief(st))
+	if String(_alert_since(alerts_from, "taxi.refused").get("text", "")) == "":
+		return _fail("auto duty was not taken and no taxi.refused alert said why", _brief(st))
+	return _pass("auto duty refused with a reason, ladder %s, one_duty %s" % [str(mult), str(first["one_duty"])], _brief(st))
+
+
+## J5b: duty fares pay per fare, on the spot (job_depots, no hand-in), so state says per_fare whenever one_duty is on.
+func _check_per_fare() -> Dictionary:
+	var st: Dictionary = await _state()
+	if st.is_empty():
+		return _fail("no taxi_state within %d s" % int(WAIT))
+	if not st.has("per_fare"):
+		return _fail("taxi_state has no per_fare", _brief(st))
+	if bool(st["per_fare"]) != bool(st.get("one_duty", false)):
+		return _fail("per_fare %s but one_duty %s" % [st["per_fare"], st.get("one_duty")], _brief(st))
+	var job: Dictionary = st["duty_job"] if st.get("duty_job") is Dictionary else {}
+	if int(job.get("earned_shift", 0)) < 0:
+		return _fail("earned_shift is negative", _brief(st))
+	return _pass("per_fare %s, earned this shift %d" % [st["per_fare"], int(job.get("earned_shift", 0))], _brief(st))
 
 
 func _check_driver_list() -> Dictionary:

@@ -24,7 +24,9 @@ extends Node
 ##
 ##   - Licences (2026-12-11, server modules/careers.gd, docs/careers.md "Weapon and tool licences"): the illegal
 ##     line, Explosives (grenades), Terror (trap bombs) and Safecracking (the heist drill), bought with pocket cash.
-##     The black market dealer at the old market downstairs sells those goods only to holders. Requests `weapon_licences_get` {}
+##     The black market dealer at the old market downstairs sells those goods only to holders (J24: and only there, on the
+##     KASTEL Network, to a character who met the cashier; the Black Market's locals sell no weapon stock up top).
+##     Requests `weapon_licences_get` {}
 ##     and `weapon_licence_buy` {licence}; answers `weapon_licences` and `weapon_licence_result`.
 ##
 ## KASTEL Network (G1, Rekington 2026-12-11): downstairs at the Lucky 14 (the server's underground_state says inside
@@ -37,7 +39,7 @@ extends Node
 ##   - Crypto (I1 rework): your wallet pinned at the top (not a menu row), the three coins, Recent transactions (the
 ##     exchange's trades, nobody named, yours marked) and the word downstairs. A coin's Price opens what moved it
 ##     (market price, how far supply lifts it off the floor, trading pressure, floor, its news), Last days the day by
-##     day list, Supply what supply, the exchange's coins and the network mean, with the numbers. Buy and Sell open an
+##     day list, Supply what supply, the exchange's coins, circulation, the network and the rigs pushing it down (J42) mean, with the numbers; each coin row shows its circulating supply and network (G2). Buy and Sell open an
 ##     amount screen: a box you tap and type the number into (parts/phone_keys.gd, as the plate box), or quick picks;
 ##     then crypto_quote shows the trade's numbers (fill, the price after, the exchange's coins before and after, the
 ##     unchanged supply); CONFIRM sends crypto_trade with the quoted fill. Server modules/crypto.gd, docs/crypto.md.
@@ -45,14 +47,23 @@ extends Node
 ##     Harbour Boys Security and Gaul Suedman's Firm, on the legal market's rules (weekly path, news, bailouts), pocket
 ##     cash, traded here only. Your shares pinned at the top; a company opens Price (the news that moved it), Last days
 ##     (day by day), Buy and Sell (a typed amount, then a confirm page with the total). The legal market stays at the
-##     bank clerk.
+##     bank clerk. J63: Short and Cover the same way (collateral from your pockets, the forced cover price shown), and
+##     Orders: a stop loss and a take profit picked as a step under or over today's price (kastel_stocks_orders);
+##     the server fills them every market day (data/stock_orders.gd).
 ##   - Licences: the illegal line, bought here now (careers.gd illegal_where "downstairs"). Above ground the Dark web
 ##     only points there.
 ## Back walks up one level. Leaving downstairs turns it back into the Dark web (on its front page). A police phone
 ## never has this app (phone_layout.gd ILLEGAL_APPS) and never turns KASTEL.
-## Hooks (tester): Engine.get_meta(&"hood_rp_darkweb") is this node: kastel() -> bool, kastel_rows() -> Array of
-## the drilldown ids the KASTEL front page shows now, app_label() -> String, drawn() -> Array (what the screen shows),
-## view() -> String, open_kastel(screen, id, side, about), type_amount(text) -> String, amount_count() -> int.
+## The unlock (J25, Rekington 2026-12-14): the app turns KASTEL only for a character the server says has met the Lucky
+## 14 cashier (kastel_access {unlocked}, server modules/kastel_network.gd); before that it stays the Dark web
+## downstairs too, and the server refuses every KASTEL request anyway. The first talk with a cashier sends
+## kastel_access {open: "crypto"}: once the talk window closes (and the player is still downstairs) the phone opens on
+## the KASTEL crypto screen. Asked with kastel_access {} when RP turns on.
+## Hooks (tester): Engine.get_meta(&"hood_rp_darkweb") is this node: kastel() -> bool, unlocked() -> bool,
+## kastel_rows() -> Array of the drilldown ids the KASTEL front page shows now, app_label() -> String, drawn() -> Array
+## (what the screen shows), view() -> String, open_kastel(screen, id, side, about), type_amount(text) -> String, amount_count() -> int.
+## open_screen(phone, "crypto" | "stocks") (J62): the Lucky 14 cashier's TRADE COINS / TRADE STOCKS (views/banker.gd)
+## open this app on that screen, downstairs only.
 ##
 ## Requests: `darkweb_open` {}, `darkweb_join` / `darkweb_leave` {job, as_gang}, and for the front page
 ## `market_open` {market: "black"} (the market's own messages belong to views/market.gd). The server checks everything, answers
@@ -77,7 +88,9 @@ const LABEL_KASTEL := "KASTEL Network"
 const KASTEL_RED := Color(0.86, 0.12, 0.14)
 const KASTEL_DEEP := Color(0.45, 0.04, 0.07)
 const KASTEL_VIEWS := ["bank", "crypto", "coin", "quote", "news", "stocks", "licences", "days", "price", "supply",
-	"trades", "amount", "company", "s_confirm"]
+	"trades", "amount", "company", "s_confirm", "orders"]
+const OPEN_WAIT_MS := 120000   # J25: how long the first cashier talk may stay open before the phone gives up
+const OPEN_DELAY_MS := 1500    # J25: the cashier's talk window arrives just after kastel_access: wait for it first
 const AMOUNT_DIGITS := 4   # a typed amount: at most 9999 (the server caps a trade at 1000)
 const UNIT := 1000000
 const UP := Color(0.36, 0.86, 0.46)
@@ -108,6 +121,12 @@ var _ks_status := ""                 # the last kastel_stocks_result's text
 var _company := ""                   # the company on the "company" screen
 var _focus := "coin"                 # what the "days" and "price" screens are about: "coin" or "company"
 var _amount := {}                    # the "amount" screen: {kind: "coin" | "stock", id, side, text, note?}
+var _opening := ""                   # open_screen: the KASTEL screen to show when the app opens next
+var _unlocked := false               # J25: the server's last kastel_access: this character has met the cashier
+var _open_to := ""                   # J25: open the phone on this KASTEL screen once the cashier's talk closes
+var _open_from := 0                  # msec before which the phone does not try (the talk window is still arriving)
+var _open_until := 0                 # msec after which _open_to is dropped
+var _open_pick := ""                 # J25: the screen the next on_open shows (set as the phone is asked to open)
 var _drawn: Array = []               # what the last fill drew (tester): {title, chip, open} rows, {section}, {field}
 
 
@@ -127,13 +146,18 @@ func setup(api, net_in: Node) -> void:
 		hood.log_info("the phone can't take apps in this game version: no Dark web app", MOD)
 		return
 	Engine.set_meta(META, self)
-	net.active_changed.connect(func(_on: bool) -> void:
+	net.active_changed.connect(func(on: bool) -> void:
 		_state = {}
 		_heists = {}
 		_job = ""
 		_heist = ""
 		_view = "home"
 		_inside = false
+		_unlocked = false
+		_open_to = ""
+		_open_pick = ""
+		if on:
+			net.request("kastel_access", {})
 		_crypto = {}
 		_stocks = {}
 		_stash = {}
@@ -142,6 +166,15 @@ func setup(api, net_in: Node) -> void:
 		_amount = {}
 		_check_kastel()
 		_refresh())
+	net.on("kastel_access", func(data: Variant) -> void:
+		if not data is Dictionary:
+			return
+		_unlocked = bool((data as Dictionary).get("unlocked", false))
+		if String((data as Dictionary).get("open", "")) != "":
+			_open_to = String((data as Dictionary)["open"])
+			_open_from = Time.get_ticks_msec() + OPEN_DELAY_MS
+			_open_until = Time.get_ticks_msec() + OPEN_WAIT_MS
+		_check_kastel())
 	net.on("underground_state", func(data: Variant) -> void:
 		if data is Dictionary:
 			_inside = bool((data as Dictionary).get("inside", false)) and not bool((data as Dictionary).get("jammed", false))
@@ -214,6 +247,8 @@ func _exit_tree() -> void:
 
 
 func _process(delta: float) -> void:
+	if _open_to != "":
+		_try_open_to()
 	_redraw_left -= delta
 	if _redraw_left > 0.0:
 		return
@@ -262,8 +297,14 @@ func _on_open(_page: Control, _phone) -> void:
 	_coin = ""
 	_quote = {}
 	_check_kastel()
+	if _open_pick != "" and _kastel and KASTEL_VIEWS.has(_open_pick):
+		_view = _open_pick
+	_open_pick = ""
 	if _kastel:
 		_ask_kastel()
+		if _opening != "":
+			_go(_opening)
+	_opening = ""
 	if net.feature_on("darkweb"):
 		net.request("darkweb_open", {})
 		net.request("market_open", {"market": MARKET})
@@ -282,6 +323,8 @@ func _on_back(_page: Control, _phone) -> bool:
 				_quote = {}
 			"s_confirm":
 				_view = "amount"
+			"orders":
+				_view = "company"
 			"amount":
 				_stop_typing()
 				_view = "coin" if String(_amount.get("kind", "")) == "coin" else "company"
@@ -419,7 +462,8 @@ func _fill_home(entry: Dictionary, status: Label) -> void:
 		_job = ""
 		_refresh())
 	if net.feature_on("careers") and not _kastel:
-		_add(entry, &"lock", hood.t("Licences"), hood.t("Explosives, terror, safecracking: KASTEL Network, downstairs"),
+		_add(entry, &"lock", hood.t("Licences"), hood.t("Explosives, terror, safecracking: KASTEL Network, downstairs")
+			if _unlocked else hood.t("Explosives, terror, safecracking: ask the cashier downstairs"),
 			hood.t("LUCKY 14"), CHIP_OPEN, Callable())
 	if net.feature_on("heists"):
 		var heist_chip: Array = _heists_home_chip()
@@ -437,6 +481,10 @@ func _fill_home(entry: Dictionary, status: Label) -> void:
 
 func kastel() -> bool:
 	return _kastel
+
+
+func unlocked() -> bool:
+	return _unlocked
 
 
 func app_label() -> String:
@@ -489,6 +537,24 @@ func open_kastel(screen: String, id := "", side := "buy", about := "") -> void:
 	_refresh()
 
 
+## The Lucky 14 cashier's TRADE COINS or TRADE STOCKS (views/banker.gd, banker_run kastel): open this app on `phone`
+## at "crypto" or "stocks". Only downstairs (KASTEL); up top nothing opens.
+func open_screen(phone, screen: String) -> void:
+	if not ["crypto", "stocks"].has(screen):
+		return
+	_check_kastel()
+	if not _kastel:
+		return
+	_opening = screen
+	var layout = _layout()
+	if layout != null and layout.has_method(&"open_app"):
+		layout.open_app(phone, APP_ID)
+	open_kastel(screen)   # shown now; if the app opens a moment later, _on_open goes to _opening again
+	for i in 10:
+		await get_tree().process_frame
+	_opening = ""
+
+
 func _layout():
 	var layout = Engine.get_meta(&"hood_rp_phone") if Engine.has_meta(&"hood_rp_phone") else null
 	return layout if layout != null and is_instance_valid(layout) else null
@@ -499,7 +565,7 @@ func _layout():
 func _check_kastel() -> void:
 	var layout = _layout()
 	var police: bool = layout != null and layout.has_method(&"police_phone") and bool(layout.police_phone())
-	var on: bool = net.active and _inside and not police
+	var on: bool = net.active and _inside and not police and _unlocked
 	if on == _kastel:
 		return
 	_kastel = on
@@ -519,6 +585,28 @@ func _check_kastel() -> void:
 	if on:
 		_ask_kastel()
 	_refresh()
+
+
+## J25: the first cashier talk asked for the phone on a KASTEL screen. Waits for the talk window to close, then opens
+## the phone on this app (on_open picks the screen). Waits while the player is not downstairs; dropped after
+## OPEN_WAIT_MS or when RP turns off.
+func _try_open_to() -> void:
+	if Time.get_ticks_msec() > _open_until or not net.active:
+		_open_to = ""
+		return
+	if Time.get_ticks_msec() < _open_from or not _kastel or UIManager == null or not UIManager.gameplay_active \
+			or UIManager.has_blocking_window():
+		return
+	var phone: Object = UIManager.find_window(&"phone")
+	var layout = _layout()
+	if phone == null or layout == null or not layout.has_method(&"open_app"):
+		_open_to = ""
+		return
+	_open_pick = _open_to
+	_open_to = ""
+	if not bool(phone.get(&"is_open")):
+		UIManager.open(&"phone")
+	layout.call_deferred(&"open_app", phone, APP_ID)
 
 
 func _ask_kastel() -> void:
@@ -565,6 +653,8 @@ func _fill_kastel_home(entry: Dictionary) -> void:
 				var used := (_stash.get("rows", []) as Array).size() if _stash.get("rows") is Array else -1
 				var sub: String = hood.t("Your stash: what the bank won't hold") if used < 0 \
 					else hood.t("Your stash: %d of %d slots used") % [used, int(_stash.get("slots", 24))]
+				if used >= 0 and not bool(_stash.get("owned", true)):   # J65: bought at the Lucky 14
+					sub = hood.t("No stash yet: set one up for $%d") % int(_stash.get("price", 0))
 				_add(entry, &"bank", hood.t("Illegal banking"), sub, hood.t("STASH"), KASTEL_RED, _go.bind("bank"))
 			"crypto":
 				var sub: String = hood.t("Wallet, coins, the exchange")
@@ -621,6 +711,8 @@ func _fill_kastel_view(entry: Dictionary, status: Label) -> void:
 			_fill_company(entry, status)
 		"s_confirm":
 			_fill_s_confirm(entry, status)
+		"orders":
+			_fill_orders(entry, status)
 
 
 ## Illegal banking: the stash from the phone, anywhere downstairs.
@@ -632,7 +724,7 @@ func _fill_bank(entry: Dictionary, status: Label) -> void:
 	status.text = hood.t("The Lucky 14 stash, from your phone. No cashier, no questions. It closes when you leave.")
 	_add(entry, &"bag", hood.t("Open the stash"), hood.t("Guns, ammo, drugs, contraband: what the bank refuses"),
 		hood.t("OPEN"), UP, _open_stash)
-	if _stash.get("rows") is Array:
+	if _stash.get("rows") is Array and bool(_stash.get("owned", true)):
 		var rows: Array = _stash["rows"]
 		_add(entry, &"backpack", hood.t("In the stash"), hood.t("%d of %d slots used") % [rows.size(),
 			int(_stash.get("slots", 24))], str(rows.size()), CHIP_YOURS, Callable())
@@ -668,8 +760,8 @@ func _fill_crypto(entry: Dictionary, status: Label) -> void:
 		var coin: Dictionary = c
 		var change := float(coin.get("change", 0.0)) * 100.0
 		_add(entry, &"atm", "%s %s" % [String(coin.get("name", "")), String(coin.get("tag", ""))],
-			hood.t("%s%.1f%% today · supply %s") % ["+" if change >= 0.0 else "", change,
-			_coins(int(coin.get("supply", 0)))],
+			hood.t("%s%.1f%% today · %s circulating · network %s rigs") % ["+" if change >= 0.0 else "", change,
+			_coins(int(coin.get("wallets", 0))), _rigs(float(coin.get("network", 0.0)))],
 			_price(float(coin.get("price", 0.0))), UP if change >= 0.0 else DOWN,
 			_open_coin.bind(String(coin.get("id", ""))))
 	_section(entry, hood.t("THE EXCHANGE"), "")
@@ -872,15 +964,17 @@ func _fill_supply(entry: Dictionary, status: Label) -> void:
 		tag, _coins(int(c.get("full_at", 0)))]
 	_add(entry, &"friends", hood.t("Supply"), hood.t("Every coin mined, in wallets or at the exchange"),
 		"%s %s" % [_coins(int(c.get("supply", 0))), tag], CHIP_YOURS, Callable())
-	_add(entry, &"cash", hood.t("In wallets"), hood.t("Held by players"), _coins(int(c.get("wallets", 0))), CHIP_YOURS,
-		Callable())
+	_add(entry, &"cash", hood.t("In circulation"), hood.t("Held in wallets: coins sold to the exchange leave it, and the price trickles down with them"),
+		_coins(int(c.get("wallets", 0))), CHIP_YOURS, Callable())
 	_add(entry, &"atm", hood.t("At the exchange"), hood.t("Sold to it and waiting for a buyer: buys come only from here"),
 		_coins(int(c.get("book", 0))), CHIP_YOURS, Callable())
 	_add(entry, &"gear", hood.t("Mined"), hood.t("All time · sold to the exchange %s, bought from it %s") % [
 		_coins(int(c.get("sold", 0))), _coins(int(c.get("bought", 0)))], _coins(int(c.get("mined", 0))), CHIP_YOURS,
 		Callable())
-	_add(entry, &"gear", hood.t("Network"), hood.t("Rigs mining it: a big network brings a sold off coin back"),
+	_add(entry, &"gear", hood.t("Network"), hood.t("Rigs mining it: a big network brings a sold off coin back; it shrinks slowly as rigs stop"),
 		_rigs(float(c.get("network", 0.0))), CHIP_YOURS, Callable())
+	_add(entry, &"leave", hood.t("Pushed down"), hood.t("Rigs set to push it down: each takes off half of what a mining rig adds"),
+		str(int(c.get("devaluing", 0))), DOWN if int(c.get("devaluing", 0)) > 0 else CHIP_HOLD, Callable())
 	var adoption := float(c.get("adoption", 1.0))
 	_add(entry, &"star", hood.t("Off the floor"), hood.t("%s at its floor, %s at %s coins out") % [
 		_price(float(c.get("floor", 0.0))), _price(float(c.get("market_price", 0.0))), _coins(int(c.get("full_at", 0)))],
@@ -929,16 +1023,17 @@ func _fill_amount(entry: Dictionary, status: Label) -> void:
 		_view = "crypto" if coin else "stocks"
 		_fill_kastel_view(entry, status)
 		return
-	var buy := String(_amount.get("side", "")) == "buy"
+	var side := String(_amount.get("side", ""))
+	var buy := side == "buy" or side == "short"
 	var tag := String(row.get("tag", ""))
 	var unit: String = hood.t("coins") if coin else hood.t("shares")
-	(entry["title"] as Label).text = ("BUY " if buy else "SELL ") + tag
+	(entry["title"] as Label).text = side.to_upper() + " " + tag
 	var note := String(_amount.get("note", ""))
 	status.text = hood.t(note) if note != "" \
 		else hood.t("Tap the box and type how many %s, or pick one below. Enter checks it.") % unit
 	(entry["list"] as VBoxContainer).add_child(_amount_field(entry))
 	_drawn.append({"field": String(_amount.get("text", ""))})
-	var held := int(row.get("held", 0))
+	var held := int(row.get("short" if side == "cover" else "held", 0))
 	var picks: Array = [1, 10]
 	if coin and buy:
 		var book := floori(float(row.get("book", 0)) / float(UNIT))
@@ -954,7 +1049,7 @@ func _fill_amount(entry: Dictionary, status: Label) -> void:
 			hood.t("ALL"), CHIP_OPEN, _set_amount.bind("ALL"))
 	var count_text := String(_amount.get("text", ""))
 	_add(entry, &"cash", hood.t("Check the price"), hood.t("%s %s %s, then confirm") % [
-		hood.t("Buy") if buy else hood.t("Sell"), count_text if count_text != "" else "?", unit],
+		hood.t(side.capitalize()), count_text if count_text != "" else "?", unit],
 		hood.t("QUOTE") if coin else hood.t("REVIEW"), UP if buy else DOWN, _submit_amount)
 
 
@@ -1194,28 +1289,37 @@ func _fill_stocks(entry: Dictionary, status: Label) -> void:
 		status.text = hood.t(String(_ks.get("reason", "Not here.")))
 		return
 	status.text = hood.t(_ks_status) if _ks_status != "" \
-		else hood.t("Shares the bank won't list. Pocket cash, downstairs only; prices step once a day.")
+		else hood.t("Shares the bank won't list. Pocket cash, downstairs only; prices step once a day and trades push them.")
 	var held: Array = []
 	for c: Variant in _ks.get("companies", []):
-		if c is Dictionary and int((c as Dictionary).get("held", 0)) > 0:
+		if c is Dictionary and (int((c as Dictionary).get("held", 0)) > 0 or int((c as Dictionary).get("short", 0)) > 0):
 			held.append(c)
 	if held.is_empty():
 		_section(entry, hood.t("YOUR SHARES"), hood.t("None yet. Cash on you: %s") % _money(int(_ks.get("cash", 0))))
 	else:
-		_section(entry, hood.t("YOUR SHARES"), hood.t("Sell for %s now · cash on you %s") % [
+		_section(entry, hood.t("YOUR SHARES"), hood.t("Close all for %s now · cash on you %s") % [
 			_money(int(_ks.get("total", 0))), _money(int(_ks.get("cash", 0)))])
 		for co: Dictionary in held:
-			_add(entry, &"cash", "%s %s" % [_shares(int(co.get("held", 0))), String(co.get("tag", ""))],
-				hood.t("Sell for %s · you paid %s") % [_money(int(co.get("value", 0))), _money(int(co.get("paid", 0)))],
-				_money(int(co.get("value", 0))), CHIP_YOURS, _open_company.bind(String(co.get("id", ""))))
-	_section(entry, hood.t("COMPANIES"), hood.t("Tap one for its price, last days and news."))
+			var is_short := int(co.get("short", 0)) > 0
+			var worth := int(co.get("short_back", 0)) if is_short else int(co.get("value", 0))
+			_add(entry, &"cash", ("%s %s short" if is_short else "%s %s") % [_shares(int(co.get("short" if is_short
+				else "held", 0))), String(co.get("tag", ""))], (hood.t("Cover gives %s · forced at %s") % [_money(worth),
+				_price(float(co.get("forced", 0.0)))]) if is_short else (hood.t("Sell for %s · you paid %s") % [
+				_money(worth), _money(int(co.get("paid", 0)))]), _money(worth), CHIP_YOURS,
+				_open_company.bind(String(co.get("id", ""))))
+	_section(entry, hood.t("COMPANIES"), hood.t("Tap one to trade it, short it or set orders."))
 	for c: Variant in _ks.get("companies", []):
 		if not c is Dictionary:
 			continue
 		var co: Dictionary = c
 		var change := float(co.get("change", 0.0)) * 100.0
+		var mine := ""
+		if int(co.get("held", 0)) > 0:
+			mine = hood.t(" · you hold %s") % _shares(int(co.get("held", 0)))
+		elif int(co.get("short", 0)) > 0:
+			mine = hood.t(" · you are short %s") % _shares(int(co.get("short", 0)))
 		_add(entry, &"news", "%s %s" % [String(co.get("name", "")), String(co.get("tag", ""))],
-			hood.t("%s%.1f%% since yesterday") % ["+" if change >= 0.0 else "", change],
+			hood.t("%s%.1f%% since yesterday") % ["+" if change >= 0.0 else "", change] + mine,
 			_price(float(co.get("price", 0.0))), UP if change >= 0.0 else DOWN,
 			_open_company.bind(String(co.get("id", ""))))
 
@@ -1239,9 +1343,14 @@ func _fill_company(entry: Dictionary, status: Label) -> void:
 	(entry["title"] as Label).text = String(c.get("name", "")).to_upper()
 	status.text = hood.t(_ks_status) if _ks_status != "" else hood.t(String(c.get("about", "")))
 	var held := int(c.get("held", 0))
+	var short := int(c.get("short", 0))
 	if held > 0:
 		_section(entry, hood.t("YOUR SHARES"), hood.t("%s %s, sell for %s now · you paid %s") % [_shares(held), tag,
 			_money(int(c.get("value", 0))), _money(int(c.get("paid", 0)))])
+	elif short > 0:
+		_section(entry, hood.t("YOUR SHORT"), hood.t("%s %s sold at %s · cover gives %s now · forced cover at %s") % [
+			_shares(short), tag, _price(float(c.get("short_at", 0.0))), _money(int(c.get("short_back", 0))),
+			_price(float(c.get("forced", 0.0)))])
 	_section(entry, hood.t("THE COMPANY"), "")
 	var change := float(c.get("change", 0.0)) * 100.0
 	_add(entry, &"atm", hood.t("Price"), hood.t("%s%.1f%% since yesterday · what moved it") % [
@@ -1254,11 +1363,25 @@ func _fill_company(entry: Dictionary, status: Label) -> void:
 		_section(entry, hood.t("TRADE"), hood.t("These shares trade downstairs at the Lucky 14 only."))
 		return
 	_section(entry, hood.t("TRADE"), hood.t("Pocket cash. You see the total before you confirm."))
-	_add(entry, &"plus", hood.t("Buy %s") % tag, hood.t("At %s a share · type how many") % _price(float(c.get("price", 0.0))),
-		hood.t("BUY"), UP, _open_amount.bind("stock", _company, "buy"))
+	if short <= 0:
+		_add(entry, &"plus", hood.t("Buy %s") % tag, hood.t("At %s a share · type how many") % _price(float(c.get("price",
+			0.0))), hood.t("BUY"), UP, _open_amount.bind("stock", _company, "buy"))
 	if held > 0:
 		_add(entry, &"leave", hood.t("Sell %s") % tag, hood.t("You hold %s") % _shares(held), hood.t("SELL"), DOWN,
 			_open_amount.bind("stock", _company, "sell"))
+	else:
+		_add(entry, &"leave", hood.t("Short %s") % tag, hood.t("Bet it falls · %d%% of the value held as collateral") %
+			roundi(float(_ks.get("margin", 0.5)) * 100.0), hood.t("SHORT"), DOWN, _open_amount.bind("stock", _company,
+			"short"))
+	if short > 0:
+		_add(entry, &"plus", hood.t("Cover %s") % tag, hood.t("Buy back · you are short %s") % _shares(short),
+			hood.t("COVER"), UP, _open_amount.bind("stock", _company, "cover"))
+	if held > 0 or short > 0:
+		var stop := float(c.get("stop", 0.0))
+		var take := float(c.get("take", 0.0))
+		_add(entry, &"lock", hood.t("Orders"), hood.t("Stop loss %s · take profit %s") % [
+			_price(stop) if stop > 0.0 else hood.t("none"), _price(take) if take > 0.0 else hood.t("none")],
+			hood.t("SET"), CHIP_HOLD, _open_orders)
 
 
 ## A share trade before it is sent: the shares, the price, the fee and the total. The server works it out again.
@@ -1270,23 +1393,37 @@ func _fill_s_confirm(entry: Dictionary, status: Label) -> void:
 		_view = "amount"
 		_fill_amount(entry, status)
 		return
-	var buy := String(_amount.get("side", "")) == "buy"
+	var side := String(_amount.get("side", ""))
+	var buy := side == "buy" or side == "short"   # cash leaves the pockets
 	var price := float(c.get("price", 0.0))
-	var held := int(c.get("held", 0))
+	var held := int(c.get("short" if side == "cover" else "held", 0))
 	var milli := count * 1000 if count > 0 else held
 	if not buy:
 		milli = mini(milli, held)
 	var value := price * float(milli) / 1000.0
 	var fee := maxi(int(_ks.get("min_fee", 1)), ceili(value * float(_ks.get("fee", 0.03)) - 0.0001))
-	var total := ceili(value - 0.0001) + fee if buy else maxi(0, floori(value + 0.0001) - fee)
+	var total := 0
+	var note: String = hood.t("At %s a share · fee %s") % [_price(price), _money(fee)]
+	match side:
+		"buy":
+			total = ceili(value - 0.0001) + fee
+		"sell":
+			total = maxi(0, floori(value + 0.0001) - fee)
+		"short":
+			var col := ceili(value * float(_ks.get("margin", 0.5)) - 0.0001)
+			total = col + fee
+			note = hood.t("At %s · collateral %s held + fee %s") % [_price(price), _money(col), _money(fee)]
+		_:
+			var part := float(milli) / float(maxi(1, held))
+			var back := float(c.get("short_col", 0)) * part + float(c.get("short_sold", 0.0)) * part
+			total = maxi(0, floori(back - value + 0.0001) - fee)
 	var tag := String(c.get("tag", ""))
-	status.text = hood.t("Check it, then confirm. Prices only move once a day.")
-	_add(entry, &"cash", (hood.t("Buy %s %s") if buy else hood.t("Sell %s %s")) % [_shares(milli), tag],
-		hood.t("At %s a share · fee %s") % [_price(price), _money(fee)],
+	status.text = hood.t("Check it, then confirm. Your trade pushes the price a little; it fills about here.")
+	_add(entry, &"cash", hood.t("%s %s %s") % [hood.t(side.capitalize()), _shares(milli), tag], note,
 		(hood.t("PAY %s") if buy else hood.t("GET %s")) % _money(total), CHIP_YOURS, Callable())
 	if buy and total > _cash():
-		_add(entry, &"lock", hood.t("Not enough cash"), hood.t("You carry %s") % _money(_cash()), hood.t("SHORT"), DOWN,
-			Callable())
+		_add(entry, &"lock", hood.t("Not enough cash"), hood.t("You carry %s") % _money(_cash()), hood.t("TOO LITTLE"),
+			DOWN, Callable())
 	_add(entry, &"plus", hood.t("Confirm"), hood.t("Cash from your pockets") if buy else hood.t("Cash into your pockets"),
 		hood.t("CONFIRM"), UP, _confirm_shares)
 	_add(entry, &"leave", hood.t("Cancel"), hood.t("Nothing changes"), hood.t("CANCEL"), DOWN, _back_to_company)
@@ -1300,6 +1437,57 @@ func _confirm_shares() -> void:
 		"shares": count})
 	_ks_status = hood.t("Sent to the network...")
 	_back_to_company(false)
+
+
+## Orders (J63): a stop loss and a take profit as steps from today's price; a pick is sent at once, the other order
+## kept. The server checks the side and fills them every market day at that day's price.
+const ORDER_STEPS := [0.05, 0.10, 0.20]
+
+
+func _open_orders() -> void:
+	_ks_status = ""
+	_view = "orders"
+	_refresh()
+
+
+func _fill_orders(entry: Dictionary, status: Label) -> void:
+	var c := _company_row(_company)
+	var held := int(c.get("held", 0))
+	var short := int(c.get("short", 0))
+	if c.is_empty() or (held <= 0 and short <= 0):
+		_view = "company"
+		_fill_company(entry, status)
+		return
+	var tag := String(c.get("tag", ""))
+	(entry["title"] as Label).text = "ORDERS " + tag
+	var price := float(c.get("price", 0.0))
+	var stop := float(c.get("stop", 0.0))
+	var take := float(c.get("take", 0.0))
+	status.text = hood.t(_ks_status) if _ks_status != "" else (hood.t("Checked every market day, filled at that " +
+		"day's price, even while you are away.") if held > 0 else hood.t("On a short the stop goes over the price " +
+		"and the take under it. Forced cover at %s regardless.") % _price(float(c.get("forced", 0.0))))
+	_section(entry, hood.t("NOW"), hood.t("%s at %s · stop loss %s · take profit %s") % [tag, _price(price),
+		_price(stop) if stop > 0.0 else hood.t("none"), _price(take) if take > 0.0 else hood.t("none")])
+	var down := 1.0 if held > 0 else -1.0   # a long's stop is under the price, a short's over it
+	_section(entry, hood.t("STOP LOSS"), hood.t("Close it if the price goes against you this far"))
+	for step: float in ORDER_STEPS:
+		var at := snappedf(price * (1.0 - step * down), 0.01)
+		_add(entry, &"leave", hood.t("%d%% %s") % [roundi(step * 100.0), hood.t("under") if held > 0 else hood.t("over")],
+			hood.t("Stop at %s") % _price(at), _price(at), DOWN, _send_orders.bind(at, take))
+	_section(entry, hood.t("TAKE PROFIT"), hood.t("Close it when the price goes your way this far"))
+	for step: float in ORDER_STEPS:
+		var at := snappedf(price * (1.0 + step * down), 0.01)
+		_add(entry, &"plus", hood.t("%d%% %s") % [roundi(step * 100.0), hood.t("over") if held > 0 else hood.t("under")],
+			hood.t("Take at %s") % _price(at), _price(at), UP, _send_orders.bind(stop, at))
+	if stop > 0.0 or take > 0.0:
+		_add(entry, &"lock", hood.t("Clear orders"), hood.t("No stop loss, no take profit"), hood.t("CLEAR"), CHIP_OPEN,
+			_send_orders.bind(0.0, 0.0))
+
+
+func _send_orders(stop: float, take: float) -> void:
+	net.request("kastel_stocks_orders", {"id": _company, "stop": stop, "take": take})
+	_ks_status = hood.t("Sent to the network...")
+	_refresh()
 
 
 func _back_to_company(clear_status := true) -> void:
@@ -1476,7 +1664,7 @@ func _fill_job(entry: Dictionary, status: Label, row: Dictionary) -> void:
 func _add(entry: Dictionary, glyph: StringName, title: String, sub: String, chip: String, colour: Color,
 		on_press: Callable) -> void:
 	(entry["list"] as VBoxContainer).add_child(_Row.make(entry["ui"], glyph, title, sub, chip, colour, on_press))
-	_drawn.append({"title": title, "chip": chip, "open": on_press.is_valid()})
+	_drawn.append({"title": title, "sub": sub, "chip": chip, "open": on_press.is_valid()})
 
 
 ## A heading in the list (phone_row.gd section): not a row, nothing to tap.

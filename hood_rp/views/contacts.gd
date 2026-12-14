@@ -9,7 +9,8 @@ extends Node
 ##      whoever holds it sees who was on it and the texts with them. Add a number, rename, forget, call, text.
 ##   3. Your Gang: the gang screen (feature `gangs`): members ONLY by gang nickname (phones get stolen), ranks,
 ##      invites, nicknames. A member's file has Call: `call_dial {gang: key}`, the server finds their phone and the
-##      number never reaches this client (views/calls.gd dial_gang).
+##      number never reaches this client (views/calls.gd dial_gang). Under it COMING SOON: Territory and the biggest
+##      gang (GANG_SOON, read only).
 ##   4. KASTEL Network: the network's thread (`kastel_thread`), only the messages it really sent, with the open
 ##      step's reply options (`kastel_reply {option}`); the starter intro quest runs on it (server
 ##      modules/phone_contacts.gd).
@@ -505,7 +506,7 @@ const HOME_HEADINGS := {
 	"dial": ["CALL AND TEXT", "Reach anyone in the city by number or by name."],
 	"players": ["CALL AND TEXT", "Reach anyone in the city by number or by name."],
 	"police": ["POLICE", "Tickets, arrests and the force."],
-	"myphone": ["THIS PHONE", "Its number, and snapping it: a wipe and a clean start."],
+	"myphone": ["THIS PHONE", "Snap it to break and wipe it, with a confirm tap first."],
 }
 
 
@@ -591,7 +592,7 @@ func _home_entries() -> Array:
 			"sub": hood.t("Tickets, arrests, the force"), "chip": hood.t("OPEN"), "colour": CHIP_WHITE,
 			"press": func() -> void: layout.open_from(_phone_of_pages(), APP_ID, "hood_rp_police")})
 	if not this_phone.is_empty():
-		rows.append(this_phone)
+		rows.push_front(this_phone)   # at the top, where a player looks for it (G9)
 	return rows
 
 
@@ -601,8 +602,8 @@ func _this_phone_row() -> Dictionary:
 	var texts = _texts()
 	if texts == null or not texts.has_method(&"open_my_phone") or not net.feature_on(PHONES_FEATURE):
 		return {}
-	return {"id": "myphone", "glyph": &"contact", "title": hood.t("My phone"),
-		"sub": hood.t("Your number. Snap and wipe this phone"), "chip": hood.t("SNAP"), "colour": CHIP_BAD,
+	return {"id": "myphone", "glyph": &"contact", "title": hood.t("SNAP PHONE"),
+		"sub": hood.t("Break and wipe this phone. Your number stays shown"), "chip": hood.t("SNAP"), "colour": CHIP_BAD,
 		"press": _open_my_phone}
 
 
@@ -1155,6 +1156,7 @@ func _fill_gang(entry: Dictionary) -> void:
 		var price := int(_gang.get("price", 0))
 		if not bool(_gang.get("seized", false)):   # someone else's phone (docs/phones.md): read only
 			list.add_child(ui.button(hood.t("Start a gang ($%d)") % price, _open_create))
+		_gang_soon(ui, list)
 		return
 	var leader := int(_gang.get("level", -1)) == 0
 	var size := int(gang.get("size", 0))
@@ -1195,6 +1197,23 @@ func _fill_gang(entry: Dictionary) -> void:
 		list.add_child(ui.button(_confirm_label("leave", hood.t("Leave the gang")), func() -> void:
 			if _confirmed("leave"):
 				_ask({"op": "leave"})))
+	_gang_soon(ui, list)
+
+
+## COMING SOON on the gang screen (J3, 2026-12-14): Territory left the phone's grid for the Vehicles app and waits
+## here, next to the biggest gang at the Lucky 14, which waits on it (roadmap.gd "Territory"). Nothing asks the server.
+const GANG_SOON := [
+	["pin", "Territory", "Gangs hold districts of the city, and what they pay"],
+	["crew", "The biggest gang", "Shown at the Lucky 14 once Territory is in"],
+]
+
+
+func _gang_soon(ui, list: VBoxContainer) -> void:
+	list.add_child(_Row.section(ui, hood.t("COMING SOON"), hood.t("For gangs, later.")))
+	for row: Array in GANG_SOON:
+		var what: String = hood.t(row[1])
+		list.add_child(_Row.make(ui, StringName(row[0]), what, hood.t(row[2]), hood.t("COMING SOON"), CHIP_GREY,
+			func() -> void: hood.ui.toast(hood.t("%s is coming soon.") % what, 0)))
 
 
 func _fill_member(entry: Dictionary) -> void:

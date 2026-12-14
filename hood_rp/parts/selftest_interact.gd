@@ -12,7 +12,7 @@ extends Node
 ## Checks (CHECKS, normal mode):
 ##   interact_z_bind         the InputMap action hood_rp_quick exists and has a key (Z unless binds.json moved it).
 ##   interact_radial_player  the INTERACT ring lists the player actions: introduce (feature intros), show_id,
-##                           give_number (feature messages), hire_courier (courier_hire), case_access (cargo_cases),
+##                           show_licences (careers), give_number (feature messages), case_access (cargo_cases; hire_courier went with J22),
 ##                           search, rob, give_item, and no "self" entry; on a police phone no ILLEGAL action (rob,
 ##                           grab, ...). The radial opens on INTERACT (aimed at ourselves, as no other player is near)
 ##                           with one Action_<id> row per action on that ring, then closes.
@@ -20,8 +20,11 @@ extends Node
 ##                           voice_radio is on, POLICE APP only on a police phone, MORE when anything is left; at most
 ##                           MAX_SLICES; the window draws exactly those slices, each with the game's key cap for its
 ##                           key (InputHints.make_keycap on a real InputMap action) except INTERACT and MORE.
-##   interact_ring_more      (H2) MORE: MY CHARACTER, REPORT, ADMIN only for staff; the window draws it with BACK in
-##                           the middle, and BACK goes to the top ring.
+##   interact_ring_more      (H2) MORE: MY CHARACTER, REPORT, ADMIN only for staff; the window draws it with no BACK
+##                           button (J18), and a right click (pushed into the viewport) goes to the top ring.
+##   interact_ring_frameless (J18) the Z ring has no frame: the window's backdrop is see-through, its panel has an
+##                           empty style, its title and BACK are hidden and no BACK button shows anywhere; a right
+##                           click on the top ring keeps it open; letting go of Z (held) closes it.
 ##   interact_ring_rules     (H2) the slice registry: an illegal slice and an illegal action never show on a police
 ##                           phone (and do show on a citizen's); ten extra slices keep the ring at MAX_SLICES with MORE
 ##                           last and put the rest on the MORE ring. The test slices are removed again.
@@ -33,25 +36,36 @@ extends Node
 ##                           off), shows My cases while cargo_cases is on and Hires while courier_hire is on; each
 ##                           opens its page (back row page_cases / page_hires) inside the Jobs list; skip while both
 ##                           features are off.
+##   interact_search_live    (J73) SEARCH on the INTERACT ring is pressable (not "coming soon", a valid run) while
+##                           `robbery` or `downed` is on, and greyed as coming soon while both are off.
+##   interact_loot_engine    (J73) loot_selftest: the server's own checks on scratch inventories all pass
+##                           (hood_rp_server modules/robbery.gd: move_whole, move_partial, move_no_room,
+##                           move_keeps_state, not_takeable, phone_takeable, loot_rules, loot_still). Runs whether or
+##                           not the features are on (the take is shared with ROB).
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
 const CHECKS := ["interact_z_bind", "interact_radial_player", "interact_no_self", "interact_phone_rows",
-	"interact_ring_top", "interact_ring_more", "interact_ring_rules"]
+	"interact_ring_top", "interact_ring_more", "interact_ring_rules", "interact_ring_frameless", "interact_search_live",
+	"interact_loot_engine"]
+const LOOT_ENGINE := ["move_whole", "move_partial", "move_no_room", "move_keeps_state", "not_takeable",
+	"phone_takeable", "loot_rules", "loot_still"]
+const LOOT_WAIT := 8.0
 const SELFTEST_ARG := "--hood-rp-selftest="
 const MENU_META := &"hood_rp_interact"
 const OLD_F5_WINDOW := &"hood_rp_interact"
 const RADIAL := &"hood_rp_quick"
 const JOBS_PIECE := "jobs_levels"
 ## Player actions the radial must list, with the feature each needs ("" = always).
-const PLAYER_IDS := {"introduce": "intros", "show_id": "", "give_number": "messages", "hire_courier": "courier_hire",
-	"case_access": "cargo_cases", "search": "", "rob": "", "give_item": ""}
+const PLAYER_IDS := {"introduce": "intros", "show_id": "", "show_licences": "careers", "give_number": "messages",
+	"case_access": "cargo_cases", "case_gift": "cargo_cases", "card_reader": "", "search": "", "rob": "",
+	"give_item": ""}
 ## Actions that are crimes: never on a police phone (views/interact.gd ILLEGAL).
 const ILLEGAL := ["rob", "grab", "kidnap_shield", "kidnap_car"]
 ## Top ring slices every role sees, the MORE ring's for everyone, and slices with a key cap.
 const TOP_ALWAYS := ["interact", "phone", "main_menu", "id_card"]
 const MORE_ALWAYS := ["my_character", "report"]
-const NO_KEYCAP := ["interact", "more"]
+const NO_KEYCAP := ["interact", "more", "kit"]   # KIT has no key of its own since J81
 const MAX_SLICES := 8
 ## Ids with a home elsewhere: add() must refuse them (KEYS: F3 CONTROLS; describe: F3 ME; my_id: F7; hands_up: H;
 ## radio: F2; cases and hires: Jobs > Courier).
@@ -60,6 +74,7 @@ const MOVED_OUT := ["keys", "describe", "my_id", "hands_up", "radio", "my_cases"
 var hood
 var net: Node
 var _on := false
+var _loot: Array = []   # every loot_selftest_result
 
 
 func setup(api, net_in: Node) -> void:
@@ -69,6 +84,10 @@ func setup(api, net_in: Node) -> void:
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with(SELFTEST_ARG):
 			_on = true
+	if _on:
+		net.on("loot_selftest_result", func(d: Variant) -> void:
+			if d is Dictionary:
+				_loot.append((d as Dictionary).duplicate(true)))
 
 
 func has_check(check: String) -> bool:
@@ -93,10 +112,62 @@ func run_check(check: String) -> Dictionary:
 			return await _check_ring_more()
 		"interact_ring_rules":
 			return _check_ring_rules()
+		"interact_ring_frameless":
+			return await _check_ring_frameless()
+		"interact_search_live":
+			return _check_search_live()
+		"interact_loot_engine":
+			return await _check_loot_engine()
 	return _fail("no interact check named " + check)
 
 
 # ------------------------------------------------------------------ checks
+
+func _check_search_live() -> Dictionary:
+	var menu: Object = _menu()
+	if menu == null:
+		return _fail("views/interact.gd is not running (no hood_rp_interact meta)")
+	var search := {}
+	for e: Dictionary in menu.call(&"entries", "player"):
+		if String(e.get("id", "")) == "search":
+			search = e
+	if search.is_empty():
+		return _fail("no SEARCH on the INTERACT ring")
+	var live: bool = net.feature_on("robbery") or net.feature_on("downed")
+	var soon := bool(search.get("soon", false))
+	var run: Variant = search.get("run")
+	var runs := run is Callable and (run as Callable).is_valid()
+	var data := {"robbery": net.feature_on("robbery"), "downed": net.feature_on("downed"), "soon": soon, "run": runs}
+	if live and (soon or not runs):
+		return _fail("robbery or downed is on, but SEARCH is %s" % ("coming soon" if soon else "without a run"), data)
+	if not live and not soon:
+		return _fail("robbery and downed are off, but SEARCH is not greyed as coming soon", data)
+	return _pass("SEARCH is %s" % ("live (loots someone who is down)" if live else "coming soon (robbery and downed off)"),
+		data)
+
+
+func _check_loot_engine() -> Dictionary:
+	var since := _loot.size()
+	if not net.request("loot_selftest", {}):
+		return _fail("could not ask loot_selftest (RP not active)")
+	var waited := 0.0
+	while waited < LOOT_WAIT and _loot.size() == since:
+		await get_tree().create_timer(0.2, true, false, true).timeout
+		waited += 0.2
+	if _loot.size() == since:
+		return _fail("no loot_selftest_result within %.0f s (server without the J73 robbery.gd?)" % LOOT_WAIT)
+	var d: Dictionary = _loot[since]
+	var seen: Array = []
+	for r: Variant in d.get("results", []):
+		if not r is Dictionary:
+			continue
+		seen.append(String(r.get("name", "")))
+		if not bool(r.get("ok", false)):
+			return _fail("%s: %s" % [r.get("name", "?"), r.get("detail", "")], d)
+	for want: String in LOOT_ENGINE:
+		if not seen.has(want):
+			return _fail("the server did not run %s" % want, d)
+	return _pass("the server's loot checks all pass: %s" % ", ".join(PackedStringArray(seen)), d)
 
 func _check_z_bind() -> Dictionary:
 	var binds: Object = Engine.get_meta(&"hood_rp_binds") if Engine.has_meta(&"hood_rp_binds") else null
@@ -305,24 +376,111 @@ func _check_ring_more() -> Dictionary:
 	await _frames(8)
 	var w: Object = UIManager.find_window(RADIAL)
 	var shown: Array = menu.call(&"shown_ids")
-	var back: Node = (w as Node).find_child("Back", true, false) if w is Node else null
-	var had_back: bool = back is BaseButton
-	if had_back:
-		(back as BaseButton).pressed.emit()
-		await _frames(4)
+	var backs := _back_buttons(w)
+	_right_click()
+	await _frames(4)
 	var after: Array = menu.call(&"shown_ids")
+	var still_open: bool = w != null and bool(w.get(&"is_open"))
 	hood.ui.close(RADIAL)
 	await _frames(4)
 	if shown != more:
 		problems.append("drawn %s, MORE ring %s" % [str(shown), str(more)])
-	if not had_back:
-		problems.append("no BACK in the middle of the MORE ring")
+	if not backs.is_empty():
+		problems.append("a BACK button still shows on the MORE ring (%s)" % ", ".join(PackedStringArray(backs)))
+	if not still_open:
+		problems.append("a right click closed the radial instead of going up")
 	elif after != menu.call(&"ring_ids", "top", 0):
-		problems.append("BACK did not return to the top ring (drawn %s)" % str(after))
-	var data := {"more": more, "shown": shown, "after_back": after, "staff": staff}
+		problems.append("a right click did not return to the top ring (drawn %s)" % str(after))
+	var data := {"more": more, "shown": shown, "after_back": after, "backs": backs, "staff": staff}
 	if not problems.is_empty():
 		return _fail("; ".join(problems), data)
-	return _pass("MORE: %s; BACK returns" % ", ".join(PackedStringArray(more)), data)
+	return _pass("MORE: %s; no BACK button, a right click returns" % ", ".join(PackedStringArray(more)), data)
+
+
+func _check_ring_frameless() -> Dictionary:
+	var menu: Object = _menu()
+	if menu == null:
+		return _fail("views/interact.gd is not running (no hood_rp_interact meta)")
+	menu.set(&"_target", 0)
+	menu.call(&"open_page", "top")
+	await _frames(8)
+	var w: Object = UIManager.find_window(RADIAL)
+	if w == null or not bool(w.get(&"is_open")) or not w is Node:
+		hood.ui.close(RADIAL)
+		return _fail("the radial window did not open")
+	var node := w as Node
+	var problems: Array = []
+	var backdrop := node.get_node_or_null(^"Backdrop") as CanvasItem
+	var backdrop_a: float = backdrop.self_modulate.a if backdrop != null else -1.0
+	if backdrop != null and backdrop_a > 0.0:
+		problems.append("the backdrop still shows (alpha %.2f)" % backdrop_a)
+	var panel := node.get_node_or_null(^"Center/Panel") as PanelContainer
+	var style: StyleBox = panel.get_theme_stylebox(&"panel") if panel != null else null
+	if panel != null and not style is StyleBoxEmpty:
+		problems.append("the panel has a %s behind the ring" % (style.get_class() if style != null else "style"))
+	var content: Variant = w.get(&"content")
+	var framing: Array = []
+	if panel != null:
+		for col: Node in panel.get_children():
+			for part: Node in col.get_children():
+				if part != content and part is CanvasItem and (part as CanvasItem).visible:
+					framing.append(String(part.name))
+	if not framing.is_empty():
+		problems.append("window parts still show: %s" % ", ".join(PackedStringArray(framing)))
+	var backs := _back_buttons(w)
+	if not backs.is_empty():
+		problems.append("a BACK button shows (%s)" % ", ".join(PackedStringArray(backs)))
+	var top_ids: Array = menu.call(&"shown_ids")
+	_right_click()
+	await _frames(4)
+	var open_after_right: bool = bool(w.get(&"is_open"))
+	if not open_after_right:
+		problems.append("a right click on the top ring closed it")
+	# let go of Z while it is held: the ring closes without running anything
+	menu.set(&"_held", true)
+	var up := InputEventAction.new()
+	up.action = RADIAL
+	up.pressed = false
+	node.get_viewport().push_input(up)
+	await _frames(6)
+	var closed_on_release: bool = not bool(w.get(&"is_open"))
+	if not closed_on_release:
+		problems.append("letting go of Z did not close the ring")
+		hood.ui.close(RADIAL)
+		await _frames(4)
+	var data := {"backdrop_alpha": backdrop_a, "panel_style": style.get_class() if style != null else "",
+		"framing": framing, "backs": backs, "top": top_ids, "open_after_right": open_after_right,
+		"closed_on_release": closed_on_release}
+	if not problems.is_empty():
+		return _fail("; ".join(problems), data)
+	return _pass("no backdrop, panel, title or BACK; letting go of Z closes it", data)
+
+
+## Visible buttons in the radial window that read BACK or are named Back.
+func _back_buttons(w: Object) -> Array:
+	var out: Array = []
+	if w == null or not w is Node:
+		return out
+	for b: Node in (w as Node).find_children("*", "BaseButton", true, false):
+		if b.is_queued_for_deletion() or not (b as CanvasItem).is_visible_in_tree():
+			continue
+		var text := String(b.get(&"text")) if b is Button else ""
+		if text.strip_edges().to_upper() == "BACK" or String(b.name) == "Back":
+			out.append(String(b.get_path()))
+	return out
+
+
+## A right click, pushed into the viewport like the player's mouse (views/interact.gd reads it in _input).
+func _right_click() -> void:
+	var down := InputEventMouseButton.new()
+	down.button_index = MOUSE_BUTTON_RIGHT
+	down.pressed = true
+	down.position = get_viewport().get_mouse_position()
+	down.global_position = down.position
+	get_viewport().push_input(down)
+	var up := down.duplicate() as InputEventMouseButton
+	up.pressed = false
+	get_viewport().push_input(up)
 
 
 func _check_ring_rules() -> Dictionary:

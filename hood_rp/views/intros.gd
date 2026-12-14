@@ -1,12 +1,12 @@
 extends Node
 ## Descriptions and introductions, client side (feature `intros`, docs/intros.md). Two game windows:
 ## - "How you look" (hood_rp_describe): the description builder (intros/desc_picker.gd) and SAVE (desc_set). Opened
-##   from EDIT DESCRIPTION on the F3 menu's ME tab (views/main_menu.gd), and once by the server (intro_self with need: true) for a character made
+##   from EDIT DESCRIPTION on the F5 menu's ME tab (views/main_menu.gd), and once by the server (intro_self with need: true) for a character made
 ##   before descriptions existed. Closing it then just leaves you "???" to strangers (desc_later, logged).
 ## - "Handshake" (hood_rp_handshake): someone nearby holds out a hand (intro_ask). SHAKE HANDS or NO THANKS
 ##   (intro_answer); it closes by itself when the offer runs out.
 ## Holding your own hand out is INTRODUCE YOURSELF on the RP actions radial (Z, views/interact.gd, intro_offer
-## {to}); EDIT DESCRIPTION on the F3 menu's ME tab (F5 opens it there) opens "How you look".
+## {to}); EDIT DESCRIPTION on the F5 menu's ME tab opens "How you look".
 ##
 ## Game and loader pieces used: hood.ui.window / open / close and the style kit (loader api/ui.gd, ModWindow);
 ## UIManager.find_window, UIManager.has_blocking_window (autoload/ui_manager.gd).
@@ -114,7 +114,7 @@ func _on_describe_open(_w: Node) -> void:
 func _on_describe_close(_w: Node) -> void:
 	if _prompting and _mine.is_empty():
 		net.request("desc_later", {})
-		hood.ui.toast("Strangers see you as ???. Describe yourself any time: F3 menu, ME, EDIT DESCRIPTION.", 0)
+		hood.ui.toast("Strangers see you as ???. Describe yourself any time: F5 menu, ME, EDIT DESCRIPTION.", 0)
 	_prompting = false
 	_picker = null
 

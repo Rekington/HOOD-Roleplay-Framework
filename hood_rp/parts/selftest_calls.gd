@@ -235,6 +235,9 @@ func _check_sections() -> Dictionary:
 		return _fail("the Contacts view (views/contacts.gd) is missing or has no home_rows()")
 	var rows: Array = contacts.call(&"home_rows")
 	var data := {"rows": rows}
+	# G9 puts the SNAP PHONE row above the sections on purpose (views/contacts.gd _this_phone_row)
+	if not rows.is_empty() and String(rows[0]) == "SNAP PHONE":
+		rows = rows.slice(1)
 	if rows.size() < SECTION_TITLES.size():
 		return _fail("Contacts drew %d rows, expected the %d sections first" % [rows.size(), SECTION_TITLES.size()], data)
 	for i in SECTION_TITLES.size():

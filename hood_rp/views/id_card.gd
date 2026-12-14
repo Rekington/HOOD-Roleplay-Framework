@@ -8,6 +8,12 @@ extends Node
 ## card to the one player you look at, are on the Z radial (views/interact.gd).
 ## Other views: Engine.get_meta(&"hood_rp_id_card").open_own().
 ##
+## Licence card (J2b, docs/id_card.md): LICENCES under your own card asks the server for it (licence_card_get ->
+## licence_card) and opens it in its own window, the same card look: your name, each legal licence (weapon line and
+## jobs) with its level, issued by the bank. SHOW there sends licence_show (nearest player within 3 m; Z, SHOW
+## LICENCES aims it). A licence card someone shows you (licence_seen) opens that window with no SHOW button. The rows
+## are only what the server sent; the illegal line is never on it (server modules/careers.gd licence_card).
+##
 ## Game and loader pieces used:
 ## - hood.ui.window / open / close (loader api/ui.gd). The card inside is drawn with the game's own style pieces:
 ##   UITheme colours, fonts, inset and primary button (ui/ui_theme.gd), UIFrameBox (ui/ui_frame_box.gd) for the
@@ -20,6 +26,7 @@ extends Node
 
 const WINDOW := &"hood_rp_id_card"
 const ACTION := &"hood_rp_id_card"   # F7 by default (parts/binds.gd, rebindable)
+const LIC_WINDOW := &"hood_rp_licence_card"
 
 var hood
 var net: Node
@@ -29,14 +36,20 @@ var _shown_from := ""       # "" = it is ours
 var _box: VBoxContainer
 var _desc_text := ""        # our description sentence, from intro_self ("" = none yet)
 var _desc_short := ""       # what strangers see as our name
+var _lic_box: VBoxContainer
+var _lic_shown := {}        # the licence card in its window: {card, licences, issuer}
+var _lic_from := ""         # "" = it is ours
 
 
 func setup(api, net_in: Node) -> void:
 	hood = api
 	net = net_in
 	hood.ui.window(WINDOW, "ID card", _build, {"width": 460, "on_open": _on_open})
+	hood.ui.window(LIC_WINDOW, "Licences", _lic_build, {"width": 460, "on_open": _lic_on_open})
 	net.on("char_result", _on_char_result)
 	net.on("card_seen", _on_card_seen)
+	net.on("licence_card", _on_licence_card)
+	net.on("licence_seen", _on_licence_seen)
 	net.on("intro_self", _on_intro_self)
 	net.active_changed.connect(_on_active_changed)
 	Engine.set_meta(&"hood_rp_id_card", self)
@@ -68,7 +81,9 @@ func _on_active_changed(on: bool) -> void:
 		_mine = {}
 		_desc_text = ""
 		_desc_short = ""
+		_lic_shown = {}
 		hood.ui.close(WINDOW)
+		hood.ui.close(LIC_WINDOW)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -157,13 +172,36 @@ func _refresh() -> void:
 		_box.add_child(h)
 		if net.feature_on("intros"):
 			_box.add_child(_description())
-		_box.add_child(_show_button())
+		var buttons := HBoxContainer.new()
+		buttons.add_theme_constant_override("separation", 12)
+		buttons.add_child(_show_button())
+		if net.feature_on("careers"):
+			buttons.add_child(_button("LICENCES", _ask_licences, false))
+		_box.add_child(buttons)
 
 
 ## The card itself: the game's window frame (UIFrameBox, as UITheme.window_style) with corner brackets
 ## (as UITheme.slot_box), the name in a title bar (UITheme TITLE_BAR colours), two columns of caption/value
 ## pairs (as the hub's _stat_pair) and the card number in an inset strip (UITheme.inset).
 func _card(c: Dictionary) -> Control:
+	var parts := _frame("Identity card", "%s %s" % [c.get("first", "?"), c.get("last", "?")])
+	var rows: VBoxContainer = parts[1]
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 16)
+	rows.add_child(cols)
+	var left := _column(cols)
+	var right := _column(cols)
+	left.add_child(_field("Born", _born_text(String(c.get("born", "")))))
+	right.add_child(_field("Nationality", String(c.get("nationality", "?"))))
+	left.add_child(_field("Height", "%d cm" % int(c.get("height", 0))))
+	right.add_child(_field("Issued", _issued_text(int(c.get("created", 0)))))
+	rows.add_child(_strip("Card number", _number_text(String(c.get("number", "")))))
+	return parts[0]
+
+
+## The card frame both cards share: [card, rows]. `kind` goes small over the holder's name in the title bar; the
+## caller fills `rows` (the body).
+func _frame(kind: String, holder: String) -> Array:
 	var frame := UIFrameBox.new()
 	frame.top_color = UITheme.WINDOW_TOP
 	frame.bottom_color = UITheme.WINDOW_BOTTOM
@@ -191,10 +229,9 @@ func _card(c: Dictionary) -> Control:
 	bar.add_theme_stylebox_override("panel", bar_box)
 	var head := VBoxContainer.new()
 	head.add_theme_constant_override("separation", -2)
-	var kind: String = hood.t("Identity card")
-	head.add_child(_label(kind.to_upper(), UITheme.FONT_SM, UITheme.TEXT_MUTED, true))
-	head.add_child(_label(("%s %s" % [c.get("first", "?"), c.get("last", "?")]).to_upper(), UITheme.FONT_LG,
-		UITheme.ACCENT_BRIGHT, true))
+	var kind_t: String = hood.t(kind)
+	head.add_child(_label(kind_t.to_upper(), UITheme.FONT_SM, UITheme.TEXT_MUTED, true))
+	head.add_child(_label(holder.to_upper(), UITheme.FONT_LG, UITheme.ACCENT_BRIGHT, true))
 	bar.add_child(head)
 	col.add_child(bar)
 	var line := ColorRect.new()
@@ -203,7 +240,7 @@ func _card(c: Dictionary) -> Control:
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(line)
 
-	# body: two columns, then the number strip
+	# body: filled by the caller
 	var body := MarginContainer.new()
 	body.add_theme_constant_override("margin_left", UITheme.PAD_X)
 	body.add_theme_constant_override("margin_right", UITheme.PAD_X)
@@ -213,31 +250,25 @@ func _card(c: Dictionary) -> Control:
 	var rows := VBoxContainer.new()
 	rows.add_theme_constant_override("separation", 14)
 	body.add_child(rows)
-	var cols := HBoxContainer.new()
-	cols.add_theme_constant_override("separation", 16)
-	rows.add_child(cols)
-	var left := _column(cols)
-	var right := _column(cols)
-	left.add_child(_field("Born", _born_text(String(c.get("born", "")))))
-	right.add_child(_field("Nationality", String(c.get("nationality", "?"))))
-	left.add_child(_field("Height", "%d cm" % int(c.get("height", 0))))
-	right.add_child(_field("Issued", _issued_text(int(c.get("created", 0)))))
+	return [card, rows]
 
+
+## Caption on the left, a big value on the right, in an inset strip (UITheme.inset): the card number, the issuer.
+func _strip(caption: String, value: String) -> Control:
 	var strip := PanelContainer.new()
 	strip.add_theme_stylebox_override("panel", UITheme.inset(10))
 	var srow := HBoxContainer.new()
 	srow.add_theme_constant_override("separation", 12)
 	strip.add_child(srow)
-	var cap: String = hood.t("Card number")
+	var cap: String = hood.t(caption)
 	var cap_l := _label(cap.to_upper(), UITheme.FONT_SM, UITheme.TEXT_MUTED, true)
 	cap_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	srow.add_child(cap_l)
-	var num := _label(_number_text(String(c.get("number", ""))), UITheme.FONT_LG, UITheme.ACCENT_BRIGHT, true)
-	num.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	num.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	srow.add_child(num)
-	rows.add_child(strip)
-	return card
+	var val := _label(value, UITheme.FONT_LG, UITheme.ACCENT_BRIGHT, true)
+	val.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	srow.add_child(val)
+	return strip
 
 
 func _column(parent: Control) -> VBoxContainer:
@@ -311,7 +342,7 @@ func _description() -> Control:
 	l.custom_minimum_size = Vector2(380, 0)   # a wrapping label needs a width of its own (see _label)
 	col.add_child(l)
 	if _desc_text == "":
-		var hint: String = hood.t("Nobody knows your name until you shake hands or show your card. Add a description in the HOOD RP menu (F3), ME, so they see more than ???.")
+		var hint: String = hood.t("Nobody knows your name until you shake hands or show your card. Add a description in the HOOD RP menu (F5), ME, so they see more than ???.")
 		var h := _label(hint, UITheme.FONT_SM, UITheme.TEXT_DIM)
 		h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		h.custom_minimum_size = Vector2(380, 0)
@@ -323,6 +354,127 @@ func _show_card() -> void:
 	if net.request("card_show", {}):
 		hood.log_info("card_show sent", "hood_rp")
 		hood.ui.close(WINDOW)
+
+
+# ------------------------------------------------------------------ licence card (J2b)
+
+func _ask_licences() -> void:
+	if net.request("licence_card_get", {}):
+		hood.log_info("licence_card_get sent", "hood_rp")
+
+
+## Our own licence card, asked for with LICENCES.
+func _on_licence_card(data: Variant) -> void:
+	if not data is Dictionary:
+		return
+	if not bool(data.get("ok", false)):
+		hood.ui.toast(String(data.get("reason", "No licence card.")), 2)
+		return
+	hood.log_info("own licence card: %d licence(s)" % (data.get("licences", []) as Array).size(), "hood_rp")
+	_lic_open(data, "")
+
+
+func _on_licence_seen(data: Variant) -> void:
+	if not data is Dictionary or not data.get("card") is Dictionary or not data.get("licences") is Array:
+		return
+	var from := String(data.get("from_name", ""))
+	if from == "":
+		from = "Someone"
+	hood.log_info("licence_seen from %s: %d licence(s)" % [from, (data["licences"] as Array).size()], "hood_rp")
+	if UIManager.has_blocking_window() and not _lic_is_open():
+		hood.ui.toast("%s tried to show you their licences." % from, 0)
+		return
+	hood.ui.toast("%s shows you their licences." % from, 0)
+	_lic_open(data, from)
+
+
+func _lic_build(box: VBoxContainer, _w: Node) -> void:
+	_lic_box = box
+
+
+func _lic_on_open(_w: Node) -> void:
+	_lic_refresh()
+
+
+func _lic_open(data: Dictionary, from: String) -> void:
+	_lic_shown = data
+	_lic_from = from
+	if from == "" and _is_open():
+		hood.ui.close(WINDOW)   # LICENCES under our own ID card: the licence card takes its place
+	if _lic_is_open():
+		_lic_refresh()
+	else:
+		hood.ui.open(LIC_WINDOW)
+
+
+func _lic_is_open() -> bool:
+	var w = UIManager.find_window(LIC_WINDOW)
+	return w != null and w.is_open
+
+
+func _lic_refresh() -> void:
+	if not is_instance_valid(_lic_box):
+		return
+	for child in _lic_box.get_children():
+		_lic_box.remove_child(child)
+		child.queue_free()
+	if _lic_from != "":
+		var by: String = hood.t("Shown to you by %s")
+		_lic_box.add_child(_label(by % _lic_from, UITheme.FONT_MD, UITheme.TEXT_DIM))
+	_lic_box.add_child(_licence_card(_lic_shown))
+	if _lic_from == "":
+		var hint: String = hood.t("SHOW holds your licences out to the nearest player, within 3 m. Z aims it at the one you look at.")
+		var h := _label(hint, UITheme.FONT_SM, UITheme.TEXT_DIM)
+		h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_lic_box.add_child(h)
+		_lic_box.add_child(_button("SHOW", _show_licences, true))
+
+
+## The licence card: the ID card's frame, the holder's name in the title bar, a row per licence (title on the left,
+## LEVEL n on the right, SUSPENDED or REVOKED under a licence that is not valid), the card number and the issuer.
+func _licence_card(d: Dictionary) -> Control:
+	var c: Dictionary = d.get("card", {}) if d.get("card") is Dictionary else {}
+	var parts := _frame("Licence card", "%s %s" % [c.get("first", "?"), c.get("last", "?")])
+	var rows: VBoxContainer = parts[1]
+	var list: Array = d.get("licences", []) if d.get("licences") is Array else []
+	if list.is_empty():
+		var none: String = hood.t("No licences held.")
+		rows.add_child(_label(none, UITheme.FONT_MD, UITheme.TEXT_DIM, true))
+	for row: Variant in list:
+		if row is Dictionary:
+			rows.add_child(_licence_row(row))
+	rows.add_child(_strip("Card number", _number_text(String(c.get("number", "")))))
+	rows.add_child(_strip("Issued by", String(d.get("issuer", ""))))
+	return parts[0]
+
+
+func _licence_row(r: Dictionary) -> Control:
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 12)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var state := String(r.get("state", "valid"))
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 0)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var cap: String = hood.t("Weapon licence" if String(r.get("kind", "")) == "weapon" else "Job licence")
+	left.add_child(_label(cap.to_upper(), UITheme.FONT_SM, UITheme.TEXT_MUTED, true))
+	var ink := UITheme.TEXT if state == "valid" else UITheme.TEXT_DIM
+	left.add_child(_label(String(r.get("title", "?")), UITheme.FONT_MD, ink, true))
+	if state != "valid":
+		left.add_child(_label(state.to_upper(), UITheme.FONT_SM, UITheme.ERROR, true))
+	line.add_child(left)
+	var lvl: String = hood.t("Level %d")
+	var lv := _label((lvl % int(r.get("level", 0))).to_upper(), UITheme.FONT_MD, UITheme.ACCENT_BRIGHT, true)
+	lv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.add_child(lv)
+	return line
+
+
+func _show_licences() -> void:
+	if net.request("licence_show", {}):
+		hood.log_info("licence_show sent", "hood_rp")
+		hood.ui.close(LIC_WINDOW)
 
 
 # ------------------------------------------------------------------ formatting

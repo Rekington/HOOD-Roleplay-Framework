@@ -21,10 +21,18 @@ extends Node
 ##                          dumpster in the world must carry parts/bin_gate.gd's window gate, which keeps the game's
 ##                          own instant loot window shut (only the server's open RPC opens it). An account that holds
 ##                          the licence and is on shift passes as allowed. Skipped while job_tools is off.
+##   trash_van_stack        `cargo_selftest` {} answers `cargo_selftest_result` {ok, results} (server
+##                          modules/cargo_stack.gd, docs/vehicle_cargo.md): the kinds stacking now, the vehicle_cargo.gd
+##                          patches on (the bay sees a bin bag's real box, layer 0), and how many bin bags each van's bay
+##                          holds (room and cap, bays read from the van scenes). Scratch objects only.
+##   trash_cargo_pack       the same answer's mixed load (printers of three sizes, money bags, bin bags) packed on
+##                          paper into each van: per kind count, Full. ones, layers; fails if a box pokes out of the bay
+##                          or two boxes overlap.
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
-const CHECKS := ["trash_state", "trash_shift_clock", "trash_officer_refused", "trash_bin_refused"]
+const CHECKS := ["trash_state", "trash_shift_clock", "trash_officer_refused", "trash_bin_refused", "trash_van_stack",
+	"trash_cargo_pack"]
 const BIN_WHY_MAX := 80               # characters: a short line
 const SELFTEST_ARG := "--hood-rp-selftest="
 const GAP := 0.6                      # between requests (the server takes one per 400 ms)
@@ -35,6 +43,8 @@ var net: Node
 var _on := false
 var _states: Array = []               # every trash_shift_state from the server, in order
 var _police_states: Array = []        # every police_state, in order
+var _cargo_at := 0                   # Time.get_ticks_msec() of the last cargo_selftest_result
+var _selftests: Array = []            # every cargo_selftest_result, in order
 
 
 func setup(api, net_in: Node) -> void:
@@ -50,6 +60,9 @@ func setup(api, net_in: Node) -> void:
 		net.on("police_state", func(d: Variant) -> void:
 			if d is Dictionary:
 				_police_states.append((d as Dictionary).duplicate(true)))
+		net.on("cargo_selftest_result", func(d: Variant) -> void:
+			if d is Dictionary:
+				_selftests.append((d as Dictionary).duplicate(true)))
 
 
 func has_check(check: String) -> bool:
@@ -68,6 +81,10 @@ func run_check(check: String) -> Dictionary:
 			return await _check_officer()
 		"trash_bin_refused":
 			return await _check_bin()
+		"trash_van_stack":
+			return await _check_cargo(["cargo_kinds", "cargo_patches", "cargo_bin_bags"])
+		"trash_cargo_pack":
+			return await _check_cargo(["cargo_mixed"])
 	return _fail("unknown check " + check)
 
 
@@ -198,6 +215,36 @@ func _check_bin() -> Dictionary:
 	if not problems.is_empty():
 		return _fail("; ".join(problems), data)
 	return _pass("refused: \"%s\"; %d dumpsters gated" % [why, gated], data)
+
+
+## Asks the server's cargo selftest (one per 3 s: a recent answer is reused) and reports the rows named.
+func _check_cargo(rows: Array) -> Dictionary:
+	if _selftests.is_empty() or Time.get_ticks_msec() - _cargo_at > 3000:
+		await _wait(GAP)
+		var n := _selftests.size()
+		net.request("cargo_selftest", {})
+		var got: bool = await _wait_for(func() -> bool: return _selftests.size() > n, WAIT)
+		if not got:
+			return _fail("no cargo_selftest_result within %d s" % int(WAIT))
+		_cargo_at = Time.get_ticks_msec()
+	var res: Dictionary = _selftests[_selftests.size() - 1]
+	var lines: Array[String] = []
+	var bad: Array[String] = []
+	for row: Variant in res.get("results", []):
+		if not row is Dictionary:
+			continue
+		var r: Dictionary = row
+		if not rows.has(String(r.get("name", ""))):
+			continue
+		var line := "%s: %s" % [String(r.get("name", "")), String(r.get("detail", ""))]
+		lines.append(line)
+		if not bool(r.get("ok", false)):
+			bad.append(line)
+	if lines.is_empty():
+		return _fail("cargo_selftest_result has none of %s" % str(rows), res)
+	if not bad.is_empty():
+		return _fail("; ".join(bad), res)
+	return _pass("; ".join(lines), res)
 
 
 func _police_off() -> bool:

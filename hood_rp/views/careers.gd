@@ -35,7 +35,7 @@ const FEATURE := "careers"
 ## Job names and glyphs (phone GlyphIcon names). A job not listed shows its id and JOB_FALLBACK_GLYPH.
 const JOBS := {
 	"courier": {"name": "Courier", "glyph": &"truck"},
-	"scrap": {"name": "Electrician", "glyph": &"wrench"},
+	"scrap": {"name": "Maintenance", "glyph": &"wrench"},
 	"trash": {"name": "Trash Collector", "glyph": &"trash"},
 	"locksmith": {"name": "Locksmith", "glyph": &"lock"},
 	"taxi": {"name": "Cabbie", "glyph": &"taxi"},

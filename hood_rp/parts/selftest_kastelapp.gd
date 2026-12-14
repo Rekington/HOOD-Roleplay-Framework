@@ -9,6 +9,14 @@ extends Node
 ## write rp_admin/underground_test.json so the server counts the tester as downstairs); without it they skip.
 ##
 ## Checks (CHECKS, normal mode):
+##   kastelapp_unlock     (J25) the unlock, server modules/kastel_network.gd: the tester is made a stranger again
+##                        (kastel_test {op: "forget"}, tester only); placed downstairs the app stays the Dark web, the
+##                        server refuses crypto_quote and kastel_stocks_open with the "talk to the cashier" line and
+##                        the app stash is refused; then kastel_test {op: "visit"} (the tester's stand-in for the
+##                        cashier's talk, allowed only downstairs and only for the test: account named in
+##                        rp_admin/underground_test.json or gear_test.json) unlocks it: kastel_access {unlocked,
+##                        first}, the app turns KASTEL Network and a quote is no longer refused for the unlock. Every
+##                        later downstairs check unlocks the same way (_down), so the tester is never left locked.
 ##   kastelapp_swap       up top the app is the Dark web (label, no Kastel rows); downstairs it turns KASTEL Network
 ##                        (icon label, the phone's "kastel" look and no second KASTEL NETWORK strip over it, the
 ##                        drilldowns: Illegal banking, Crypto, Stocks,
@@ -31,11 +39,21 @@ extends Node
 ##                        ("12a3" -> 123, empty = nothing); the stocks screen has your shares pinned on top and the
 ##                        three companies opening; a company's Price, Last days and Buy open. Back up top: no KASTEL
 ##                        screen left.
+##   kastelapp_supply_network  (G2, J42) downstairs, the crypto screen's row for every coin names its circulating supply
+##                        (the wallets) and its network in rigs, both as crypto_state has them; ChromeCoin's Supply
+##                        screen has In circulation, Network and Pushed down (the rigs set to devalue it) rows whose
+##                        chips match the state.
 ##   kastelapp_stocks     (I1) the illegal market: downstairs kastel_stocks_open has Lenny's Greatest Hits, Harbour
 ##                        Boys Security and Gaul Suedman's Firm with trading open; with the cash, buy 1 Harbour Boys
 ##                        share and sell all of it (the holding follows); up top a trade is refused.
 ##   kastelapp_stocks_engine  kastel_stocks_selftest: the server's checks on scratch markets all pass (week drawn
-##                        once, bankruptcy and bailout, warned first, round trip, nothing ahead sent, the companies).
+##                        once, bankruptcy and bailout, warned first, round trip, nothing ahead sent, the companies,
+##                        and J63's orders: ks_stop_loss_fill, ks_take_profit_fill, ks_short_round_trip,
+##                        ks_short_bounded, ks_orders_checked, ks_orders_on_bankruptcy, ks_trade_moves_price).
+##   kastelapp_stocks_orders  (J63) downstairs: orders without a position refused; with the cash, short 1 Harbour Boys
+##                        share (the state shows it and a forced cover price over the price), a stop under the price
+##                        refused, a stop over and a take under accepted and shown; the company page has Cover and
+##                        Orders rows that open; cover all leaves no position. Up top an orders request is refused.
 ## Officer mode (OFFICER_CHECKS):
 ##   kastelapp_police     a police phone never turns KASTEL (downstairs too, when the tester can be placed): no
 ##                        Kastel rows, no "kastel" look, no KASTEL label; the server refuses crypto_quote, the
@@ -43,8 +61,11 @@ extends Node
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
-const CHECKS := ["kastelapp_swap", "kastelapp_stash", "kastelapp_exchange", "kastelapp_views", "kastelapp_stocks",
-	"kastelapp_stocks_engine", "kastelapp_police"]
+const CHECKS := ["kastelapp_unlock", "kastelapp_swap", "kastelapp_stash", "kastelapp_exchange", "kastelapp_views",
+	"kastelapp_supply_network", "kastelapp_stocks",
+	"kastelapp_stocks_engine", "kastelapp_stocks_orders", "kastelapp_police"]
+const KS_ORDER_CHECKS := ["ks_stop_loss_fill", "ks_take_profit_fill", "ks_short_round_trip", "ks_short_bounded",
+	"ks_orders_checked", "ks_orders_on_bankruptcy", "ks_trade_moves_price"]
 const COMPANY := "harbourboys"   # the cheapest illegal share (modules/kastel_stocks.gd)
 const COMPANIES := ["lennys", "harbourboys", "suedman"]
 const SELFTEST_ARG := "--hood-rp-selftest="
@@ -55,6 +76,7 @@ const APP_ID := "hood_rp_darkweb"
 const LABEL_KASTEL := "KASTEL Network"
 const LABEL_DARK := "Dark web"
 const COIN := "chromecoin"
+const LOCKED_WORD := "cashier"   # modules/kastel_network.gd LOCKED: "... Talk to the cashier at the Lucky 14 first."
 const MAX_COINS := 1000   # modules/crypto.gd MAX_TRADE: a buy over it is refused for that, not the book
 
 var hood
@@ -68,6 +90,7 @@ var _results: Array = []     # every crypto_result
 var _ks: Array = []          # every kastel_stocks_state
 var _ks_results: Array = []  # every kastel_stocks_result
 var _ks_engine: Array = []   # every kastel_stocks_selftest_result
+var _access: Array = []      # every kastel_access (J25)
 
 
 func setup(api, net_in: Node) -> void:
@@ -79,6 +102,9 @@ func setup(api, net_in: Node) -> void:
 	if not _on:
 		return
 	net.on("underground_state", func(d: Variant) -> void: _states.append(d))
+	net.on("kastel_access", func(d: Variant) -> void:
+		if d is Dictionary:
+			_access.append((d as Dictionary).duplicate(true)))
 	net.on("stash_contents", func(d: Variant) -> void: _stash.append(d))
 	net.on("crypto_state", func(d: Variant) -> void:
 		if d is Dictionary:
@@ -112,6 +138,8 @@ func run_check(check: String) -> Dictionary:
 	if not net.feature_on("underground"):
 		return _skip("the server has underground off (no downstairs, no KASTEL Network)")
 	match check:
+		"kastelapp_unlock":
+			return await _check_unlock()
 		"kastelapp_swap":
 			return await _check_swap()
 		"kastelapp_stash":
@@ -120,16 +148,89 @@ func run_check(check: String) -> Dictionary:
 			return await _check_exchange()
 		"kastelapp_views":
 			return await _check_views()
+		"kastelapp_supply_network":
+			return await _check_supply_network()
 		"kastelapp_stocks":
 			return await _check_stocks()
 		"kastelapp_stocks_engine":
 			return await _check_stocks_engine()
+		"kastelapp_stocks_orders":
+			return await _check_stocks_orders()
 		"kastelapp_police":
 			return await _check_police()
 	return _fail("no check named %s" % check)
 
 
 # ------------------------------------------------------------------ checks
+
+## J25: locked until the cashier, then unlocked by the tester's visit (see the header).
+func _check_unlock() -> Dictionary:
+	var app: Object = _app()
+	if app == null:
+		return _fail("views/darkweb.gd is not loaded (no hood_rp_darkweb meta)")
+	if _police_phone():
+		return _skip("a police phone has no KASTEL Network (officer mode checks kastelapp_police)")
+	if not net.feature_on("crypto") or not net.feature_on("stocks"):
+		return _skip("the server has crypto or stocks off (the refusals checked here are theirs)")
+	if not await _down(false):
+		return _skip("needs run_tester.py to place the tester downstairs")
+	var data := {}
+	_access.clear()
+	net.request("kastel_test", {"op": "forget"})
+	await _wait(func() -> bool: return not _access.is_empty())
+	data["forget"] = _access[-1] if not _access.is_empty() else {}
+	if not _access_is(data["forget"], false):
+		await _up()
+		return _fail("kastel_test forget did not lock the tester (rp_admin/underground_test.json must name this account)",
+			data)
+	await get_tree().create_timer(1.0).timeout
+	data["locked_kastel"] = bool(app.call(&"kastel"))
+	data["locked_unlocked"] = bool(app.call(&"unlocked"))
+	data["locked_quote"] = await _quote("buy", 1)
+	var ks: Dictionary = await _ks_state()
+	data["locked_stocks"] = ks
+	await get_tree().create_timer(0.5).timeout
+	_stash.clear()
+	net.request("stash_open", {"app": true})
+	await _wait(func() -> bool: return not _stash.is_empty())
+	data["locked_stash"] = _stash[-1] if not _stash.is_empty() else {}
+	var unlocked: bool = await _visit()
+	data["visit"] = _access[-1] if not _access.is_empty() else {}
+	await _wait(func() -> bool: return bool(app.call(&"kastel")), 5.0)
+	data["open_kastel"] = bool(app.call(&"kastel"))
+	data["open_quote"] = await _quote("buy", 1)
+	await _up()
+	if bool(data["locked_kastel"]) or bool(data["locked_unlocked"]):
+		return _fail("downstairs and locked, the app still turned KASTEL Network", data)
+	if bool((data["locked_quote"] as Dictionary).get("ok", false)) \
+			or not String((data["locked_quote"] as Dictionary).get("why", "")).contains(LOCKED_WORD):
+		return _fail("locked, crypto_quote was not refused with the talk to the cashier line", data)
+	if ks.is_empty() or bool(ks.get("ok", false)) or not String(ks.get("reason", "")).contains(LOCKED_WORD):
+		return _fail("locked, the illegal stock market was not refused with the talk to the cashier line", data)
+	if not _closed(data["locked_stash"]):
+		return _fail("locked, the app opened the stash", data)
+	if not unlocked or not bool((data["visit"] as Dictionary).get("first", false)):
+		return _fail("kastel_test visit did not unlock the tester for the first time", data)
+	if not bool(data["open_kastel"]):
+		return _fail("unlocked downstairs, the app did not turn KASTEL Network", data)
+	if String((data["open_quote"] as Dictionary).get("why", "")).contains(LOCKED_WORD):
+		return _fail("unlocked, crypto_quote is still refused for the unlock", data)
+	return _pass("locked: Dark web downstairs, quote, illegal stocks and app stash refused; after the visit: unlocked, "
+		+ "KASTEL Network", data)
+
+
+func _access_is(row: Variant, want: bool) -> bool:
+	return row is Dictionary and not (row as Dictionary).has("refused") \
+		and bool((row as Dictionary).get("unlocked", not want)) == want
+
+
+## The tester's stand-in for the cashier's talk (downstairs only): true once the server says unlocked.
+func _visit() -> bool:
+	_access.clear()
+	net.request("kastel_test", {"op": "visit"})
+	await _wait(func() -> bool: return not _access.is_empty())
+	return not _access.is_empty() and _access_is(_access[-1], true)
+
 
 func _check_swap() -> Dictionary:
 	var app: Object = _app()
@@ -353,6 +454,62 @@ func _check_views() -> Dictionary:
 		"three companies, shares pinned on top, Price and Last days open"), data)
 
 
+## G2, J42: circulating supply and network per coin on the crypto screen, and the Supply screen's rows (see the header).
+func _check_supply_network() -> Dictionary:
+	var app: Object = _app()
+	if app == null:
+		return _fail("views/darkweb.gd is not loaded (no hood_rp_darkweb meta)")
+	if _police_phone():
+		return _skip("a police phone has no KASTEL Network (officer mode checks kastelapp_police)")
+	if not net.feature_on("crypto"):
+		return _skip("needs crypto on")
+	if not await _down():
+		return _skip("needs run_tester.py to place the tester downstairs")
+	await _wait(func() -> bool: return bool(app.call(&"kastel")), 5.0)
+	var data := {}
+	var out: Dictionary = await _supply_network(app, data)
+	await _up()
+	return out if not out.is_empty() else _pass("every coin row shows its circulating supply and network; Supply shows In circulation, Network and Pushed down", data)
+
+
+func _supply_network(app: Object, data: Dictionary) -> Dictionary:
+	var state := await _coin_state()
+	var coins: Array = []
+	var last: Dictionary = _crypto[-1] if not _crypto.is_empty() and _crypto[-1] is Dictionary else {}
+	for c: Variant in last.get("coins", []):
+		if c is Dictionary:
+			coins.append(c)
+	data["state_coin"] = state
+	if coins.is_empty():
+		return _fail("no crypto_state with coins", data)
+	app.call(&"open_kastel", "crypto")
+	if not await _wait(func() -> bool: return _has_section(app.call(&"drawn"), "COINS")):
+		data["crypto"] = app.call(&"drawn")
+		return _fail("the crypto screen never drew its coins", data)
+	await get_tree().create_timer(0.5).timeout
+	var crypto: Array = app.call(&"drawn")
+	data["crypto"] = crypto
+	for c: Dictionary in coins:
+		var row := _row(crypto, "%s %s" % [String(c.get("name", "")), String(c.get("tag", ""))])
+		var sub := String(row.get("sub", ""))
+		if row.is_empty() or not sub.contains("circulating") or not sub.contains("network"):
+			return _fail("%s's row does not show circulating supply and network (%s)" % [c.get("name", "?"), sub], data)
+		var wallets := String(app.call(&"_coins", int(c.get("wallets", 0))))
+		if not sub.contains(" %s circulating" % wallets):
+			return _fail("%s's row shows \"%s\", the state has %s in wallets" % [c.get("name", "?"), sub, wallets], data)
+	app.call(&"open_kastel", "coin", COIN)
+	app.call(&"open_kastel", "supply", "", "", "coin")
+	var supply: Array = app.call(&"drawn")
+	data["supply"] = supply
+	for title: String in ["In circulation", "Network", "Pushed down"]:
+		if _row(supply, title).is_empty():
+			return _fail("Supply has no %s row" % title, data)
+	if String(_row(supply, "Pushed down").get("chip", "")) != str(int(state.get("devaluing", 0))):
+		return _fail("Pushed down shows %s, the state has %d" % [_row(supply, "Pushed down").get("chip", ""),
+			int(state.get("devaluing", 0))], data)
+	return {}
+
+
 ## {} when every screen is right, else the failing result.
 func _views(app: Object, data: Dictionary) -> Dictionary:
 	app.call(&"open_kastel", "crypto")
@@ -546,7 +703,93 @@ func _check_stocks_engine() -> Dictionary:
 				return _fail("%s: %s" % [(r as Dictionary).get("name"), (r as Dictionary).get("detail")], res)
 	if names.size() < 6:
 		return _fail("only %d engine checks came back" % names.size(), res)
+	for want: String in KS_ORDER_CHECKS:   # J63: the orders run on the server too
+		if not names.has(want):
+			return _fail("the server did not run %s" % want, res)
 	return _pass("all pass: %s" % ", ".join(names), res)
+
+
+## J63: shorts and orders on the illegal market, downstairs (see the header).
+func _check_stocks_orders() -> Dictionary:
+	if not net.feature_on("stocks"):
+		return _skip("the server has stocks off")
+	if _police_phone():
+		return _skip("officer mode checks kastelapp_police")
+	if not await _down():
+		return _skip("needs run_tester.py to place the tester downstairs")
+	var data := {}
+	var out: Dictionary = await _orders_down(data)
+	await _up()
+	await get_tree().create_timer(1.0).timeout
+	data["up_orders"] = await _ks_send("kastel_stocks_orders", {"id": COMPANY, "stop": 1.0, "take": 0.0})
+	if not out.is_empty():
+		return out
+	if bool((data["up_orders"] as Dictionary).get("ok", true)):
+		return _fail("up top an orders request went through (or no answer)", data)
+	return _pass("downstairs: %s; up top refused" % String(data.get("done", "")), data)
+
+
+func _orders_down(data: Dictionary) -> Dictionary:
+	var st: Dictionary = await _ks_state()
+	if not bool(st.get("ok", false)):
+		return _fail("downstairs kastel_stocks_open was refused: %s" % st.get("reason", "no answer"), data)
+	var row := _company_of(st)
+	if int(row.get("held", 0)) > 0 or int(row.get("short", 0)) > 0:
+		data["done"] = "the tester already has a Harbour Boys position, orders left alone"
+		return {}
+	var none := await _ks_send("kastel_stocks_orders", {"id": COMPANY, "stop": 1.0, "take": 0.0})
+	data["no_position"] = none
+	if bool(none.get("ok", true)):
+		return _fail("orders without a position were accepted (or no answer)", data)
+	var price := float(row.get("price", 0.0))
+	if int(st.get("cash", 0)) < ceili(price) + 5:
+		data["done"] = "orders without a position refused; too little cash to short"
+		return {}
+	var opened := await _ks_send("kastel_stocks_trade", {"id": COMPANY, "side": "short", "shares": 1})
+	data["short"] = opened
+	if not bool(opened.get("ok", false)):
+		return _fail("a short of 1 share was refused: %s" % opened.get("text", "no answer"), data)
+	var mid := _company_of(await _ks_state())
+	data["mid"] = mid
+	var wrong := await _ks_send("kastel_stocks_orders", {"id": COMPANY, "stop": snappedf(price * 0.9, 0.01), "take": 0.0})
+	var good := await _ks_send("kastel_stocks_orders", {"id": COMPANY, "stop": snappedf(price * 1.1, 0.01),
+		"take": snappedf(price * 0.9, 0.01)})
+	data["wrong"] = wrong
+	data["good"] = good
+	var set_row := _company_of(await _ks_state())
+	data["set"] = set_row
+	var app: Object = _app()
+	var page: Array = []
+	if app != null:
+		app.call(&"open_kastel", "company", COMPANY)
+		page = app.call(&"drawn")
+	data["page"] = page
+	var covered := await _ks_send("kastel_stocks_trade", {"id": COMPANY, "side": "cover", "shares": 0})
+	data["cover"] = covered
+	var end := _company_of(await _ks_state())
+	data["end"] = end
+	if int(mid.get("short", 0)) != 1000 or float(mid.get("forced", 0.0)) <= price:
+		return _fail("after the short: short %s, forced at %s" % [mid.get("short"), mid.get("forced")], data)
+	if bool(wrong.get("ok", true)):
+		return _fail("a stop under the price was accepted on a short", data)
+	if not bool(good.get("ok", false)) or float(set_row.get("stop", 0.0)) <= price \
+			or float(set_row.get("take", 0.0)) >= price:
+		return _fail("good orders on the short were refused or not shown", data)
+	if not bool(_row_starting(page, "Cover ").get("open", false)) or not bool(_row(page, "Orders").get("open", false)):
+		return _fail("the company page has no Cover or Orders row that opens", data)
+	if not bool(covered.get("ok", false)) or int(end.get("short", -1)) != 0:
+		return _fail("cover all left a short", data)
+	data["done"] = "shorted 1 HBS, orders checked both ways, the page drew Cover and Orders, covered"
+	return {}
+
+
+## Send `channel` and wait for the next kastel_stocks_result ({} after WAIT).
+func _ks_send(channel: String, req: Dictionary) -> Dictionary:
+	await get_tree().create_timer(0.5).timeout
+	_ks_results.clear()
+	net.request(channel, req)
+	await _wait(func() -> bool: return not _ks_results.is_empty())
+	return _ks_results[-1] if not _ks_results.is_empty() else {}
 
 
 func _check_police() -> Dictionary:
@@ -612,7 +855,9 @@ func _quote(side: String, coins: int) -> Dictionary:
 
 
 ## Placed downstairs by run_tester.py; false when there is no run_tester.py or the server never said so.
-func _down() -> bool:
+## Placed downstairs by run_tester.py; with unlock (J25) the tester then meets the network (kastel_test visit), as a
+## player who talked to the cashier. Police are never unlocked: the visit is answered locked and the check goes on.
+func _down(unlock := true) -> bool:
 	var selftest: Object = _piece("selftest")
 	if selftest == null or String(selftest.get(&"_announce_token")) == "":
 		return false
@@ -621,6 +866,8 @@ func _down() -> bool:
 	var placed: bool = await _wait(func() -> bool: return _last_inside() == 1, PLACE_WAIT)
 	if not placed:
 		selftest.call(&"_step", "underground_out")
+	elif unlock and not _police_phone():
+		await _visit()
 	return placed
 
 

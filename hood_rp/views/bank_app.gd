@@ -32,7 +32,10 @@ extends Node
 ## - "market": the legal market (views/market.gd draws its screens, server modules/market.gd).
 ## - "stocks" (read only, 2026-12-11): a status line that buying and selling happen at the bank clerk, a row with what
 ##   your shares would sell for now, then one row per company (M-VIDI-YAR, BRRT Rockets, OUT-SPEAK) with today's price
-##   as the chip (green up, red down since yesterday) and the move under the name. A company row opens "stock".
+##   as the chip (green up, red down since yesterday) and the move under the name, plus your holding in it (shares
+##   and what they would sell for) when you hold any. A company row opens "stock". Then MARKET NEWS (G4,
+##   2026-12-14): the newest STOCK_NEWS_SHOWN stories as plain lines, and a closing line that trading is at the bank
+##   clerk. No trade buttons: the company rows are the only presses (parts/selftest_stocks.gd stocks_phone_section).
 ## - "stock" (read only): one company. Its line, Today (price, move), Your holding (shares, value now, what you paid),
 ##   a warning row when it is close to its floor, then LAST 7 DAYS (the server's past days, newest first) and NEWS
 ##   (the stories that have run for it, newest first). Nothing here trades: the clerk's banker window does
@@ -93,6 +96,8 @@ const STOCKS_FEATURE := "stocks"
 const STOCKS_POLL := 5.0
 ## Past days shown for a company (modules/stocks.gd SHOWN_DAYS).
 const STOCK_DAYS := 7
+## Market news lines on the Stock market screen, newest first (the server keeps 16: modules/stocks.gd NEWS_KEPT).
+const STOCK_NEWS_SHOWN := 5
 const POLL := 2.0
 ## Seconds between two redraws of the Nearest ATM chip (its distance) and the hub's timers.
 const REDRAW_EVERY := 0.5
@@ -118,7 +123,7 @@ const DAY := 86400   # game seconds in an in-game day
 ## History lines by the server's `what`.
 const WHAT := {"deposit": "Deposit", "withdraw": "Withdrawal", "pay": "Pay, pockets full", "eviction": "From a lost lease",
 	"added": "Added to your vault", "taken": "Taken from your vault", "bodycam": "Bodycam fine",
-	"shares": "Stocks and Shares"}
+	"shares": "Stocks and Shares", "pawnbroker": "Pawnbroker sale"}
 ## Invoice row glyphs by the server's `kind`.
 const KIND_GLYPH := {"ticket": &"news", "impound": &"car", "parking": &"car", "lease": &"key", "deposit": &"cash"}
 ## Screen titles.
@@ -593,11 +598,32 @@ func _fill_stocks(entry: Dictionary) -> void:
 	list.add_child(_caption(phone, hood.t("MARKET DAY %d") % int(_stocks.get("day", 0))))
 	for c: Dictionary in _companies():
 		var id := String(c.get("id", ""))
-		var sub: String = "%s, %s" % [String(c.get("tag", "")), _move_text(float(c.get("change", 0.0)))]
+		var sub: String = hood.t("%s, %s today") % [String(c.get("tag", "")), _move_text(float(c.get("change", 0.0)))]
+		var held := int(c.get("held", 0))
+		if held > 0:
+			sub += hood.t(", you hold %s (%s)") % [_shares_text(held), GameState.format_money(int(c.get("value", 0)))]
 		if bool(c.get("danger", false)):
 			sub += hood.t(", near its floor")
 		list.add_child(_Row.make(ui, &"cash", String(c.get("name", id)), sub, _price(float(c.get("price", 0.0))),
 			_move_colour(float(c.get("change", 0.0))), _open_stock.bind(id)))
+	# The market's latest news, plain lines (never rows: the company rows stay the only presses here)
+	list.add_child(_caption(phone, hood.t("MARKET NEWS")))
+	var news: Array = _stocks.get("news", []) if _stocks.get("news") is Array else []
+	var shown := 0
+	for n: Variant in news:
+		if not n is Dictionary or shown >= STOCK_NEWS_SHOWN:
+			continue
+		var row: Dictionary = n
+		var mark: String = hood.t("BAILOUT") if bool(row.get("bailout", false)) else (hood.t("UP")
+			if bool(row.get("up", false)) else hood.t("DOWN"))
+		list.add_child(_dim_line(phone, hood.t("Day %d, %s, %s: %s") % [int(row.get("day", 0)),
+			String(row.get("name", "")), mark, String(row.get("text", ""))]))
+		shown += 1
+	if shown == 0:
+		list.add_child(_dim_line(phone, hood.t("No news yet.")))
+	elif news.size() > shown:
+		list.add_child(_dim_line(phone, hood.t("Open a company for all of its news.")))
+	list.add_child(_dim_line(phone, hood.t("To buy or sell, talk to the clerk at the bank counter.")))
 
 
 ## One company: its line, today, your holding, then its last days and its news (read only).
@@ -728,7 +754,7 @@ func _fill_banking(entry: Dictionary) -> void:
 		return
 	_summary(entry)
 	var where := _where()
-	var how: String = hood.t("You're at an ATM: press E on it to deposit or withdraw.") if where == "atm" else (
+	var how: String = hood.t("You're at an ATM: press F on it to deposit or withdraw.") if where == "atm" else (
 		hood.t("You're in the bank: use an ATM here to deposit or withdraw.") if where == "bank"
 		else hood.t("Deposit and withdraw at any ATM. Nothing moves from the phone."))
 	list.add_child(_dim_line(phone, how))

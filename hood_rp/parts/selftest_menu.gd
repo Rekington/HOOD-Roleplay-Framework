@@ -6,12 +6,13 @@ extends Node
 ## run_check().
 ##
 ## Checks (CHECKS):
-##   menu_bind    binds.gd has main_menu, the action hood_rp_main_menu is in the InputMap with a key (F3 unless
-##                binds.json moved it), and F3 is not shown as a clash with the game's debug menu.
+##   menu_bind    binds.gd has main_menu, the action hood_rp_main_menu is in the InputMap with a key (F5 since J81
+##                unless binds.json moved it), with no clash (F3, if moved back there, may share the debug menu).
 ##   menu_opens   the menu opens on every tab (ME, CONTROLS, GUIDE, REPORT) without engine errors, and there is no
 ##                RADIO tab any more (the radio window, F2, is the one home of radio settings); CONTROLS lists every
 ##                bind in binds.gd ACTIONS; GUIDE has every topic in GUIDE_TOPICS. Closed again afterwards.
-##   menu_f5_me   F5 (the action hood_rp_interact, bound) opens this menu on ME; F5 again closes it.
+##   menu_f5_me   F5 (the action hood_rp_main_menu) opens this menu, and on ME when ME was the page left open; F5
+##                again closes it. The old ME key (hood_rp_interact) is gone: ME is a page of the menu.
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
@@ -70,9 +71,9 @@ func _check_bind() -> Dictionary:
 		return _fail("no InputMap action hood_rp_main_menu", data)
 	if key == KEY_NONE:
 		return _fail("hood_rp_main_menu has no key", data)
-	if key == KEY_F3 and clashes.has("main_menu"):
-		return _fail("F3 is shown as a clash: %s" % str(clashes["main_menu"]), data)
-	return _pass("hood_rp_main_menu on %s%s" % [data["key_text"], "" if key == KEY_F3 else " (moved from F3 by binds.json)"], data)
+	if clashes.has("main_menu"):
+		return _fail("%s is shown as a clash: %s" % [data["key_text"], str(clashes["main_menu"])], data)
+	return _pass("hood_rp_main_menu on %s%s" % [data["key_text"], "" if key == KEY_F5 else " (moved from F5 by binds.json)"], data)
 
 
 func _check_opens() -> Dictionary:
@@ -130,10 +131,12 @@ func _check_f5_me() -> Dictionary:
 	var binds: Object = Engine.get_meta(&"hood_rp_binds") if Engine.has_meta(&"hood_rp_binds") else null
 	if menu == null or binds == null:
 		return _fail("views/main_menu.gd or parts/binds.gd is not loaded")
-	if not InputMap.has_action(&"hood_rp_interact") or int(binds.call(&"key_of", "interact")) == KEY_NONE:
-		return _fail("hood_rp_interact (F5) is not bound")
+	if InputMap.has_action(&"hood_rp_interact"):
+		return _fail("the old ME key hood_rp_interact is still in the InputMap (ME is a page of the F5 menu now)")
+	if not InputMap.has_action(&"hood_rp_main_menu") or int(binds.call(&"key_of", "main_menu")) == KEY_NONE:
+		return _fail("hood_rp_main_menu (F5) is not bound")
 	hood.ui.close(WINDOW)
-	menu.set(&"tab", "guide")   # F5 must open ME whatever tab was last
+	menu.set(&"tab", "me")   # the page left open last
 	var waited := 0
 	while not UIManager.gameplay_has_focus() and waited < 120:   # an earlier check's window still closing
 		await _frames(1)
@@ -145,7 +148,7 @@ func _check_f5_me() -> Dictionary:
 				open.append(String((ow as Object).get(&"window_id")) if (ow as Object).get(&"window_id") != null 					else str(ow))
 		return _skip("gameplay has no focus before F5 (open windows: %s), nothing to test" % ", ".join(open))
 	var press := InputEventAction.new()
-	press.action = &"hood_rp_interact"
+	press.action = &"hood_rp_main_menu"
 	press.pressed = true
 	menu.call(&"_unhandled_input", press)
 	await _frames(6)
@@ -158,7 +161,7 @@ func _check_f5_me() -> Dictionary:
 	var closed: bool = w_after == null or not bool(w_after.get(&"is_open"))
 	if not closed:
 		hood.ui.close(WINDOW)
-	var data := {"key": String(binds.call(&"key_text", "interact")), "opened": opened, "tab": tab, "closed": closed,
+	var data := {"key": String(binds.call(&"key_text", "main_menu")), "opened": opened, "tab": tab, "closed": closed,
 		"chat": UIManager.is_chat_composing(), "focus": UIManager.gameplay_has_focus()}
 	if not opened:
 		return _fail("F5 did not open the menu (chat %s, gameplay focus %s)" % [str(data["chat"]), str(data["focus"])], data)

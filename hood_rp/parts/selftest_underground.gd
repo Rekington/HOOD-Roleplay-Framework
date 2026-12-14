@@ -6,11 +6,15 @@ extends Node
 ## run_check(). Every check skips while the server has `underground` off.
 ##
 ## Checks (CHECKS):
-##   underground_banker_entries  (I3) the casino cashier's first buttons in the game's chat box are CASINO (what the
-##                               vault is, Show me the vault, Crypto, Gang Investments, Leave) and Show me the vault
-##                               opens the stash; the bank clerk's are BANK. Read from the server (banker_lines).
+##   underground_banker_entries  (I3, J62) the casino cashier's first buttons in the game's chat box are CASINO
+##                               (INFO: STASH, OPEN THE STASH, CRYPTO, INVESTMENTS, Leave), OPEN THE STASH opens the
+##                               stash and INVESTMENTS leads to TRADE STOCKS (the KASTEL market); the bank clerk's are
+##                               BANK. Read from the server (banker_lines).
 ##   underground_stash_refused   stash_open from where the tester stands (not at the cashier's counter) is refused:
 ##                               stash_contents {closed: true, away: true}, and the server sends no rows.
+##   underground_stash_buy_refused  (J65) stash_buy {to: 0} from where the tester stands (not at the counter, no
+##                               stash open) is refused: stash_contents {closed, away}, no rows, and the pocket cash
+##                               does not move.
 ##   underground_phone_refused   (normal mode, needs run_tester.py) step underground_in makes run_tester.py write
 ##                               rp_admin/underground_test.json, so the server counts the tester as downstairs; the
 ##                               server must send underground_state {inside: true, network: "KASTEL NETWORK"}, the
@@ -27,7 +31,8 @@ extends Node
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
-const CHECKS := ["underground_banker_entries", "underground_stash_refused", "underground_phone_refused",
+const CHECKS := ["underground_banker_entries", "underground_stash_refused", "underground_stash_buy_refused",
+	"underground_phone_refused",
 	"underground_police_jammed"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const FEATURE := "underground"
@@ -38,8 +43,10 @@ const KASTEL_LINE := "KASTEL"                    # modules/texts.gd KASTEL_LINE
 const WAIT := 15.0
 const TEST_NUMBER := "555-0099"   # modules/calls.gd TEST_NUMBER
 ## I3: the bankers' first buttons (hood_rp_server data/banker_lines.gd), each then the game's Leave.
-const CASINO := ["rpl_stash_info", "rpl_show_vault", "rpl_crypto", "rpl_invest", "leave"]
-const BANK := ["rpb_money", "rpb_vault", "rpb_licences", "rpb_phones", "rpb_shares", "rpb_cards", "leave"]
+const CASINO := ["rpl_stash_info", "rpl_show_vault", "rpl_crypto", "rpl_investments", "leave"]
+const BANK := ["rpb_withdraw", "rpb_deposit", "rpb_vault", "rpb_case", "rpb_licences", "rpb_shares", "rpb_phones", "rpb_cards",
+	"leave"]
+const CASINO_LABELS := ["INFO: STASH", "OPEN THE STASH", "CRYPTO", "INVESTMENTS", "Leave"]
 
 var hood
 var net: Node
@@ -87,6 +94,8 @@ func run_check(check: String) -> Dictionary:
 			return await _check_entries()
 		"underground_stash_refused":
 			return await _check_stash()
+		"underground_stash_buy_refused":
+			return await _check_stash_buy()
 		"underground_phone_refused":
 			return await _check_phone()
 		"underground_police_jammed":
@@ -108,7 +117,17 @@ func _check_entries() -> Dictionary:
 		return _fail("the bank clerk's buttons are not %s" % [BANK], data)
 	var show: Dictionary = (casino.get("nodes", {}) as Dictionary).get("rpl_show_vault", {})
 	if String(show.get("action", "")) != "stash":
-		return _fail("the cashier's Show me the vault does not open the stash", data)
+		return _fail("the cashier's OPEN THE STASH does not open the stash", data)
+	var labels: Array = []
+	for b: Variant in casino.get("root", []):
+		if b is Dictionary:
+			labels.append(String((b as Dictionary).get("label", "")))
+	data["lucky14_labels"] = labels
+	if labels != CASINO_LABELS:
+		return _fail("the casino cashier's buttons read %s, not %s" % [labels, CASINO_LABELS], data)
+	var invest: Dictionary = (casino.get("nodes", {}) as Dictionary).get("rpl_investments", {})
+	if not (invest.get("options", []) as Array).has("rpl_stocks_open"):
+		return _fail("the cashier's INVESTMENTS does not lead to TRADE STOCKS", data)
 	return _pass("casino cashier and bank clerk offer their own buttons in the game's chat box", data)
 
 
@@ -133,6 +152,27 @@ func _check_stash() -> Dictionary:
 	if bool(got.get("closed", false)) and bool(got.get("away", false)) and not got.has("rows"):
 		return _pass("stash_open away from the counter is refused", got)
 	return _fail("the stash opened away from the counter", got)
+
+
+## J65: buying or growing the stash away from the counter costs nothing and opens nothing.
+func _check_stash_buy() -> Dictionary:
+	await get_tree().create_timer(0.5).timeout   # past the stash's request gap
+	var player = hood.player()
+	var before: int = GameState.cash_count(player) if player != null else -1
+	_stash.clear()
+	if not net.request("stash_buy", {"to": 0}):
+		return _fail("stash_buy could not be sent")
+	if not await _wait(func() -> bool: return not _stash.is_empty()):
+		return _fail("no stash_contents within %d s" % int(WAIT))
+	await get_tree().create_timer(0.5).timeout
+	var got: Dictionary = _stash[0] if _stash[0] is Dictionary else {}
+	var after: int = GameState.cash_count(player) if player != null else -1
+	var data := {"got": got, "cash_before": before, "cash_after": after}
+	if not (bool(got.get("closed", false)) and bool(got.get("away", false)) and not got.has("rows")):
+		return _fail("stash_buy away from the counter was not refused", data)
+	if after != before:
+		return _fail("the pocket cash moved on a refused stash_buy", data)
+	return _pass("stash_buy away from the counter is refused, no cash taken", data)
 
 
 func _check_phone() -> Dictionary:

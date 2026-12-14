@@ -37,11 +37,12 @@ extends Node
 ##
 ## Jobs rework (2026-12-09, docs/research/jobs_rework/7-build-contract.md), rows on three job pages, each only while
 ## its feature is on:
-## - Electrician (job id `scrap`, feature `power_grid`, server modules/power_grid.gd): a DUTY row. Press: `power_grid`
-##   {op: "duty", on}. The page asks `power_grid` {op: "state"} while it shows; the answer `power_grid_state`
-##   {on, pins, bags, text} (also read: on_duty, outages [{id, district, metres}], near: the outage id in repair
-##   range) gives the chip (ON DUTY / OFF), the line (text, else the lines down), up to OUTAGES_SHOWN outages and, when
-##   `near` is set, a "Repair this light" row (`power_grid` {op: "repair", id}). With power_grid on the vanilla Scrap
+## - Maintenance (J15, was the Electrician; job id `scrap`, feature `power_grid`, server modules/power_grid.gd): a DUTY
+##   row. Press: `power_grid` {op: "duty", on}. The page asks `power_grid` {op: "state"} while it shows; the answer
+##   `power_grid_state` {on, pins, bags, text} (also read: on_duty, outages [{id, district, metres}], repairing) gives
+##   the chip (ON DUTY / OFF), the line (text, else the lines down), a "Fixing the power line" row with CANCEL while a
+##   fix runs, and up to OUTAGES_SHOWN outages. J14: the fix itself starts at the pole with the interact key
+##   (parts/power_lines.gd), no longer from a row here. With power_grid on the vanilla Scrap
 ##   Haul tiers are off the board, so the page shows no TIERS for this job.
 ##   Always (grid on or off) the page shows BLURBS["scrap"] in place of the game's Scrap Haul blurb and a CRAFTING
 ##   section (CRAFT_TIPS): buy junk, break it down at the Recycler, build from the parts. No dumpsters (G8).
@@ -51,12 +52,13 @@ extends Node
 ## - Courier (job id `courier`, features `cargo_cases` and `courier_hire`): a CASES AND HIRES section with two rows,
 ##   each opening a page of its own inside the Jobs list (2026-12-10: these were game windows; docs/cases.md):
 ##     "My cases" (feature `cargo_cases`): page "cases": your cases (tap: REPORT STOLEN, or FOUND for a stolen one),
-##       and BUY a case (three sizes). Report and buy ask for a second tap (the chip turns "SURE?").
-##     "Hires" (feature `courier_hire`): page "hires": an offer to you (ACCEPT / NO) and your contracts as the courier
-##       (CANCEL, second tap). The customer's side of a hire is not here (Z on a courier, HIRE TO MOVE, and the
-##       Services app).
-##   The data and the requests are views/cases.gd's (Engine meta hood_rp_cases: cases_state, hires_state, offer,
-##   contracts, report_stolen, buy, answer_offer, hire_cancel); its signal `changed` redraws. A page asks the server
+##       J22: DELIVER (to your bank, by a courier) under each case out in the world, your booked deliveries
+##       (WITHDRAW while no courier took it), cases lost on a failed delivery, and BUY a case (three sizes, at a
+##       hardware store). Every action asks for a second tap (the chip turns "SURE?").
+##     "Hires" (feature `courier_hire`): page "hires": bank deliveries waiting for a courier (TAKE) and the ones you
+##       carry (CANCEL, second tap).
+##   The data and the requests are views/cases.gd's (Engine meta hood_rp_cases: cases_state, hires_state, jobs,
+##   contracts, lost, deliver, withdraw, take_job, report_stolen, buy, hire_cancel); its signal `changed` redraws. A page asks the server
 ##   when it opens. While `job_levels` is off there is no Courier page: a COURIER section with the same two rows
 ##   is added under the game's own list instead.
 ##   Each row carries the meta `rp_row` ("my_cases", "courier_hires"; the pages' back rows "page_cases",
@@ -68,9 +70,13 @@ extends Node
 ##   courier's rows do. Asking for a lift is in the Services app.
 ## Presentation (2026-12-11): every section on a job's page has a short line of context under its title
 ## (phone_row.gd section). The list of jobs itself is unchanged.
+## Skills (J36, docs/job_skills.md): under YOUR JOBS a SKILLS section, one id line per skill from the server's
+## `skills` [{id, name, job, level, xp, next_xp}] ("Engineering  LV 2  ·  620 / 1500 XP"), and on a job's page a
+## Skill line ("Engineering, level 2"). Each job's level is its skill: it stays after leaving the job. The app becomes
+## Jobs and Skills with the phone redesign.
 ## For other views: Engine.get_meta(&"hood_rp_jobs") is this node: open_page(job, sub) opens the phone on a job's
 ## page ("courier") or one of its pages (sub "cases", "hires"); views/cases.gd open_cases / open_hires use it.
-## The job names on RP: `scrap` is the Electrician and `trash` the Trash Collector (NAMES); ids, XP and licences keep
+## The job names on RP: `scrap` is Maintenance (J15) and `trash` the Trash Collector (NAMES); ids, XP and licences keep
 ## their ids.
 
 const MOD := "hood_rp"
@@ -81,8 +87,8 @@ const TRASH_FEATURE := "trash_shift"
 const HIRE_FEATURE := "courier_hire"
 const CASES_FEATURE := "cargo_cases"
 ## The job names shown on RP where they differ from the game's (internal ids stay).
-const NAMES := {"scrap": "Electrician", "trash": "Trash Collector"}
-## Outage rows listed under the Electrician's duty row.
+const NAMES := {"scrap": "Maintenance", "trash": "Trash Collector"}
+## Outage rows listed under the Maintenance duty row.
 const OUTAGES_SHOWN := 5
 ## The cases and hires data (views/cases.gd).
 const CASES_META := &"hood_rp_cases"
@@ -94,13 +100,13 @@ const SUBS := ["cases", "hires"]
 ## The legal jobs in the order shown (hood_rp_server/data/job_kinds.gd LEGAL; the server's message has the titles).
 const JOBS := ["courier", "scrap", "trash", "locksmith", "taxi"]
 ## The RP blurb in place of the game's own on a job's page, where the game's says the wrong thing. The game's Scrap
-## Haul blurb ("Search dumpsters, haul the metal...") is not the Electrician: dumpsters are the Trash Collector's
-## (job_tools), and the Electrician is the city's crafter (G8, 2026-12-11).
+## Haul blurb ("Search dumpsters, haul the metal...") is not Maintenance: dumpsters are the Trash Collector's
+## (job_tools), and Maintenance is the city's crafter (G8, 2026-12-11; kept by J36).
 const BLURBS := {
 	"scrap": "The city's crafter and repairer. Buy junk, break it into parts at the Recycler, and build new things "
 		+ "from the parts.",
 }
-## The Electrician's crafting tips, on the job's page whatever the power grid does. Only what the game allows
+## Maintenance's crafting tips, on the job's page whatever the power grid does. Only what the game allows
 ## (game 0.14.36 decompile: npc/npc.gd PAWN_STOCK, HARDWARE_STOCK, props/furniture_catalog.gd, props/
 ## recycler_catalog.gd RECIPES, resources/recipes; docs/research/crafting_vendors.md and recycler.md).
 const CRAFT_TIPS := [
@@ -115,15 +121,16 @@ const CRAFT_TIPS := [
 ## How each job runs on RP, under the blurb on the job's page.
 const HOW := {
 	"courier": "Tier 1: two drops. Tier 2: three. Tier 3: four, the best pay.",
-	"scrap": "Tier 1: bring one sheet of metal to the salvage yard. Tiers 2 and 3: two sheets.",
+	"scrap": "Side jobs for your crafting: bring sheet metal you made or recycled to the salvage yard. Tier 1: one "
+		+ "sheet. Tiers 2 and 3: two sheets.",
 	"trash": "Tier 1: 6-7 bags. Tier 2: 8-10 bags. Tier 3: 11-12 bags.",
 	"locksmith": "Tier 1: one door. Tier 2: two doors. Tier 3: three doors.",
 	"taxi": "Tier 1: two fares. Tier 2: three fares. Tier 3: four fares.",
 }
 ## The same, while the job's rework feature is on (GRID_FEATURE for scrap, TRASH_FEATURE for trash).
 const HOW_REWORK := {
-	"scrap": "Go on duty here. When a street light is knocked down you get a ping and a map pin. Walk to it and repair "
-		+ "it for pay and XP. On duty you also run the Recycler for other players, for a fee.",
+	"scrap": "Go on duty here. Every broken power line is marked on your HUD until it is fixed. Walk up to the pole "
+		+ "and press interact to fix it for pay and XP. On duty you also run the Recycler for other players, for a fee.",
 	"trash": "Clock on here. On shift you can open dumpsters for supplies, and every bag you drop in the chute at the "
 		+ "Trash Facility pays at once. Bags build up on the streets while collectors are on shift.",
 }
@@ -153,6 +160,7 @@ var net: Node
 var _Row: GDScript
 var _phones: Array = []        # built PhoneWindows
 var _levels := {}              # the server's last `job_levels` levels
+var _skills: Array = []        # the server's last `job_levels` skills (J36)
 var _careers := false          # careers on (licences asked for)
 var _depots := {}              # the server's last `job_depots_state`
 var _open := ""                # the job whose page shows, "" = the list
@@ -203,6 +211,13 @@ func _on_phone_built(phone, _root: Control) -> void:
 	_phones.append(phone)
 	list.child_order_changed.connect(_queue.bind(phone))
 	(list as CanvasItem).visibility_changed.connect(func() -> void:
+		if (list as CanvasItem).is_visible_in_tree() and _open == "" and _sub == "":
+			var duty := duty_job()   # J17: on duty, the Jobs app opens on that job's page (BACK still shows the list)
+			if duty != "":
+				_open = duty
+				_duty_asked_ms = -100000
+				_ask_duty()
+				_queue(phone)
 		if not (list as CanvasItem).is_visible_in_tree() and (_open != "" or _sub != ""):
 			_open = ""   # left the Jobs app: next time it opens on the list
 			_sub = ""
@@ -214,6 +229,7 @@ func _on_phone_built(phone, _root: Control) -> void:
 func _on_active_changed(_on: bool) -> void:
 	if not net.active:
 		_levels = {}
+		_skills = []
 		_depots = {}
 		_sync_depot_pins()
 		_grid = {}
@@ -229,6 +245,8 @@ func _on_active_changed(_on: bool) -> void:
 func _on_levels(data: Variant) -> void:
 	if data is Dictionary and (data as Dictionary).get("levels") is Dictionary:
 		_levels = (data as Dictionary)["levels"]
+		var skills: Variant = (data as Dictionary).get("skills")
+		_skills = skills if skills is Array else []
 		_careers = bool((data as Dictionary).get("careers", false))
 		_redraw_all()
 
@@ -385,8 +403,9 @@ func _draw(phone) -> void:
 	if _sub != "" and not (cases_shown and _sub_on(_sub)):
 		_sub = ""
 	var now := _now()
-	var sig: String = ("%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [_open, _sub, str(_levels.hash()), str(_depots.hash()),
-			str(_careers), _states_key(now), _rework_key(), str(levels_shown), _cases_key(), _taxi_key()]) if show else ""
+	var sig: String = ("%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [_open, _sub, str(_levels.hash()), str(_depots.hash()),
+			str(_careers), _states_key(now), _rework_key(), str(levels_shown), _cases_key(), _taxi_key(),
+			str(_skills.hash())]) if show else ""
 	var ours: Array[Node] = []
 	for child: Node in list.get_children():
 		if String(child.name).begins_with(PREFIX) and not child.is_queued_for_deletion():
@@ -449,6 +468,28 @@ func _job_list(ui: RowUI) -> Array[Control]:
 			sub = "%s  ·  %d/%d XP" % [String((row as Dictionary).get("title", "")),
 					int((row as Dictionary).get("xp", 0)), next_xp]
 		out.append(_job_row(ui, job, row, sub, _open_job.bind(job)))
+	out.append_array(_skill_lines(ui.phone))
+	return out
+
+
+## J36: SKILLS, one id line per skill the server sent: "LV 2  ·  620 / 1500 XP", "LV 3  ·  1720 XP" at the top,
+## "Not started" at 0. Nothing from an older server (no `skills`).
+func _skill_lines(phone) -> Array[Control]:
+	var out: Array[Control] = []
+	if _skills.is_empty():
+		return out
+	out.append(_section(phone, "SKILLS", "What you have learned. Skills stay when you change jobs."))
+	for raw: Variant in _skills:
+		if not raw is Dictionary:
+			continue
+		var skill: Dictionary = raw
+		var level := int(skill.get("level", 0))
+		var xp := int(skill.get("xp", 0))
+		var next_xp := int(skill.get("next_xp", -1))
+		var value := "Not started"
+		if level > 0:
+			value = ("LV %d  ·  %d XP" % [level, xp]) if next_xp < 0 else ("LV %d  ·  %d / %d XP" % [level, xp, next_xp])
+		out.append(phone._make_id_line(String(skill.get("name", "")), value))
 	return out
 
 
@@ -475,8 +516,13 @@ func _job_page(ui: RowUI, phone, job: String, now: float) -> Array[Control]:
 	var xp := int(row.get("xp", 0))
 	out.append(phone._make_id_line("Level", "%d  ·  %s" % [level, String(row.get("title", ""))] if level > 0
 			else "0  ·  not started"))
+	var skill: Variant = row.get("skill")
+	if skill is Dictionary and String((skill as Dictionary).get("name", "")) != "":
+		out.append(phone._make_id_line("Skill", "%s, level %d" % [String((skill as Dictionary)["name"]), level]))
 	if next_xp < 0:
 		out.append(phone._make_id_line("XP", "%d  ·  top level" % xp))
+	elif level == 0:
+		out.append(phone._make_id_line("Next level", "%s, take a job to start" % String(row.get("next_title", ""))))
 	else:
 		out.append(phone._make_id_line("XP", "%d / %d" % [xp, next_xp]))
 		out.append(phone._make_id_line("Next level", "%s, %d XP to go" % [String(row.get("next_title", "")),
@@ -521,9 +567,19 @@ func _job_page(ui: RowUI, phone, job: String, now: float) -> Array[Control]:
 		"taxi":
 			if _taxi_on():
 				out.append_array(_taxi_rows(ui))
-	# Tiers (none for the Electrician while the power grid runs: the vanilla Scrap Haul jobs are off the board).
+	# Tiers (none for Maintenance while the power grid runs: the vanilla Scrap Haul jobs are off the board).
 	var tiers: Variant = row.get("tiers")
-	if not (job == "scrap" and net.feature_on(GRID_FEATURE)):
+	var taxi_duty_only: bool = job == "taxi" and _taxi_on() and bool(_taxi().call(&"one_duty"))
+	if taxi_duty_only:
+		out.append(_section(phone, "FARES", "Going on duty hands you fares at the levels you unlocked."))
+		if tiers is Array:
+			for tier: Variant in tiers:
+				if tier is Dictionary:
+					var t: Dictionary = tier
+					out.append(_Row.make(ui, &"taxi", String(t.get("title", "")), String(t.get("opens", "")),
+							"LV %d" % int(t.get("level", 1)), CHIP_LOCKED if bool(t.get("needs_level", false))
+							else CHIP_READY))
+	elif not (job == "scrap" and net.feature_on(GRID_FEATURE)):
 		out.append(_section(phone, "TIERS", "Tap a tier to take a job. Higher tiers open with your level and pay more."))
 		if tiers is Array:
 			for tier: Variant in tiers:
@@ -666,13 +722,9 @@ func _open_job(job: String) -> void:
 	_redraw_all()
 
 
-## Electrician duty on or off (the server checks the licence, other duties and everything else).
+## Maintenance duty on or off (the server checks the licence, other duties and everything else).
 func _set_grid_duty(on: bool) -> void:
 	net.request("power_grid", {"op": "duty", "on": on})
-
-
-func _repair(id: String) -> void:
-	net.request("power_grid", {"op": "repair", "id": id})
 
 
 ## Stops a repair in progress.
@@ -739,11 +791,12 @@ func _rework_key() -> String:
 		str(_rework_on("trash")), str(_rework_on("courier"))]
 
 
-## The Electrician's DUTY section: the duty row, a repair row when in range of a downed light, the outages.
+## Maintenance's DUTY section: the duty row, the fix in progress (with CANCEL), the outages. J14: a line is fixed at
+## the pole with the interact key (parts/power_lines.gd), not from here.
 func _grid_rows(ui: RowUI) -> Array[Control]:
-	var out: Array[Control] = [_section(ui.phone, "DUTY", "On duty, downed street lights ping you with a map pin.")]
+	var out: Array[Control] = [_section(ui.phone, "DUTY", "On duty, broken power lines are marked on your HUD.")]
 	if _grid.is_empty():
-		out.append(_Row.make(ui, &"jobs", "Electrician duty", "Asking the city...", "...", CHIP_LOCKED, Callable()))
+		out.append(_Row.make(ui, &"jobs", "Maintenance duty", "Asking the city...", "...", CHIP_LOCKED, Callable()))
 		return out
 	var on := bool(_grid.get("on", _grid.get("on_duty", false)))
 	var outages: Array = _grid.get("outages") if _grid.get("outages") is Array else []
@@ -754,19 +807,14 @@ func _grid_rows(ui: RowUI) -> Array[Control]:
 			sub = "No street lights down" if pins <= 0 else ("1 street light down" if pins == 1
 				else "%d street lights down" % pins)
 		else:
-			sub = "Go on duty to get power line pings"
+			sub = "Go on duty to see broken power lines"
 	out.append(_Row.make(ui, &"jobs", "On duty" if on else "Off duty", sub, "ON DUTY" if on else "OFF",
 		CHIP_READY if on else CHIP_LOCKED, _set_grid_duty.bind(not on)))
-	var near_v: Variant = _grid.get("near", "")
-	var near: String = String((near_v as Dictionary).get("id", "")) if near_v is Dictionary else String(near_v)
 	var repairing_v: Variant = _grid.get("repairing", {})
 	if on and repairing_v is Dictionary and not (repairing_v as Dictionary).is_empty():
 		var left: int = int((repairing_v as Dictionary).get("left", 0))
-		out.append(_Row.make(ui, &"plus", "Repairing the light", "Stay close and on foot: %d s left" % left, "CANCEL",
+		out.append(_Row.make(ui, &"plus", "Fixing the power line", "Stay close and on foot: %d s left" % left, "CANCEL",
 			CHIP_LOCKED, _cancel_repair))
-	elif on and near != "":
-		out.append(_Row.make(ui, &"plus", "Repair this light", "Stay close and on foot until it is done", "REPAIR",
-			CHIP_READY, _repair.bind(near)))
 	if on:
 		var shown := 0
 		for outage: Variant in outages:
@@ -866,29 +914,29 @@ func _cases_key() -> String:
 	var key := "%s|%s|%s|%s" % [str(net.feature_on(CASES_FEATURE)), str(net.feature_on(HIRE_FEATURE)),
 		str(_cases() != null), _confirm]
 	if _sub == "cases":
-		key += "|" + str((_cases_data(&"cases_state", {}) as Dictionary).hash())
+		key += "|%s|%s" % [str((_cases_data(&"cases_state", {}) as Dictionary).hash()),
+			str((_cases_data(&"hires_state", {}) as Dictionary).hash())]
 	elif _sub == "hires":
-		key += "|%s|%s" % [str((_cases_data(&"hires_state", {}) as Dictionary).hash()),
-			str((_cases_data(&"offer", {}) as Dictionary).hash())]
+		key += "|%s" % str((_cases_data(&"hires_state", {}) as Dictionary).hash())
 	return key
 
 
 ## The courier's CASES AND HIRES rows: My cases and Hires, each while its feature is on, each opening its page.
 func _courier_rows(ui: RowUI, title: String) -> Array[Control]:
-	var out: Array[Control] = [_section(ui.phone, title, "Cargo cases you own, and players who pay you to move theirs.")]
+	var out: Array[Control] = [_section(ui.phone, title, "Cargo cases you own, and bank deliveries for couriers.")]
 	var loaded := _cases() != null
 	if net.feature_on(CASES_FEATURE):
-		var row: Control = _Row.make(ui, &"bag", "My cases", "Your cargo cases: report stolen, buy a new one"
+		var row: Control = _Row.make(ui, &"bag", "My cases", "Your cases: deliver to your bank, report stolen, buy"
 			if loaded else "Cases aren't on this phone yet", "OPEN" if loaded else "N/A",
 			CHIP_INFO if loaded else CHIP_LOCKED, _open_sub.bind("cases") if loaded else Callable())
 		row.set_meta(&"rp_row", "my_cases")
 		out.append(row)
 	if net.feature_on(HIRE_FEATURE):
-		var offer: Dictionary = _cases_data(&"offer", {})
-		var row: Control = _Row.make(ui, &"crew", "Hires", ("An offer is waiting" if not offer.is_empty()
-			else "Players paying you to move their cases") if loaded else "Hires aren't on this phone yet",
-			("OFFER" if not offer.is_empty() else "OPEN") if loaded else "N/A",
-			(CHIP_COOLING if not offer.is_empty() else CHIP_INFO) if loaded else CHIP_LOCKED,
+		var waiting: bool = loaded and not (_cases_data(&"jobs", []) as Array).is_empty()
+		var row: Control = _Row.make(ui, &"crew", "Hires", ("A bank delivery is waiting" if waiting
+			else "Cases to deliver to the bank") if loaded else "Hires aren't on this phone yet",
+			("JOB" if waiting else "OPEN") if loaded else "N/A",
+			(CHIP_COOLING if waiting else CHIP_INFO) if loaded else CHIP_LOCKED,
 			_open_sub.bind("hires") if loaded else Callable())
 		row.set_meta(&"rp_row", "courier_hires")
 		out.append(row)
@@ -903,6 +951,21 @@ func case_rows() -> Array:
 	if net.feature_on(HIRE_FEATURE):
 		out.append("courier_hires")
 	return out
+
+
+## The job the player is on duty in now ("scrap", "trash" or "taxi"), from the last state the server sent, or "".
+## The Jobs app opens on that job's page (J17).
+func duty_job() -> String:
+	if not net.active or not net.feature_on(FEATURE):
+		return ""
+	if _levels.get("scrap") is Dictionary and net.feature_on(GRID_FEATURE) \
+			and bool(_grid.get("on", _grid.get("on_duty", false))):
+		return "scrap"
+	if _levels.get("trash") is Dictionary and net.feature_on(TRASH_FEATURE) and bool(_trash.get("on", false)):
+		return "trash"
+	if _levels.get("taxi") is Dictionary and _taxi_on() and bool(_taxi().call(&"on_duty")):
+		return "taxi"
+	return ""
 
 
 ## What the Jobs list shows: "" (the list), "<job>" (a job's page) or "<job>/<sub>" (self-test).
@@ -950,6 +1013,8 @@ func _ask_sub() -> void:
 		return
 	if _sub == "cases" and cases.has_method(&"ask_list"):
 		cases.call(&"ask_list")
+		if cases.has_method(&"ask_hires"):
+			cases.call(&"ask_hires")   # the page shows your booked and lost deliveries too
 	elif _sub == "hires" and cases.has_method(&"ask_hires"):
 		cases.call(&"ask_hires")
 
@@ -1009,6 +1074,33 @@ func _cases_page(ui: RowUI) -> Array[Control]:
 		out.append(_Row.make(ui, &"bag", String((c as Dictionary).get("name", "Case")), sub,
 			"SURE?" if sure else ("FOUND" if stolen else "STOLEN"),
 			CHIP_COOLING if sure or not stolen else CHIP_READY, _twice.bind(key, run)))
+		if net.feature_on(HIRE_FEATURE) and bool((c as Dictionary).get("live", false)) \
+				and not bool((c as Dictionary).get("contract", false)) and not _delivery_of(uid):
+			var dkey := "deliver:" + uid
+			var dsure := _confirm == dkey
+			out.append(_Row.make(ui, &"truck", "Deliver it to my bank",
+				"A courier collects it and hands it in at the bank\nFee by distance, paid now. Nothing illegal inside",
+				"SURE?" if dsure else "DELIVER", CHIP_COOLING if dsure else CHIP_INFO,
+				_twice.bind(dkey, func() -> void: cases.call(&"deliver", uid))))
+	if net.feature_on(HIRE_FEATURE):
+		for d: Variant in cases.call(&"contracts", "customer"):
+			if not d is Dictionary or not ["posted", "active"].has(String((d as Dictionary).get("state", ""))):
+				continue
+			var id := String((d as Dictionary).get("id", ""))
+			var posted := String(d["state"]) == "posted"
+			var wkey := "withdraw:" + id
+			var wsure := _confirm == wkey
+			out.append(_Row.make(ui, &"truck", "%s to the bank" % String(d.get("name", "Case")),
+				"$%d%s, %s" % [int(d.get("fee", 0)), "" if bool(d.get("fee_paid", true)) else " by card",
+					String(cases.call(&"state_words", String(d["state"]),
+					bool(d.get("moved", false)), int(d.get("minutes_left", 0))))] + ("\nTap twice to withdraw it" if posted else ""),
+				("SURE?" if wsure else "WITHDRAW") if posted else "BOOKED", CHIP_COOLING if posted else CHIP_LOCKED,
+				_twice.bind(wkey, func() -> void: cases.call(&"withdraw", id)) if posted else Callable()))
+		for l: Variant in cases.call(&"lost"):
+			if l is Dictionary:
+				out.append(_Row.make(ui, &"bag", "Lost: %s" % String(l.get("name", "Case")),
+					"Lost on a delivery. %s" % ("Someone texted you about it" if String(l.get("state", "")) != "lost"
+						else "It may turn up"), "LOST", CHIP_LOCKED, Callable()))
 	out.append(_section(ui.phone, "BUY A CASE"))
 	var prices: Dictionary = data.get("prices") if data.get("prices") is Dictionary else {}
 	for size: String in ["s", "m", "l"]:
@@ -1016,15 +1108,16 @@ func _cases_page(ui: RowUI) -> Array[Control]:
 		var sure := _confirm == key
 		var buy_size := size
 		out.append(_Row.make(ui, &"bag", String(cases.call(&"kind_name", size)),
-			"%d slots  ·  cash from your pockets\nSet down next to you" % int(cases.call(&"rows_of", size)),
+			"%d slots  ·  %s\nAt a hardware store, cash from your pockets" % [int(cases.call(&"rows_of", size)),
+				_lock_words(data, size)],
 			"SURE?" if sure else "$%d" % int(prices.get(size, 0)), CHIP_COOLING if sure else CHIP_INFO,
 			_twice.bind(key, func() -> void: cases.call(&"buy", buy_size))))
-	out.append(_text(ui.phone, "E picks a case up, G sets it down, %s opens it. To let someone else open it: hold Z on them, INTERACT, GIVE CASE ACCESS."
+	out.append(_text(ui.phone, "E picks a case up, G sets it down, %s opens it (in your hands: a look inside). The bank stores cases: STORE A CASE at the clerk. To let someone else open it: hold Z on them, INTERACT, GIVE CASE ACCESS."
 		% String(cases.call(&"open_key_text"))))
 	return out
 
 
-## Page "hires": an offer to you (ACCEPT / NO) and your contracts as the courier (CANCEL).
+## Page "hires" (J22): bank deliveries waiting for a courier (TAKE) and the ones you carry (CANCEL).
 func _hires_page(ui: RowUI) -> Array[Control]:
 	var out: Array[Control] = [_back_row(ui, "hires")]
 	var cases := _cases()
@@ -1032,46 +1125,77 @@ func _hires_page(ui: RowUI) -> Array[Control]:
 	if cases == null:
 		out.append(_text(ui.phone, "Hires aren't on this phone yet."))
 		return out
-	var offer: Dictionary = _cases_data(&"offer", {})
-	if not offer.is_empty():
-		var id := String(offer.get("id", ""))
-		var where := String(offer.get("dest_area", ""))
-		out.append(_section(ui.phone, "OFFER"))
-		out.append(_Row.make(ui, &"crew", String(offer.get("face", "Someone")),
-			"%d case(s)%s, $%d\nYou carry them, you can't open them. Paid on arrival" % [int(offer.get("cases", 0)),
-				(" to %s" % where) if where != "" else "", int(offer.get("price", 0))],
-			"ACCEPT", CHIP_READY, func() -> void: cases.call(&"answer_offer", id, true)))
-		out.append(_Row.make(ui, &"leave", "Turn it down", "They get their money back", "NO", CHIP_LOCKED,
-			func() -> void: cases.call(&"answer_offer", id, false)))
-	out.append(_section(ui.phone, "YOUR HIRES"))
 	if data.is_empty():
 		out.append(_text(ui.phone, "Loading..."))
 		return out
 	if not bool(data.get("on", false)):
-		out.append(_text(ui.phone, "Courier hires are off on this server."))
+		out.append(_text(ui.phone, "Courier deliveries are off on this server."))
 		return out
+	out.append(_section(ui.phone, "WAITING FOR A COURIER"))
+	var jobs: Array = cases.call(&"jobs")
+	if not bool(data.get("courier", false)):
+		out.append(_text(ui.phone, "Only couriers take deliveries."))
+	elif jobs.is_empty():
+		out.append(_text(ui.phone, "No deliveries right now. When someone books one, it shows here."))
+	for j: Variant in jobs:
+		if not j is Dictionary:
+			continue
+		var id := String((j as Dictionary).get("id", ""))
+		var where := String((j as Dictionary).get("where", ""))
+		var key := "take:" + id
+		var sure := _confirm == key
+		out.append(_Row.make(ui, &"truck", "%s for %s" % [String(j.get("name", "Case")), String(j.get("other", ""))],
+			"%s to the bank, $%d%s\nPick it up, hand it in at the bank clerk: STORE A CASE" % [
+				("From " + where) if where != "" else "Collect it", int(j.get("fee", 0)),
+				"" if bool(j.get("fee_paid", true)) else ", collect it by card (Z on them: CHIP AND PIN)"],
+			"SURE?" if sure else "TAKE", CHIP_COOLING if sure else CHIP_READY,
+			_twice.bind(key, func() -> void: cases.call(&"take_job", id))))
+	out.append(_section(ui.phone, "YOUR DELIVERIES"))
 	var rows: Array = cases.call(&"contracts", "courier")
 	if rows.is_empty():
-		out.append(_text(ui.phone, "Nobody has hired you yet. When someone does, the offer shows here."))
+		out.append(_text(ui.phone, "You are not carrying anything for anyone."))
 	for c: Variant in rows:
 		if not c is Dictionary:
 			continue
 		var id := String((c as Dictionary).get("id", ""))
 		var state := String((c as Dictionary).get("state", ""))
-		var words := String(cases.call(&"state_words", state, bool((c as Dictionary).get("at_dest", false)),
+		var words := String(cases.call(&"state_words", state, bool((c as Dictionary).get("moved", false)),
 			int((c as Dictionary).get("minutes_left", 0))))
-		var title := "Moving %d case(s) for %s" % [int((c as Dictionary).get("cases", 0)), String((c as Dictionary).get("other", ""))]
-		var price := "$%d" % int((c as Dictionary).get("price", 0))
+		var title := "%s for %s" % [String(c.get("name", "Case")), String((c as Dictionary).get("other", ""))]
+		var fee := "$%d" % int((c as Dictionary).get("fee", 0))
+		if state == "active" and not bool((c as Dictionary).get("fee_paid", true)):
+			fee += " " + "not paid yet: Z on the customer, CHIP AND PIN"
 		if state == "active":
 			var key := "cancel:" + id
 			var sure := _confirm == key
-			out.append(_Row.make(ui, &"truck", title, "%s, %s\nSet them down at the marker. Tap to cancel the hire" % [price, words],
+			var where := String((c as Dictionary).get("where", ""))
+			out.append(_Row.make(ui, &"truck", title, "%s, %s%s\nOnce it has moved, cancelling loses it" % [fee, words,
+				(", near " + where) if where != "" else ""],
 				"SURE?" if sure else "CANCEL", CHIP_COOLING if sure else CHIP_LOCKED,
 				_twice.bind(key, func() -> void: cases.call(&"hire_cancel", id))))
 		else:
-			out.append(_Row.make(ui, &"truck", title, "%s, %s" % [price, words], price.to_upper(),
-				CHIP_READY if state == "done" or state == "auto_done" else CHIP_LOCKED, Callable()))
+			out.append(_Row.make(ui, &"truck", title, "%s, %s" % [fee, words], fee.to_upper(),
+				CHIP_READY if state == "done" else CHIP_LOCKED, Callable()))
 	return out
+
+
+## Is this case booked for a bank delivery (ours, waiting or on its way)?
+func _delivery_of(uid: String) -> bool:
+	var cases := _cases()
+	if cases == null:
+		return false
+	for d: Variant in cases.call(&"contracts", "customer"):
+		if d is Dictionary and ["posted", "active"].has(String((d as Dictionary).get("state", ""))) \
+				and String((d as Dictionary).get("uid", "")) == uid:
+			return true
+	return false
+
+
+## What forces a case of this size open (the list's `locks`, J22).
+static func _lock_words(data: Dictionary, size: String) -> String:
+	var locks: Variant = data.get("locks", {})
+	var words := String((locks as Dictionary).get(size, "")) if locks is Dictionary else ""
+	return ("opens to " + words) if words != "" else "locks"
 
 
 func _depot(job: String) -> Dictionary:

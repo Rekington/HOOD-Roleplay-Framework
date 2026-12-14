@@ -7,6 +7,9 @@ extends Node
 ##   2. Places of one kind: free ones show their price per day, green if your pocket cash covers it and red if not;
 ##      yours show the time left (white); places someone else leases show TAKEN (grey) and can't be opened.
 ##   3. One place: Lease or Renew one day at a time (the server takes one payment per 3 s), and Lock / Unlock.
+##      On a place you lease (J71, feature lease_setups): SAVE SETUP and LOAD SETUP. The server remembers what is
+##      placed there (lease_setup {op: "save"}) and rebuilds it from your vaults for a price (op "load"); the screen
+##      asks lease_setup {op: "info"} and shows what was saved, the price and what your vaults are missing.
 ## The phone's back button steps back through these screens (loader api/phone.gd `on_back`).
 ##
 ## Requests: `lease` / `renew` {property_id, days} and `door_lock` {property_id, locked}. The server checks
@@ -51,6 +54,9 @@ var _kind := ""                      # the category shown in "places"
 var _pid := ""                       # the place shown in "place"
 var _redraw_left := 0.0
 var _pay_ready_ms := 0               # Time.get_ticks_msec() when the next payment may be sent
+var _setup := {}                     # the last lease_setup_state (J71), for _setup_pid
+var _setup_pid := ""
+var _setup_asked_ms := -100000
 
 
 func setup(api, net_in: Node) -> void:
@@ -72,6 +78,8 @@ func setup(api, net_in: Node) -> void:
 	net.active_changed.connect(_on_active_changed)
 	net.shared_changed.connect(_on_shared_changed)
 	net.on("lease_result", _on_result)
+	net.on("lease_setup_state", _on_setup_state)
+	net.on("lease_setup_result", _on_setup_result)
 
 
 func _process(delta: float) -> void:
@@ -201,11 +209,8 @@ func _fill_kinds(entry: Dictionary, listings: Dictionary) -> void:
 	var ui = entry["ui"]
 	var list: VBoxContainer = entry["list"]
 	var mine := _mine_ids(listings)
-	var layout: Object = Engine.get_meta(&"hood_rp_phone") if Engine.has_meta(&"hood_rp_phone") else null
-	var cars: bool = layout != null and bool(layout.app_ready("hood_rp_vehicles"))
-	if not mine.is_empty() or cars:
-		list.add_child(_Row.section(ui, hood.t("YOURS"), hood.t("Places you lease and the cars you own.")))
-	if not mine.is_empty():
+	if not mine.is_empty():   # your cars are in the Vehicles app (its own icon since J3)
+		list.add_child(_Row.section(ui, hood.t("YOURS"), hood.t("Places you lease.")))
 		var soonest := -1
 		for pid: String in mine:
 			var left := _left(pid)
@@ -213,10 +218,6 @@ func _fill_kinds(entry: Dictionary, listings: Dictionary) -> void:
 		list.add_child(_Row.make(ui, MINE_GLYPH, hood.t("Owned"),
 			hood.t("%d leased, next ends in %s") % [mine.size(), _duration(soonest)],
 			_short_time(soonest), CHIP_MINE, _open_kind.bind(MINE)))
-	# Vehicles lives inside Leases (phone_layout.gd NESTED)
-	if cars:
-		list.add_child(_Row.make(ui, &"car", hood.t("Vehicles"), hood.t("Your cars, tickets, the pound"), hood.t("OPEN"),
-			CHIP_MINE, func() -> void: layout.open_from(ui.phone, APP_ID, "hood_rp_vehicles")))
 	var kinds := {}   # kind -> {count, free, lo, hi}
 	for pid: String in listings:
 		var row: Dictionary = listings[pid]
@@ -325,6 +326,46 @@ func _fill_place(entry: Dictionary, listings: Dictionary) -> void:
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	list.add_child(note)
+	if verb == "Renew" and net.feature_on("lease_setups"):
+		_fill_setup(ui, phone, list)
+
+
+## J71: the setup part of a place you lease. Saved: what and when, the price and what the vaults lack; then the
+## two buttons. The server checks it all again.
+func _fill_setup(ui, phone, list: VBoxContainer) -> void:
+	var rule := ColorRect.new()
+	rule.color = PhoneWindow.OUTLINE
+	rule.custom_minimum_size = Vector2(0, 1)
+	list.add_child(phone._padded(rule, 0, 10, 0, 4))
+	if _setup_pid != _pid:
+		_ask_setup()
+		list.add_child(phone._make_id_line(hood.t("Setup"), hood.t("...")))
+		return
+	if not bool(_setup.get("saved", false)):
+		list.add_child(phone._make_id_line(hood.t("Setup"), hood.t("None saved")))
+	else:
+		list.add_child(phone._make_id_line(hood.t("Setup"), hood.t("%d items") % int(_setup.get("items", 0))))
+		list.add_child(phone._make_id_line(hood.t("In place"), str(int(_setup.get("standing", 0)))))
+		list.add_child(phone._make_id_line(hood.t("In your vaults"), str(int(_setup.get("have", 0)))))
+		var missing: Array = _setup.get("missing", [])
+		if not missing.is_empty():
+			var parts: Array = []
+			for row: Variant in missing:
+				if row is Dictionary:
+					parts.append("%dx %s" % [int(row.get("count", 0)), String(row.get("name", ""))])
+			var miss: Label = phone._mono_label(hood.t("Missing: %s") % ", ".join(parts), 11, CHIP_SHORT)
+			miss.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			miss.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+			list.add_child(miss)
+	list.add_child(ui.button(hood.t("Save setup"), _setup_op.bind("save")))
+	if bool(_setup.get("saved", false)):
+		var price := int(_setup.get("price", 0))
+		list.add_child(ui.button(hood.t("Load setup (%s)") % _money(price) if price > 0 else hood.t("Load setup"),
+			_setup_op.bind("load")))
+	var note: Label = phone._mono_label(hood.t("Loading takes the items from your vault and stash. Nothing missing is made up."), 11, PhoneWindow.DIM)
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	list.add_child(note)
 
 
 # ------------------------------------------------------------------ actions
@@ -338,6 +379,7 @@ func _open_kind(kind: String) -> void:
 
 func _open_place(pid: String) -> void:
 	_pid = pid
+	_setup_pid = ""
 	_mode = "place"
 	_status = ""
 	_refresh()
@@ -363,6 +405,39 @@ func _ask(channel: String, pid: String) -> void:
 		get_tree().create_timer(PAY_GAP + 0.05).timeout.connect(_refresh)
 	else:
 		_status = hood.t("Not connected to an RP server.")
+	_refresh()
+
+
+## J71: asks the server what is saved for the open place (at most once a second; the server answers one a second).
+func _ask_setup() -> void:
+	var now := Time.get_ticks_msec()
+	if now - _setup_asked_ms < 1200:
+		return
+	_setup_asked_ms = now
+	net.request("lease_setup", {"op": "info", "property_id": _pid})
+
+
+func _setup_op(op: String) -> void:
+	_status = hood.t("Asking the landlord...")
+	if not net.request("lease_setup", {"op": op, "property_id": _pid}):
+		_status = hood.t("Not connected to an RP server.")
+	_refresh()
+
+
+func _on_setup_state(data: Variant) -> void:
+	if not data is Dictionary:
+		return
+	_setup = (data as Dictionary).duplicate(true)
+	_setup_pid = String(_setup.get("property_id", ""))
+	_refresh()
+
+
+func _on_setup_result(data: Variant) -> void:
+	if not data is Dictionary:
+		return
+	var ok := bool((data as Dictionary).get("ok", false))
+	_status = String((data as Dictionary).get("text", ""))
+	hood.ui.toast(_status, 1 if ok else 2)
 	_refresh()
 
 

@@ -15,6 +15,12 @@ extends Node
 ##                         the bank); run_tester.py brings us to the bank (police_state duty_at); duty on then works.
 ##   police_gear_serials   on duty at the bank, Department gear (op gear) adds rows that all carry a city serial
 ##                         (row "uses" from FIRST_CITY_SERIAL up), one serial per item.
+##   police_dispatch_place_only (J29, 2026-12-14) on duty, op test_dispatch: the server dispatches a call 30 m from us
+##                         with us as follow_peer; its police_markers pin is at that point and still there 5 s later
+##                         (a dispatch never follows a player).
+##   police_shoplift_restock (J20, 2026-12-14) op test_restock: the server takes one grab off a default shop's shelf
+##                         and returns it as a shoplift return does; the shelf is back to exactly what it had, and one
+##                         grab more on a full shelf never goes above its capacity.
 ##   police_incident_logged (2026-12-10) on duty, op incident {target: 0, text} against nobody: police_state
 ##                         incidents then lists it (the server stored it; it also logs police_incident).
 ##   police_app_sections   (2026-12-10, drilldowns 2026-12-11) the Police app's home_sections() are POLICE DATABASE,
@@ -22,6 +28,7 @@ extends Node
 ##                         Incident log sit in the report section, Bodycam, Job listings and My career are each ONE
 ##                         category row on home (key `drill`) whose page (section_rows) is not empty, the player's
 ##                         record is one "My record" row, and no row title shows in two places (home or a page).
+##                         G5: the Officers page's rank categories (roster_groups) hold every officer exactly once.
 ##   police_jobs_done_hidden (2026-12-10) the Job listings page (section_rows("jobs")) has no completed-job row
 ##                         (views/police_jobs.gd kind "history"); "List completed jobs" is there instead.
 ##   police_own_item_kept  a plain item of our armoury list (op test_own_item, no serial, as if bought) is still on us
@@ -36,7 +43,8 @@ extends Node
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
-const CHECKS := ["police_car_refused_away", "police_duty_bank", "police_gear_serials", "police_incident_logged",
+const CHECKS := ["police_car_refused_away", "police_duty_bank", "police_gear_serials", "police_dispatch_place_only",
+	"police_shoplift_restock", "police_incident_logged",
 	"police_app_sections", "police_jobs_done_hidden", "police_own_item_kept", "police_gear_taken",
 	"police_hammer_no_superior", "police_car_gone_off_duty"]
 ## views/police.gd SECTIONS ids, in order.
@@ -61,6 +69,7 @@ var _results: Array = []               # every police_result, in order
 var _tests: Array = []                 # every police_test, in order
 var _job_states: Array = []            # every police_jobs_state (service police), in order
 var _job_results: Array = []           # every police_jobs_result, in order
+var _markers: Array = []               # every police_markers markers list, in order
 var _own_item := ""                    # the plain item police_own_item_kept got
 var _off_seen := false                 # police_own_item_kept went off duty
 
@@ -88,6 +97,9 @@ func setup(api, net_in: Node) -> void:
 		net.on("police_jobs_result", func(d: Variant) -> void:
 			if d is Dictionary:
 				_job_results.append((d as Dictionary).duplicate(true)))
+		net.on("police_markers", func(d: Variant) -> void:
+			if d is Dictionary:
+				_markers.append(((d as Dictionary).get("markers", []) as Array).duplicate(true)))
 
 
 func has_check(check: String) -> bool:
@@ -104,6 +116,10 @@ func run_check(check: String) -> Dictionary:
 	match check:
 		"police_car_refused_away":
 			return await _check_car_refused_away()
+		"police_dispatch_place_only":
+			return await _check_dispatch_place_only()
+		"police_shoplift_restock":
+			return await _check_shoplift_restock()
 		"police_incident_logged":
 			return await _check_incident_logged()
 		"police_app_sections":
@@ -220,6 +236,87 @@ func _check_gear_serials() -> Dictionary:
 	if not problems.is_empty():
 		return _fail("; ".join(problems), data)
 	return _pass("%d city rows: %s" % [city.size(), ", ".join(PackedStringArray(ids))], data)
+
+
+func _check_dispatch_place_only() -> Dictionary:
+	if not await _duty(true):
+		return _fail("could not go on duty (police_duty_bank must pass first)")
+	var answer := await _test_op("test_dispatch")
+	var data := {"answer": answer}
+	if not bool(answer.get("ok", false)):
+		return _fail("no test dispatch: %s (rp_admin/gear_test.json must name this account)" % answer.get("reason",
+			"no police_test answer"), data)
+	var id := String(answer.get("id", ""))
+	var want := _vec(answer.get("at", []))
+	var first := await _wait_for(func() -> bool: return not _pin(id).is_empty(), 10.0)
+	data["first"] = _pin(id)
+	if not first:
+		return _fail("the test dispatch's pin %s never came in police_markers" % id, data)
+	var off := _vec((data["first"] as Dictionary).get("at", [])).distance_to(want)
+	if off > 1.0:
+		return _fail("the pin is %.1f m from the dispatch point (it should be the place, not us)" % off, data)
+	await _wait(5.0)   # the server's tick used to move a followed pin onto the player every 2 s
+	data["later"] = _pin(id)
+	var later_off := _vec((data["later"] as Dictionary).get("at", [])).distance_to(want)
+	if later_off > 1.0:
+		return _fail("the pin moved %.1f m off the dispatch point: it followed a player" % later_off, data)
+	return _pass("the dispatch pin stays at the place (%.1f m off after 5 s), it never follows us" % later_off, data)
+
+
+func _check_shoplift_restock() -> Dictionary:
+	var answer := await _test_op("test_restock")
+	var data := {"answer": answer}
+	if not bool(answer.get("ok", false)):
+		var why := String(answer.get("reason", "no police_test answer"))
+		if why.begins_with("no default shop shelf"):
+			return _skip(why, data)
+		return _fail("no test restock: %s" % why, data)
+	var before := int(answer.get("before", -1))
+	var took := int(answer.get("after_take", -1))
+	var back := int(answer.get("after_return", -1))
+	var cap := int(answer.get("capacity", 0))
+	var extra := int(answer.get("after_extra", -1))
+	var what := "%s at %s" % [answer.get("item", "?"), answer.get("shop", "?")]
+	if took != before - 1:
+		return _fail("taking one grab of %s left %d of %d (expected %d)" % [what, took, before, before - 1], data)
+	if back != before:
+		return _fail("after the return %s shows %d grabs, it had %d" % [what, back, before], data)
+	if extra > cap:
+		return _fail("one grab more put %s at %d, above its capacity %d" % [what, extra, cap], data)
+	return _pass("%s: %d -> %d -> %d grabs, capacity %d kept" % [what, before, took, back, cap], data)
+
+
+## Sends one tester op on the police channel and returns its police_test answer ({} after 10 s).
+func _test_op(op: String) -> Dictionary:
+	var from := _tests.size()
+	await _wait(GAP)
+	net.request("police", {"op": op})
+	await _wait_for(func() -> bool: return not _test_answer(op, from).is_empty(), 10.0)
+	return _test_answer(op, from)
+
+
+## The first police_test answer for `op` from index `from` on, or {}.
+func _test_answer(op: String, from: int) -> Dictionary:
+	for i in range(from, _tests.size()):
+		if String((_tests[i] as Dictionary).get("op", "")) == op:
+			return _tests[i]
+	return {}
+
+
+## The newest police_markers pin with this id, or {}.
+func _pin(id: String) -> Dictionary:
+	if _markers.is_empty():
+		return {}
+	for row: Variant in (_markers.back() as Array):
+		if row is Dictionary and String((row as Dictionary).get("id", "")) == id:
+			return row
+	return {}
+
+
+func _vec(v: Variant) -> Vector3:
+	if v is Array and (v as Array).size() >= 3:
+		return Vector3(float(v[0]), float(v[1]), float(v[2]))
+	return Vector3.INF
 
 
 func _check_own_item_kept() -> Dictionary:
@@ -452,6 +549,20 @@ func _check_app_sections() -> Dictionary:
 		if page.is_empty():
 			problems.append("the %s page is empty" % id)
 	data["pages"] = pages
+	# the Officers page: one category row per rank, every officer in exactly one (roster as the view last got it)
+	var roster: Array = view.get(&"_roster") if view.get(&"_roster") is Array else []
+	if view.has_method(&"roster_groups") and not roster.is_empty():
+		var groups: Array = view.call(&"roster_groups")
+		var total := 0
+		var seen_ranks := {}
+		for g: Dictionary in groups:
+			total += int(g.get("count", 0))
+			if seen_ranks.has(String(g.get("rank", ""))):
+				problems.append("rank %s is two category rows on the Officers page" % String(g.get("rank", "")))
+			seen_ranks[String(g.get("rank", ""))] = true
+		if total != roster.size():
+			problems.append("Officers categories hold %d officers, the roster has %d" % [total, roster.size()])
+		data["roster_groups"] = groups.map(func(g: Dictionary) -> String: return "%s:%d" % [String(g.get("rank", "")), int(g.get("count", 0))])
 	var mine: Array = []
 	for s: Dictionary in plan:
 		if String(s.get("id", "")) == "mine":

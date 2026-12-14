@@ -1,18 +1,27 @@
 extends Node
-## Stocks and Shares (legal): the window the bank clerk's "Show me the market." opens (banker_run, views/banker.gd).
-## Copyright (c) 2026 Rekington. Server: hood_rp_server modules/stocks.gd. Docs: docs/stocks.md.
+## Stocks and Shares (legal): the window the bank clerk's SHOW THE MARKET opens (banker_run, views/banker.gd).
+## Copyright (c) 2026 Rekington. Server: hood_rp_server modules/stocks.gd (rules: data/stock_orders.gd).
+## Docs: docs/stocks.md.
 ##
+## Two pages (J63, Rekington 2026-12-14):
+##   - The market: your account and what your positions are worth, then one row per company: its name (a tap opens
+##     it), today's price, the move since yesterday (green up, red down) and your position (shares held or short).
+##     The news below.
+##   - A company: price, last days, floor, your position (shares and what they sell for, or a short: what covering
+##     gives back now and where it is force covered), TRADE (a box for how many shares, what it costs, BUY, SELL,
+##     SELL ALL, SHORT, COVER, COVER ALL) and ORDERS (a stop loss and a take profit price, SET ORDERS, CLEAR).
 ## Shows what the server sends and asks only:
-##   stocks_open {} -> stocks_state {ok, at_counter, day, fee, min_fee, cash, total, companies, news} or {ok: false,
-##       reason}. Each company: today's price, the change since yesterday, the last days, its floor (and a warning
-##       near it), your shares and what they would sell for now.
-##   stocks_trade {id, side: "buy" | "sell", shares} (sell 0 = all) -> stocks_result {ok, text}, then stocks_state.
-## Buttons: BUY 1, BUY 10, SELL 1, SELL 10, SELL ALL; the server checks the counter, the price and your account.
-## The server never sends the week ahead, so nothing here can show it.
+##   stocks_open {} -> stocks_state {ok, at_counter, day, fee, min_fee, cash, total, margin, companies, news}
+##   stocks_trade {id, side: "buy" | "sell" | "short" | "cover", shares} (0 = all) -> stocks_result, stocks_state
+##   stocks_orders {id, stop, take} (0 = none) -> stocks_result, stocks_state
+## The costs shown are the server's own formulas worked out ahead; the server works them out again. It never sends
+## the week ahead, so nothing here can show it.
 ##
 ## Hooks: Engine.get_meta(&"hood_rp_shares") is this node; ask_open() asks the server and opens on the answer.
-## Game and loader pieces used: hood.ui.window / open / close / title / text / rule / button, UIManager.find_window,
-## GameState.format_money, UITheme colours.
+## Tester: page() -> "" (the market) or the company id, open_company(id) ("" back to the market), drawn() ->
+## {labels: [text], buttons: [text]} of what the window shows now.
+## Game and loader pieces used: hood.ui.window / open / close / title / text / rule / button / toast,
+## UIManager.find_window, GameState.format_money, UITheme fonts.
 
 const WINDOW := &"hood_rp_shares"
 const META := &"hood_rp_shares"
@@ -20,6 +29,7 @@ const ASK_WAIT := 3.0
 const UP := Color(0.45, 0.85, 0.45)
 const DOWN := Color(0.95, 0.42, 0.38)
 const DANGER := Color(1.0, 0.55, 0.2)
+const DIGITS := 4
 
 var hood
 var net: Node
@@ -27,13 +37,18 @@ var _box: VBoxContainer
 var _data := {}
 var _asked_at := -1.0
 var _last_text := ""
+var _company := ""        # the company page shown, "" = the market
+var _count_text := ""     # the TRADE box
+var _stop_text := ""      # the ORDERS boxes
+var _take_text := ""
+var _cost_label: Label
 
 
 func setup(api, net_in: Node) -> void:
 	hood = api
 	net = net_in
-	hood.ui.window(WINDOW, "Stocks and Shares", _build, {"width": 560, "on_open": func(_w: Node) -> void: _refresh(),
-		"on_close": func(_w: Node) -> void: _last_text = ""})
+	hood.ui.window(WINDOW, "Stocks and Shares", _build, {"width": 600, "on_open": func(_w: Node) -> void: _refresh(),
+		"on_close": _on_close})
 	Engine.set_meta(META, self)
 	net.on("stocks_state", _on_state)
 	net.on("stocks_result", _on_result)
@@ -42,6 +57,11 @@ func setup(api, net_in: Node) -> void:
 			_data = {}
 			_asked_at = -1.0
 			hood.ui.close(WINDOW))
+
+
+func _on_close(_w: Node) -> void:
+	_last_text = ""
+	_company = ""
 
 
 func _exit_tree() -> void:
@@ -60,6 +80,31 @@ func ask_open() -> void:
 	net.request("stocks_open", {})
 
 
+func page() -> String:
+	return _company
+
+
+func open_company(id: String) -> void:
+	_company = id
+	_count_text = ""
+	_stop_text = ""
+	_take_text = ""
+	_last_text = ""
+	_refresh()
+
+
+## What the window shows now (tester): every label's and every button's text.
+func drawn() -> Dictionary:
+	var labels: Array = []
+	var buttons: Array = []
+	if is_instance_valid(_box):
+		for n: Node in _box.find_children("*", "Label", true, false):
+			labels.append((n as Label).text)
+		for n: Node in _box.find_children("*", "Button", true, false):
+			buttons.append((n as Button).text)
+	return {"labels": labels, "buttons": buttons}
+
+
 func _on_state(data: Variant) -> void:
 	if not data is Dictionary:
 		return
@@ -74,6 +119,7 @@ func _on_state(data: Variant) -> void:
 	if _is_open():
 		_refresh()
 	elif asked:
+		_company = ""
 		hood.ui.open(WINDOW)
 
 
@@ -91,11 +137,29 @@ func _build(box: VBoxContainer, _w: Node) -> void:
 	_box = box
 
 
-func _trade(id: String, side: String, shares: int) -> void:
-	net.request("stocks_trade", {"id": id, "side": side, "shares": shares})
+func _trade(side: String, all: bool) -> void:
+	var n := 0 if all else _count()
+	if n < 0:
+		_last_text = "Type how many shares first."
+		_refresh()
+		return
+	net.request("stocks_trade", {"id": _company, "side": side, "shares": n})
 
 
-# ------------------------------------------------------------------ drawing
+func _send_orders(clear: bool) -> void:
+	var stop := 0.0 if clear else _price_in(_stop_text)
+	var take := 0.0 if clear else _price_in(_take_text)
+	if stop < 0.0 or take < 0.0:
+		_last_text = "Prices are numbers, like 42 or 41.50. Leave a box empty for none."
+		_refresh()
+		return
+	if clear:
+		_stop_text = ""
+		_take_text = ""
+	net.request("stocks_orders", {"id": _company, "stop": stop, "take": take})
+
+
+# ------------------------------------------------------------------ the market page
 
 func _refresh() -> void:
 	if not is_instance_valid(_box):
@@ -103,23 +167,42 @@ func _refresh() -> void:
 	for child in _box.get_children():
 		_box.remove_child(child)
 		child.queue_free()
+	_cost_label = null
 	if _data.is_empty() or not bool(_data.get("ok", false)):
 		_box.add_child(hood.ui.text("Asking the bank for today's prices...", true))
 		return
-	var fee_pct := roundi(float(_data.get("fee", 0.0)) * 100.0)
-	_box.add_child(hood.ui.text("Market day %d. Your account: %s. Your shares would sell for %s now." % [
-		int(_data.get("day", 0)), _money(float(_data.get("cash", 0))), _money(float(_data.get("total", 0)))]))
-	_box.add_child(hood.ui.text("Fee: %d%% of every buy and every sell, at least %s. Prices change once a day." % [
-		fee_pct, _money(float(_data.get("min_fee", 0)))], true))
-	if not bool(_data.get("at_counter", false)):
-		_box.add_child(_coloured("Come up to the clerk's counter to buy or sell.", DANGER))
-	if _last_text != "":
-		_box.add_child(hood.ui.text(_last_text, true))
+	var c := _row(_company)
+	if _company != "" and c.is_empty():
+		_company = ""
 	var list := VBoxContainer.new()
 	list.add_theme_constant_override("separation", 6)
-	for c: Variant in _data.get("companies", []):
-		if c is Dictionary:
-			_company(list, c)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if _company == "":
+		_market(list)
+	else:
+		_company_page(list, c)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 480)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(list)
+	_box.add_child(scroll)
+	_box.add_child(hood.ui.button("CLOSE", func() -> void: hood.ui.close(WINDOW)))
+
+
+func _market(list: VBoxContainer) -> void:
+	list.add_child(hood.ui.text("Market day %d. Your account: %s. Your positions would close for %s now." % [
+		int(_data.get("day", 0)), _money(float(_data.get("cash", 0))), _money(float(_data.get("total", 0)))]))
+	list.add_child(hood.ui.text("Prices step once a market day, and every trade pushes them a little. Fee: %d%% of every trade, at least %s." % [
+		roundi(float(_data.get("fee", 0.0)) * 100.0), _money(float(_data.get("min_fee", 0)))], true))
+	if _last_text != "":
+		list.add_child(hood.ui.text(_last_text, true))
+	list.add_child(hood.ui.rule())
+	list.add_child(hood.ui.title("Companies"))
+	list.add_child(hood.ui.text("Tap a company to trade it or set orders.", true))
+	for v: Variant in _data.get("companies", []):
+		if v is Dictionary:
+			list.add_child(_company_line(v))
 	list.add_child(hood.ui.rule())
 	list.add_child(hood.ui.title("The news"))
 	var news: Array = _data.get("news", []) if _data.get("news") is Array else []
@@ -128,53 +211,201 @@ func _refresh() -> void:
 	for n: Variant in news:
 		if n is Dictionary:
 			var row: Dictionary = n
-			var mark := "BAILOUT" if bool(row.get("bailout", false)) else ("UP" if bool(row.get("up", false)) else "DOWN")
-			var colour := DANGER if bool(row.get("bailout", false)) else (UP if bool(row.get("up", false)) else DOWN)
-			var line := _coloured("Day %d, %s: %s" % [int(row.get("day", 0)), mark, String(row.get("text", ""))], colour)
-			list.add_child(line)
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 460)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(list)
-	_box.add_child(scroll)
-	var close = hood.ui.button("CLOSE", func() -> void: hood.ui.close(WINDOW))
-	_box.add_child(close)
+			var bail := bool(row.get("bailout", false))
+			var up := bool(row.get("up", false))
+			list.add_child(_coloured("Day %d, %s: %s" % [int(row.get("day", 0)), "BAILOUT" if bail else ("UP" if up else
+				"DOWN"), String(row.get("text", ""))], DANGER if bail else (UP if up else DOWN)))
 
 
-func _company(list: VBoxContainer, c: Dictionary) -> void:
-	list.add_child(hood.ui.rule())
-	var id := String(c.get("id", ""))
+## One company on the market page: the name opens it; price, move and your position beside it.
+func _company_line(c: Dictionary) -> Control:
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 10)
+	var open: Button = hood.ui.button("%s (%s)" % [String(c.get("name", "")), String(c.get("tag", ""))],
+		open_company.bind(String(c.get("id", ""))))
+	open.custom_minimum_size = Vector2(200, 0)
+	line.add_child(open)
+	var change := float(c.get("change", 0.0)) * 100.0
+	var price := _coloured("%s  %s%.1f%%" % [_money(float(c.get("price", 0.0))), "+" if change >= 0.0 else "", change],
+		UP if change >= 0.0 else DOWN)
+	price.autowrap_mode = TextServer.AUTOWRAP_OFF
+	price.custom_minimum_size = Vector2(130, 0)
+	line.add_child(price)
+	var mine: Label = hood.ui.text(_position_short(c), true)
+	mine.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(mine)
+	return line
+
+
+func _position_short(c: Dictionary) -> String:
+	var held := int(c.get("held", 0))
+	var short := int(c.get("short", 0))
+	var orders := " · orders set" if float(c.get("stop", 0.0)) > 0.0 or float(c.get("take", 0.0)) > 0.0 else ""
+	if held > 0:
+		return "You: %s shares, %s%s" % [_shares(held), _money(float(c.get("value", 0))), orders]
+	if short > 0:
+		return "You: short %s, %s back%s" % [_shares(short), _money(float(c.get("short_back", 0))), orders]
+	if bool(c.get("danger", false)):
+		return "Close to its floor"
+	return "You: none"
+
+
+# ------------------------------------------------------------------ a company page
+
+func _company_page(list: VBoxContainer, c: Dictionary) -> void:
+	list.add_child(hood.ui.button("BACK TO THE MARKET", open_company.bind("")))
+	list.add_child(hood.ui.title("%s (%s)" % [String(c.get("name", "")), String(c.get("tag", ""))]))
+	if _last_text != "":
+		list.add_child(hood.ui.text(_last_text, true))
 	var price := float(c.get("price", 0.0))
 	var change := float(c.get("change", 0.0)) * 100.0
-	list.add_child(hood.ui.title("%s (%s)" % [String(c.get("name", id)), String(c.get("tag", ""))]))
-	var head := "%s a share, %s%.1f%% since yesterday" % [_money(price), "+" if change >= 0.0 else "", change]
-	list.add_child(_coloured(head, UP if change >= 0.0 else DOWN))
+	list.add_child(_coloured("%s a share, %s%.1f%% since yesterday" % [_money(price), "+" if change >= 0.0 else "",
+		change], UP if change >= 0.0 else DOWN))
 	list.add_child(hood.ui.text(String(c.get("about", "")), true))
 	var days: Array[String] = []
 	for h: Variant in c.get("history", []):
 		if h is Dictionary:
 			days.append("%s%s" % [_money(float(h.get("price", 0.0))), " (bailout)" if bool(h.get("bailout", false)) else ""])
 	list.add_child(hood.ui.text("Last days: %s" % ", ".join(PackedStringArray(days)), true))
-	list.add_child(hood.ui.text("Base value %s. Floor %s: at the floor it goes bankrupt." % [
-		_money(float(c.get("base", 0.0))), _money(float(c.get("floor", 0.0)))], true))
+	list.add_child(hood.ui.text(("Base value %s. Floor %s: at the floor it goes bankrupt, holders are diluted and " +
+		"shorts are covered at the low.") % [_money(float(c.get("base", 0.0))), _money(float(c.get("floor", 0.0)))],
+		true))
 	if bool(c.get("danger", false)):
 		list.add_child(_coloured("Close to its floor. If it goes bankrupt your shares are diluted. Get out while you can.",
 			DANGER))
+	list.add_child(hood.ui.rule())
+	list.add_child(hood.ui.title("Your position"))
 	var held := int(c.get("held", 0))
+	var short := int(c.get("short", 0))
 	if held > 0:
 		list.add_child(hood.ui.text("You hold %s shares. They would sell for %s now (you paid %s)." % [_shares(held),
 			_money(float(c.get("value", 0))), _money(float(c.get("paid", 0)))]))
+	elif short > 0:
+		list.add_child(hood.ui.text(("You are short %s shares, sold at %s. Covering now gives back %s (collateral %s " +
+			"held). If the price reaches %s it is force covered: you lose the collateral, never more.") % [
+			_shares(short), _money(float(c.get("short_at", 0.0))), _money(float(c.get("short_back", 0))),
+			_money(float(c.get("short_col", 0))), _money(float(c.get("forced", 0.0)))]))
+	else:
+		list.add_child(hood.ui.text("None. Buy if you think it goes up, short if you think it goes down.", true))
+	list.add_child(hood.ui.rule())
+	list.add_child(hood.ui.title("Trade"))
+	if not bool(_data.get("at_counter", false)):
+		list.add_child(_coloured("Come up to the clerk's counter to trade or set orders.", DANGER))
+		_orders_info(list, c, held, short)
+		return
+	list.add_child(_field(_count_text, "How many shares", func(t: String) -> void:
+		_count_text = _digits(t)
+		_update_cost()))
+	_cost_label = hood.ui.text("", true)
+	list.add_child(_cost_label)
+	_update_cost()
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
-	row.add_child(hood.ui.button("BUY 1", _trade.bind(id, "buy", 1)))
-	row.add_child(hood.ui.button("BUY 10", _trade.bind(id, "buy", 10)))
+	if short <= 0:
+		row.add_child(hood.ui.button("BUY", _trade.bind("buy", false)))
 	if held > 0:
-		row.add_child(hood.ui.button("SELL 1", _trade.bind(id, "sell", 1)))
-		row.add_child(hood.ui.button("SELL 10", _trade.bind(id, "sell", 10)))
-		row.add_child(hood.ui.button("SELL ALL", _trade.bind(id, "sell", 0)))
+		row.add_child(hood.ui.button("SELL", _trade.bind("sell", false)))
+		row.add_child(hood.ui.button("SELL ALL", _trade.bind("sell", true)))
+	else:
+		row.add_child(hood.ui.button("SHORT", _trade.bind("short", false)))
+	if short > 0:
+		row.add_child(hood.ui.button("COVER", _trade.bind("cover", false)))
+		row.add_child(hood.ui.button("COVER ALL", _trade.bind("cover", true)))
 	list.add_child(row)
+	list.add_child(hood.ui.text(("Short: you sell shares you borrow and buy them back later. Half the value is held " +
+		"from your account as collateral; if the price climbs until that is gone, the bank covers it for you."), true))
+	_orders_info(list, c, held, short)
+	if held <= 0 and short <= 0:
+		return
+	list.add_child(_field(_stop_text, "Stop loss price (empty: none)", func(t: String) -> void: _stop_text = t.left(9)))
+	list.add_child(_field(_take_text, "Take profit price (empty: none)", func(t: String) -> void: _take_text = t.left(9)))
+	var orow := HBoxContainer.new()
+	orow.add_theme_constant_override("separation", 6)
+	orow.add_child(hood.ui.button("SET ORDERS", _send_orders.bind(false)))
+	orow.add_child(hood.ui.button("CLEAR ORDERS", _send_orders.bind(true)))
+	list.add_child(orow)
+
+
+func _orders_info(list: VBoxContainer, c: Dictionary, held: int, short: int) -> void:
+	list.add_child(hood.ui.rule())
+	list.add_child(hood.ui.title("Orders"))
+	if held <= 0 and short <= 0:
+		list.add_child(hood.ui.text("Orders go on a position: buy or short first.", true))
+		return
+	var stop := float(c.get("stop", 0.0))
+	var take := float(c.get("take", 0.0))
+	list.add_child(hood.ui.text("Stop loss: %s. Take profit: %s." % [_money(stop) if stop > 0.0 else "none",
+		_money(take) if take > 0.0 else "none"]))
+	if held > 0:
+		list.add_child(hood.ui.text(("A stop loss under today's price sells all your shares if the price falls to it; " +
+			"a take profit over it sells them when it rises to it. The market checks them every market day and fills " +
+			"them at that day's price, even while you are away."), true))
+	else:
+		list.add_child(hood.ui.text(("On a short the stop loss goes over today's price (cover if it climbs to it), " +
+			"the take profit under it (cover when it falls to it). Checked every market day, filled at that day's " +
+			"price, even while you are away."), true))
+
+
+## The cost line under the TRADE box: the server's formulas, worked out ahead.
+func _update_cost() -> void:
+	if _cost_label == null or not is_instance_valid(_cost_label):
+		return
+	var c := _row(_company)
+	var n := _count()
+	if c.is_empty() or n < 1:
+		_cost_label.text = "Type how many shares to see what it costs."
+		return
+	var price := float(c.get("price", 0.0))
+	var value := price * float(n)
+	var fee := maxi(int(_data.get("min_fee", 1)), ceili(value * float(_data.get("fee", 0.02)) - 0.0001))
+	var held := ceili(value * float(_data.get("margin", 0.5)) - 0.0001)
+	_cost_label.text = "%d shares at %s: buying costs about %s with the fee; selling gets about %s; shorting holds about %s (collateral %s and the fee). Your trade moves the price a little. Your account: %s." % [
+		n, _money(price), _money(ceili(value - 0.0001) + fee), _money(maxi(0, floori(value + 0.0001) - fee)),
+		_money(held + fee), _money(held), _money(float(_data.get("cash", 0)))]
+
+
+# ------------------------------------------------------------------ helpers
+
+func _row(id: String) -> Dictionary:
+	for v: Variant in _data.get("companies", []):
+		if v is Dictionary and String((v as Dictionary).get("id", "")) == id:
+			return v
+	return {}
+
+
+func _field(text: String, hint: String, changed: Callable) -> LineEdit:
+	var f := LineEdit.new()
+	f.text = text
+	f.placeholder_text = hint
+	f.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	f.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	f.add_theme_font_override("font", UITheme.font_title())
+	f.add_theme_font_size_override("font_size", UITheme.FONT_MD)
+	f.text_changed.connect(changed)
+	return f
+
+
+func _digits(text: String) -> String:
+	var out := ""
+	for ch: String in text:
+		if ch >= "0" and ch <= "9" and out.length() < DIGITS:
+			out += ch
+	return out.lstrip("0")
+
+
+## The TRADE box as a count, -1 if empty.
+func _count() -> int:
+	return _count_text.to_int() if _count_text.is_valid_int() and _count_text.to_int() >= 1 else -1
+
+
+## A price box: 0 when empty, -1 when not a number.
+func _price_in(text: String) -> float:
+	var t := text.strip_edges().replace("$", "").replace(",", "")
+	if t == "":
+		return 0.0
+	if not t.is_valid_float():
+		return -1.0
+	return maxf(-1.0, t.to_float())
 
 
 func _coloured(text: String, colour: Color) -> Label:

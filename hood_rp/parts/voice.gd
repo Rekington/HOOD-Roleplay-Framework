@@ -36,7 +36,7 @@ extends Node
 ## On screen (views/voice_hud.gd reads these, nothing here draws): sending() says whether our mic is going out now
 ## and on which route, mic_level() is our own input level (Steam's compressed voice decoded here at LEVEL_RATE only to
 ## measure it; never played), heard() lists who we heard in the last HEARD_KEEP_MS and on which routes, with their
-## level. set_mic_test(true) records and measures without sending anything (the mic test in F3 > CONTROLS). Echoed
+## level. set_mic_test(true) records and measures without sending anything (the mic test in F5 > CONTROLS). Echoed
 ## test packets count as heard (by their speaker, us), so the tester sees the HUD react; they are still never played.
 ##
 ## Game parts used: Net (is_online, is_server, steam_available), NetUtil.player_for_peer (core/net_util.gd), the
@@ -459,15 +459,21 @@ func _keys_allowed() -> bool:
 	return true
 
 
-## Proximity push to talk is held.
+## Proximity push to talk is on: held, or toggled on (parts/binds.gd active: V or Mouse 4, HOLD or TOGGLE).
 func _voice_key() -> bool:
+	var binds: Object = Engine.get_meta(&"hood_rp_binds") if Engine.has_meta(&"hood_rp_binds") else null
+	if binds != null and is_instance_valid(binds) and binds.has_method(&"active") and InputMap.has_action(PTT_ACTION):
+		return bool(binds.call(&"active", "voice_ptt"))
 	if InputMap.has_action(PTT_ACTION):
 		return Input.is_action_pressed(PTT_ACTION)
 	return Input.is_physical_key_pressed(PTT_KEY)
 
 
-## Radio push to talk is held.
+## Radio push to talk is on: held, or toggled on (Caps Lock or Mouse 5).
 func _radio_key() -> bool:
+	var binds: Object = Engine.get_meta(&"hood_rp_binds") if Engine.has_meta(&"hood_rp_binds") else null
+	if binds != null and is_instance_valid(binds) and binds.has_method(&"active") and InputMap.has_action(RADIO_PTT_ACTION):
+		return bool(binds.call(&"active", "radio_ptt"))
 	if InputMap.has_action(RADIO_PTT_ACTION):
 		return Input.is_action_pressed(RADIO_PTT_ACTION)
 	return Input.is_physical_key_pressed(RADIO_PTT_KEY)

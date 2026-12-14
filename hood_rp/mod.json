@@ -14,6 +14,73 @@
 			"desc": "HOOD RP: no building inside Kastel HQ on an RP server (the build ghost and SHOP tab follow the server)"
 		},
 		{
+			"script": "res://scripts/gameplay/build_controller.gd",
+			"append_file": "patches/build_tilt_helpers.gd",
+			"desc": "HOOD RP built tilt: helpers for the build ghost's tilt (parts/build_tilt.gd); with no tilt part they give the game's own values"
+		},
+		{
+			"script": "res://scripts/gameplay/build_controller.gd",
+			"find": "var basis := BuildController.basis_from_surface(normal, _yaw, _item.wall_forward_z)",
+			"replace": "var basis := __hood_rp_tilt_basis(BuildController.basis_from_surface(normal, _yaw, _item.wall_forward_z), normal); point += __hood_rp_tilt_lift()",
+			"optional": true,
+			"desc": "HOOD RP built tilt: the ghost's floor pose is yaw times the player's tilt, lifted to rest on its lowest corner; the game's placement check and place RPC take that pose"
+		},
+		{
+			"script": "res://scripts/gameplay/build_controller.gd",
+			"func": "rotate_step",
+			"prepend_file": "patches/build_tilt_wheel.gd",
+			"desc": "HOOD RP built tilt: with N held the wheel tilts the ghost (Shift: left or right, Alt: 1 degree) instead of turning it"
+		},
+		{
+			"script": "res://scripts/gameplay/build_controller.gd",
+			"func": "_unhandled_input",
+			"prepend_file": "patches/build_tilt_level_key.gd",
+			"desc": "HOOD RP built tilt: N + R sets the ghost level again"
+		},
+		{
+			"script": "res://scripts/gameplay/build_controller.gd",
+			"func": "_preview_item",
+			"prepend_file": "patches/build_tilt_preview.gd",
+			"desc": "HOOD RP built tilt: another piece in hand starts level"
+		},
+		{
+			"script": "res://scripts/gameplay/build_controller.gd",
+			"func": "begin_build",
+			"prepend_file": "patches/build_tilt_reset.gd",
+			"desc": "HOOD RP built tilt: a new build starts level"
+		},
+		{
+			"script": "res://scripts/gameplay/build_controller.gd",
+			"func": "cancel_build",
+			"prepend_file": "patches/build_tilt_reset.gd",
+			"desc": "HOOD RP built tilt: a cancelled or finished build forgets its tilt"
+		},
+		{
+			"script": "res://scripts/gameplay/build_controller.gd",
+			"func": "begin_move",
+			"prepend_file": "patches/build_tilt_reset.gd",
+			"desc": "HOOD RP built tilt: a move starts level until it reads the piece's own tilt"
+		},
+		{
+			"script": "res://scripts/gameplay/build_controller.gd",
+			"find": "_yaw = target.global_basis.orthonormalized().get_euler().y",
+			"replace": "_yaw = __hood_rp_tilt_yaw_from(target)",
+			"optional": true,
+			"desc": "HOOD RP built tilt: moving a tilted piece keeps its tilt (and its yaw, as the game)"
+		},
+		{
+			"script": "res://scripts/ui/hud.gd",
+			"append_file": "patches/build_tilt_hud.gd",
+			"desc": "HOOD RP built tilt: the build hint's rotate label helper"
+		},
+		{
+			"script": "res://scripts/ui/hud.gd",
+			"find": "[\"build_rotate\", \"Rotate\"],",
+			"replace": "[\"build_rotate\", __hood_rp_tilt_rotate_label()],",
+			"optional": true,
+			"desc": "HOOD RP built tilt: the build hint's rotate row names the tilt key, or the tilt now, for a piece that may tilt"
+		},
+		{
 			"script": "res://scripts/ui/atm_window.gd",
 			"append_file": "patches/atm_vault_helpers.gd",
 			"desc": "HOOD RP: helpers for the ATM screen: on an RP server it shows and moves your own vault cash (parts/atm.gd); off RP they give the game's own values"
@@ -125,6 +192,12 @@
 		},
 		{
 			"script": "res://scripts/autoload/ui_manager.gd",
+			"func": "toast",
+			"prepend_file": "patches/build_prompt_lease.gd",
+			"desc": "HOOD RP leases: pressing B outside your own place says Rent a place in the Leases app (Q) instead of the vanilla build mode refusal"
+		},
+		{
+			"script": "res://scripts/autoload/ui_manager.gd",
 			"func": "player_name",
 			"prepend_file": "patches/police_marker_name.gd",
 			"desc": "HOOD RP police: a dispatch marker pin on the map is labelled with the call (Robbery: <shop>), not a player name"
@@ -153,6 +226,18 @@
 			"desc": "HOOD RP kit: stowed gear in the selected slot counts as holstered, so nothing is drawn, shot, swung, thrown or used from it (here and on the server, which loads this mod too)"
 		},
 		{
+			"script": "res://scripts/player/player.gd",
+			"append_file": "patches/aim_toggle.gd",
+			"desc": "HOOD RP keys: helper for aiming held or toggled (parts/binds.gd aim_held, a bind option); anywhere but your own player the game's right mouse as always"
+		},
+		{
+			"script": "res://scripts/player/player.gd",
+			"find": "item.is_gun() and Input.is_action_pressed(&\"alt_use_item\")",
+			"replace": "item.is_gun() and __hood_rp_aim_held()",
+			"optional": true,
+			"desc": "HOOD RP keys: aiming a gun asks the helper, so aim can be held or toggled (F5 menu, CONTROLS)"
+		},
+		{
 			"script": "res://scripts/ui/hud.gd",
 			"append_file": "patches/kit_hud_helpers.gd",
 			"desc": "HOOD RP kit: helper that holds the game's own wanted meter on while you are kitted, with the time before you may put your gear away under it (docs/kit.md)"
@@ -166,7 +251,7 @@
 		{
 			"script": "res://scripts/ui/inventory_window.gd",
 			"append_file": "patches/kit_inventory_helpers.gd",
-			"desc": "HOOD RP kit: the inventory's Kit (cog) and Disguise (face) tabs: pages of the game's own slots that name the pieces worn at kit up (docs/kit.md)"
+			"desc": "HOOD RP kit: the inventory's Kit (cog) and Disguise (face) tabs: pages of the game's own slots holding the pieces worn at kit up, and the item menu (docs/kit.md)"
 		},
 		{
 			"script": "res://scripts/ui/inventory_window.gd",
@@ -209,6 +294,12 @@
 			"func": "_refresh_worn_slots",
 			"prepend_file": "patches/kit_inventory_refresh.gd",
 			"desc": "HOOD RP kit: the Kit and Disguise pages refresh with the worn slots"
+		},
+		{
+			"script": "res://scripts/ui/inventory_window.gd",
+			"func": "_on_sheet_gui_input",
+			"prepend_file": "patches/kit_inventory_menu.gd",
+			"desc": "HOOD RP kit: on an RP server a right click over an item opens its menu (Wear or Hold, Set as main set, Set as disguise, Split, Drop) instead of closing the window"
 		},
 		{
 			"script": "res://scripts/ui/pause_window.gd",
@@ -368,11 +459,61 @@
 			"desc": "HOOD RP: the skate shop charges and shows the RP board price (hood_rp_server modules/skate.gd hook skate_price on the server, views/gun_shops.gd on a client); this prepend runs on the server too"
 		},
 		{
+			"script": "res://scripts/npc/npc.gd",
+			"func": "price_of",
+			"prepend_file": "patches/clothing_price.gd",
+			"optional": true,
+			"desc": "HOOD RP: the clothing and pawn shops charge and show the RP clothing price (hood_rp_server modules/clothing_prices.gd hook clothing_price on the server, shared clothing_prices on a client); this prepend runs on the server too"
+		},
+		{
 			"script": "res://scripts/gameplay/skate_controller.gd",
 			"func": "handle_use",
 			"prepend_file": "patches/skate_ride_block.gd",
 			"optional": true,
 			"desc": "HOOD RP: stepping on a board this character hasn't unlocked is refused with the server's reason (views/gun_shops.gd); the server steps a rider off by itself"
+				},
+		{
+			"script": "res://scripts/gameplay/inventory.gd",
+			"find": "const HOTBAR_SIZE := 5",
+			"replace": "const HOTBAR_SIZE := 6",
+			"desc": "HOOD RP sixth column: the hotbar is 6 slots (key 6, the game's own hotbar_6 action) and the pockets are rows of 6 (docs/inventory_columns.md); runs on the server too, so it agrees on slots"
+		},
+		{
+			"script": "res://scripts/gameplay/inventory.gd",
+			"func": "_ready",
+			"prepend_file": "patches/inventory_sixth_column_slots.gd",
+			"desc": "HOOD RP sixth column: a player's own pockets grow from 5 x 4 to 6 x 4 = 24 slots; storage, cars and loot keep their size"
+		},
+		{
+			"script": "res://scripts/autoload/save_game.gd",
+			"append_file": "patches/inventory_sixth_column_save.gd",
+			"desc": "HOOD RP sixth column: helper that moves a 5 wide save's stacks to the same row and column of the 6 wide pockets, once"
+		},
+		{
+			"script": "res://scripts/autoload/save_game.gd",
+			"find": "\t\t\"selected\": player.inventory.selected_index,",
+			"replace": "\t\t\"selected\": player.inventory.selected_index,\n\t\t\"inv_columns\": Inventory.HOTBAR_SIZE,",
+			"desc": "HOOD RP sixth column: the save says how wide the pockets were (inv_columns), so an old save is moved once and never twice"
+		},
+		{
+			"script": "res://scripts/autoload/save_game.gd",
+			"find": "player.inventory.from_save_array(data.get(\"inventory\", []))",
+			"replace": "player.inventory.from_save_array(__hood_rp_inv_cols(data))",
+			"desc": "HOOD RP sixth column: a character's saved pockets load through the helper above (old 5 wide saves keep every stack in its place)"
+		},
+		{
+			"script": "res://scripts/ui/inventory_window.gd",
+			"func": "_on_ready_configured",
+			"prepend_file": "patches/inventory_sixth_column.gd",
+			"optional": true,
+			"desc": "HOOD RP sixth column: the pockets sheet is one slot column wider (6 columns, same slot size and spacing)"
+		},
+		{
+			"script": "res://scripts/ui/inventory_window.gd",
+			"find": "_box.setup(sheet_pixel_size,",
+			"replace": "_box.setup(get_meta(&\"hood_rp_sheet_px0\", sheet_pixel_size),",
+			"optional": true,
+			"desc": "HOOD RP sixth column: the storage sheet beside the pockets keeps the game's own size"
 		}
 	]
 }

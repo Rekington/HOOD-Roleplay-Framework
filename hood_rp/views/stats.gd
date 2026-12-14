@@ -189,6 +189,7 @@ func _process(delta: float) -> void:
 # ------------------------------------------------------------------ for other views
 
 ## The Jobs app's licence row: open Services on Careers, remembering where the player came from (Back returns there).
+## from_app "": opened from outside the phone (the bank clerk's SHOW THE LICENCES, views/banker.gd): Back goes home.
 func open_careers(phone, from_app: String, restore := Callable()) -> void:
 	_open_from(phone, from_app, "careers", restore)
 
@@ -202,7 +203,7 @@ func open_call(phone, id: String) -> void:
 func _open_from(phone, from_app: String, view: String, restore: Callable) -> void:
 	_pending = view
 	var layout: Object = _layout()
-	if layout != null and layout.has_method(&"open_from"):
+	if from_app != "" and layout != null and layout.has_method(&"open_from"):
 		layout.call(&"open_from", phone, from_app, APP_ID, restore)
 	elif layout != null and layout.has_method(&"open_app"):
 		layout.call(&"open_app", phone, APP_ID)

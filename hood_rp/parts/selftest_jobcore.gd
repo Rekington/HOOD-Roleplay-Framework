@@ -7,18 +7,34 @@ extends Node
 ## run_check(). The server needs feature `job_levels` on.
 ##
 ## Checks (CHECKS, normal mode):
-##   jobcore_titles       `job_levels` names the Electrician (id scrap) and the Trash Collector (id trash) levels:
-##                        "Trainee Electrician", "Electrician", "Master Electrician" and "Trainee Trash Collector",
+##   jobcore_titles       `job_levels` names the Maintenance (id scrap, J15: was the Electrician) and the Trash
+##                        Collector (id trash) levels: "Maintenance Trainee", "Maintenance Worker", "Maintenance
+##                        Chief" (no title says Electrician any more) and "Trainee Trash Collector",
 ##                        "Trash Collector", "Senior Trash Collector". No job is called a Recycler.
 ##   jobcore_scrap_board  the scrap row says whether it has offers to take (`board`): false while power_grid is on,
 ##                        true while it is off; a bool either way (the field exists). The detail says which.
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
-const CHECKS := ["jobcore_titles", "jobcore_scrap_board"]
+##   jobcore_scrap_text   (G8) no text on the Maintenance Jobs page talks about dumpsters: the page's blurb, how-it-runs
+##                        lines and crafting tips (views/jobs_levels.gd BLURBS, HOW, HOW_REWORK, CRAFT_TIPS).
+##   jobcore_duty_opens   (J17) views/jobs_levels.gd duty_job() is "" while off duty, and "scrap" or "trash" or "taxi"
+##                        while that duty shows on in the state the server last sent (the Jobs app opens on that job).
+##   jobcore_skills       (J36) `job_levels` carries `skills`: Engineering, Scavenging, Lockwork, Driving, Logistics, each
+##                        with its job, a level that fits its XP on the one curve (L2 at 500, L3 at 1500; L1 with no XP
+##                        only once started), next_xp 500 / 1500 / -1; xp_for_level is [0, 0, 500, 1500]; every job
+##                        row's `skill` names its skill at the row's own level.
+##   jobcore_skill_engine (J36) `job_skills_selftest`: the server's engine checks all pass (skills_curve, skills_names,
+##                        skills_migrate, skills_sources, skills_duplicate, skills_api).
+const CHECKS := ["jobcore_titles", "jobcore_scrap_board", "jobcore_scrap_text", "jobcore_duty_opens", "jobcore_skills",
+	"jobcore_skill_engine"]
+const SKILLS := {"engineering": ["Engineering", "scrap"], "scavenging": ["Scavenging", "trash"],
+	"lockwork": ["Lockwork", "locksmith"], "driving": ["Driving", "taxi"], "logistics": ["Logistics", "courier"]}
+const ENGINE_CHECKS := ["skills_curve", "skills_names", "skills_migrate", "skills_sources", "skills_duplicate",
+	"skills_api"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const TITLES := {
-	"scrap": ["Trainee Electrician", "Electrician", "Master Electrician"],
+	"scrap": ["Maintenance Trainee", "Maintenance Worker", "Maintenance Chief"],
 	"trash": ["Trainee Trash Collector", "Trash Collector", "Senior Trash Collector"],
 }
 const WAIT := 10.0
@@ -27,6 +43,7 @@ var hood
 var net: Node
 var _on := false
 var _levels: Array = []   # every job_levels message from the server, in order
+var _engine: Array = []   # every job_skills_selftest_result
 
 
 func setup(api, net_in: Node) -> void:
@@ -40,6 +57,9 @@ func setup(api, net_in: Node) -> void:
 		net.on("job_levels", func(d: Variant) -> void:
 			if d is Dictionary:
 				_levels.append((d as Dictionary).duplicate(true)))
+		net.on("job_skills_selftest_result", func(d: Variant) -> void:
+			if d is Dictionary:
+				_engine.append((d as Dictionary).duplicate(true)))
 
 
 func has_check(check: String) -> bool:
@@ -54,7 +74,49 @@ func run_check(check: String) -> Dictionary:
 			return await _check_titles()
 		"jobcore_scrap_board":
 			return await _check_board()
+		"jobcore_scrap_text":
+			return _check_scrap_text()
+		"jobcore_duty_opens":
+			return _check_duty_opens()
+		"jobcore_skills":
+			return await _check_skills()
+		"jobcore_skill_engine":
+			return await _check_skill_engine()
 	return _fail("no job core check named " + check)
+
+
+func _jobs_view() -> Object:
+	var main_node := get_parent()
+	var views: Variant = main_node.get(&"views") if main_node != null else null
+	var node: Variant = (views as Dictionary).get("jobs_levels") if views is Dictionary else null
+	return node if node is Object else null
+
+
+func _check_scrap_text() -> Dictionary:
+	var jobs := _jobs_view()
+	if jobs == null:
+		return _skip("no Jobs view in this loader")
+	var script: Script = jobs.get_script()
+	var consts: Dictionary = script.get_script_constant_map()
+	var texts: Array[String] = [String((consts.get("BLURBS", {}) as Dictionary).get("scrap", "")),
+		String((consts.get("HOW", {}) as Dictionary).get("scrap", "")),
+		String((consts.get("HOW_REWORK", {}) as Dictionary).get("scrap", ""))]
+	for tip: Variant in consts.get("CRAFT_TIPS", []):
+		texts.append(String(tip))
+	for text: String in texts:
+		if text == "" or text.to_lower().contains("dumpster"):
+			return _fail("the Maintenance text is empty or mentions dumpsters: \"%s\"" % text, {"texts": texts})
+	return _pass("the Maintenance Jobs text is about crafting and repairs, no dumpsters", {"texts": texts.size()})
+
+
+func _check_duty_opens() -> Dictionary:
+	var jobs := _jobs_view()
+	if jobs == null or not jobs.has_method(&"duty_job"):
+		return _skip("no duty_job in this Jobs view")
+	var duty := String(jobs.call(&"duty_job"))
+	if not ["", "scrap", "trash", "taxi"].has(duty):
+		return _fail("duty_job answered \"%s\"" % duty)
+	return _pass("duty job is \"%s\"" % duty, {"duty": duty})
 
 
 func _check_titles() -> Dictionary:
@@ -81,7 +143,9 @@ func _check_titles() -> Dictionary:
 			for tier: Variant in tiers2:
 				if tier is Dictionary and String((tier as Dictionary).get("title", "")).contains("Recycler"):
 					return _fail("%s still has a Recycler title" % job, data)
-	return _pass("Electrician and Trash Collector titles are in place", data)
+				if tier is Dictionary and String((tier as Dictionary).get("title", "")).contains("Electrician"):
+					return _fail("%s still has an Electrician title (J15: Maintenance)" % job, data)
+	return _pass("Maintenance and Trash Collector titles are in place", data)
 
 
 func _check_board() -> Dictionary:
@@ -94,6 +158,71 @@ func _check_board() -> Dictionary:
 	var board: bool = bool((row as Dictionary)["board"])
 	return _pass("scrap offers %s (power_grid %s)" % ["on the board" if board else "off the board",
 		"off" if board else "on"], {"board": board})
+
+
+func _check_skills() -> Dictionary:
+	var levels := await _ask_levels()
+	if levels.is_empty():
+		return _fail("no job_levels answer with levels within %d s (is job_levels on?)" % int(WAIT))
+	var last: Dictionary = _levels[-1]
+	var curve: Array = []
+	for x: Variant in (last.get("xp_for_level") if last.get("xp_for_level") is Array else []):
+		curve.append(int(x))
+	if curve != [0, 0, 500, 1500]:
+		return _fail("xp_for_level is %s, want [0, 0, 500, 1500]" % str(last.get("xp_for_level")), last)
+	var skills: Variant = last.get("skills")
+	if not skills is Array or (skills as Array).size() != SKILLS.size():
+		return _fail("job_levels has no list of %d skills" % SKILLS.size(), {"skills": skills})
+	var seen: Array = []
+	for raw: Variant in skills:
+		if not raw is Dictionary:
+			return _fail("a skill is not a dictionary", {"skills": skills})
+		var sk: Dictionary = raw
+		var id := String(sk.get("id", ""))
+		if not SKILLS.has(id) or String(sk.get("name", "")) != String(SKILLS[id][0]) \
+				or String(sk.get("job", "")) != String(SKILLS[id][1]):
+			return _fail("skill %s is wrong: %s" % [id, sk], {"skills": skills})
+		var level := int(sk.get("level", -1))
+		var xp := int(sk.get("xp", -1))
+		var want := 3 if xp >= 1500 else (2 if xp >= 500 else -1)
+		if xp < 0 or (want > 0 and level != want) or (want < 0 and level > 1) or (xp > 0 and level < 1):
+			return _fail("%s is level %d with %d XP, off the curve" % [sk.get("name"), level, xp], sk)
+		var next_want := -1 if level >= 3 else (500 if level <= 1 else 1500)
+		if level >= 1 and int(sk.get("next_xp", 0)) != next_want:
+			return _fail("%s next_xp %s, want %d" % [sk.get("name"), str(sk.get("next_xp")), next_want], sk)
+		var row: Variant = levels.get(String(SKILLS[id][1]))
+		if not row is Dictionary or not (row as Dictionary).get("skill") is Dictionary \
+				or String(((row as Dictionary)["skill"] as Dictionary).get("id", "")) != id \
+				or int((row as Dictionary).get("level", -1)) != level:
+			return _fail("the %s job row does not carry its %s skill at level %d" % [SKILLS[id][1], id, level],
+				{"row": row, "skill": sk})
+		seen.append("%s %d (%d XP)" % [sk.get("name"), level, xp])
+	return _pass("skills: " + ", ".join(PackedStringArray(seen)), {"skills": skills})
+
+
+func _check_skill_engine() -> Dictionary:
+	await get_tree().create_timer(2.1, true, false, true).timeout   # the server answers one ask per 2 s
+	var since := _engine.size()
+	if not net.request("job_skills_selftest", {}):
+		return _fail("could not ask job_skills_selftest (RP not active)")
+	var waited := 0.0
+	while waited < WAIT and _engine.size() == since:
+		await get_tree().create_timer(0.25, true, false, true).timeout
+		waited += 0.25
+	if _engine.size() == since:
+		return _fail("no job_skills_selftest_result within %d s (server without J36 job skills?)" % int(WAIT))
+	var d: Dictionary = _engine[since]
+	var names: Array = []
+	for r: Variant in d.get("results", []):
+		if not r is Dictionary:
+			continue
+		names.append(String((r as Dictionary).get("name", "")))
+		if not bool((r as Dictionary).get("ok", false)):
+			return _fail("%s: %s" % [(r as Dictionary).get("name", "?"), (r as Dictionary).get("detail", "")], d)
+	for want: String in ENGINE_CHECKS:
+		if not names.has(want):
+			return _fail("the server did not run " + want, d)
+	return _pass("the server's skill checks all pass: " + ", ".join(PackedStringArray(names)), d)
 
 
 ## Asks the server for our levels and waits for the answer: the levels dictionary, or {} (none, or the feature off).

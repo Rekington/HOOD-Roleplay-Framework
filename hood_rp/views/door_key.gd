@@ -2,7 +2,7 @@ extends Node
 ## At the door (cycle 9c): when the holder of a leased place looks at one of its doors, the game's own door prompt
 ## gets a line under it, "[L]  Lock door" or "[L]  Unlock door" (patches/door_prompt_hint.gd), so it sits on the door
 ## and moves with it. L sends the same `door_lock` {property_id, locked} as the Leases app. The key is the InputMap
-## action hood_rp_door_lock (parts/binds.gd: L unless the player changed it in F3 > CONTROLS).
+## action hood_rp_door_lock (parts/binds.gd: L unless the player changed it in F5 > CONTROLS).
 ## The server checks it's really their lease and answers `lease_result`, which the Leases app turns into a toast.
 ##
 ## Game parts used (decompiled scripts): player.gd `interaction` (InteractionController) and its `focused`

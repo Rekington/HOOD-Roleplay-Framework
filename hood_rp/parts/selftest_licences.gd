@@ -24,6 +24,12 @@ extends Node
 ##                               with it none is locked; no special waits for another.
 ##   weapons_respawn_timer       (both) gun_shops_state: the guards' respawn window (respawn_min..respawn_max, watch
 ##                               range) is sane and every waiting respawn on both shops is within it.
+##   weapons_legal_crowd         (both) gun_shops_state `legal` (J9): the Security and Customer
+##                               archetypes (rp_gun_guard, rp_gun_buyer) are in the server's DialogueBank and in this
+##                               client's (hood_rp mod.json dialogue_bank.gd patch; off while the mod loader's
+##                               list of switched off patches has it), and the dealer is not held back by an old
+##                               "has not left" wait. Reports the dealer, guards and buyers standing now and why any is
+##                               missing.
 ##   weapons_car_pick            (both) car_pick_check: picking a car lock is refused exactly when no Street pistol
 ##                               licence (or higher) is held, and an advanced lockpick also passes with Safecracking;
 ##                               the refusal names Street pistol. Police hold no street licence, so always refused.
@@ -40,13 +46,18 @@ extends Node
 ##                               off). Both: radio_state `street` says whether the server lets this character use a
 ##                               street radio; police never (officer mode must say false), and no radio that is not
 ##                               a street radio ever lists the CREW channel, nor a street radio anything but CREW.
+##   weapons_underground_only    (both) J24: gun_shop_locks `network` (gun_markets.gd): the underground gun store
+##                               sells only downstairs on the KASTEL Network to a character who met the cashier. The
+##                               refusal is empty exactly when `here` and `unlocked` are both true (police: never
+##                               unlocked, so always refused), it names the reason, and `up_top` (weapon stock the
+##                               Dark web Black Market's locals offer for a pickup up top) is empty.
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
 const CHECKS := ["weapons_careers_rows", "weapons_ladder", "weapons_illegal_not_city", "weapons_darkweb_rows",
 	"weapons_police_refused", "weapons_radio_perk", "weapons_shop_catalogue", "weapons_shop_gating",
 	"weapons_specials_need_i1", "weapons_respawn_timer", "weapons_car_pick", "weapons_dealer_pin",
-	"weapons_blackmarket_pin"]
+	"weapons_blackmarket_pin", "weapons_legal_crowd", "weapons_underground_only"]
 const MODE_ARG := "--hood-rp-selftest-mode="
 const CREW := "crew"
 const SELFTEST_ARG := "--hood-rp-selftest="
@@ -67,6 +78,8 @@ const ILLEGAL_NEEDS := {"pistol": "street_pistol", "pistol_ammo": "street_pistol
 	"body_vest": "street_shotgun", "rifle": "street_rifle", "rifle_ammo": "street_rifle",
 	"body_vest_medium": "street_rifle", "grenade": "explosives", "trap_bomb": "terror", "drill": "safecracking",
 	"advanced_lockpick": "safecracking"}
+## The legal gun shop's own people (hood_rp mod.json dialogue_bank.gd patch, server modules/gun_markets.gd).
+const CROWD_KINDS := [&"rp_gun_guard", &"rp_gun_buyer"]
 ## Ladder ranks; a licence not listed (a special) covers only itself.
 const RANK := {"pistol": 1, "shotgun": 2, "rifle": 3, "street_pistol": 1, "street_shotgun": 2, "street_rifle": 3}
 const WAIT := 10.0
@@ -154,6 +167,10 @@ func run_check(check: String) -> Dictionary:
 			return await _check_dealer_pin()
 		"weapons_blackmarket_pin":
 			return await _check_blackmarket_pin()
+		"weapons_legal_crowd":
+			return await _check_legal_crowd()
+		"weapons_underground_only":
+			return await _check_underground_only()
 	return _fail("no licence check named " + check)
 
 
@@ -304,6 +321,35 @@ func _check_catalogue() -> Dictionary:
 		ILLEGAL_SHELF.size()], {"legal": locks.get("legal"), "illegal": locks.get("illegal")})
 
 
+## J24: the underground gun store is downstairs only, on the KASTEL Network (see the header).
+func _check_underground_only() -> Dictionary:
+	var locks := await _ask(_locks, "gun_shop_locks_get")
+	if locks.is_empty():
+		return _fail("no gun_shop_locks within %d s (old server?)" % int(WAIT))
+	if not bool(locks.get("ok", false)):
+		return _skip("gun markets is off on the server", locks)
+	var net_row: Variant = locks.get("network")
+	if not net_row is Dictionary:
+		return _fail("gun_shop_locks has no network row (server before J24)", locks)
+	var n: Dictionary = net_row
+	var here := bool(n.get("here", false))
+	var unlocked := bool(n.get("unlocked", false))
+	var why := String(n.get("refusal", ""))
+	if _mode == "officer" and unlocked:
+		return _fail("an officer counts as unlocked on the KASTEL Network", n)
+	if (here and unlocked) != (why == ""):
+		return _fail("the dealer's answer '%s' does not fit here %s, unlocked %s" % [why, here, unlocked], n)
+	if not here and not why.to_lower().contains("downstairs"):
+		return _fail("up top the refusal does not say downstairs: '%s'" % why, n)
+	if here and not unlocked and not why.to_lower().contains("cashier"):
+		return _fail("downstairs but not unlocked, and the refusal does not name the cashier: '%s'" % why, n)
+	var up_top: Array = n.get("up_top", [])
+	if not up_top.is_empty():
+		return _fail("the Dark web Black Market still sells weapon stock up top: %s" % [up_top], n)
+	return _pass("underground gun store: here %s, unlocked %s, dealer says '%s'; no weapon stock sold up top" % [here,
+		unlocked, why if why != "" else "(sells)"], n)
+
+
 func _check_gating() -> Dictionary:
 	var owned: Variant = await _owned_ids()
 	if owned == null:
@@ -377,6 +423,29 @@ func _check_respawn() -> Dictionary:
 			return _fail("a respawn waits %d s, outside 0..%d" % [w, int(hi)], st)
 	return _pass("guards come back %d to %d s after they fall, unseen within %d m; %d waiting" % [int(lo), int(hi),
 		int(float(rule.get("watch", 0.0))), waits.size()], st)
+
+
+func _check_legal_crowd() -> Dictionary:
+	var st := await _ask(_shops, "gun_shops_state")
+	if st.is_empty():
+		return _fail("no gun_shops_state within %d s (old server?)" % int(WAIT))
+	if not bool(st.get("ok", false)):
+		return _skip("gun markets is off on the server", st)
+	var legal: Dictionary = st.get("legal", {})
+	if not legal.has("archetypes"):
+		return _fail("gun_shops_state has no legal.archetypes (old server)", st)
+	if not bool(legal["archetypes"]):
+		return _fail("the server has no rp_gun_guard / rp_gun_buyer archetypes: %s" % String(legal.get("why", "")), st)
+	for kind: StringName in CROWD_KINDS:
+		if not DialogueBank.ARCHETYPES.has(kind):
+			return _fail("this client's DialogueBank has no %s (hood_rp dialogue_bank.gd patch off: check the mod "
+				% kind + "loader's hood_cache list of switched off patches)", st)
+	var held := String(legal.get("dealer_why", ""))
+	if held.contains("has not left"):
+		return _fail("the licensed dealer still waits for the black market dealer to leave: " + held, st)
+	return _pass("crowd archetypes on both sides; dealer %s, %d guards, %d buyers standing%s" % [
+		"up" if bool(legal.get("dealer", false)) else "not up", int(legal.get("guards", 0)), int(legal.get("buyers", 0)),
+		(" (dealer: %s)" % held) if held != "" else ""], st)
 
 
 func _check_car_pick() -> Dictionary:

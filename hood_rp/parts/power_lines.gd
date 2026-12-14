@@ -13,10 +13,19 @@ extends Node
 ## The loose fallen pole of a knock this client saw is removed after `fallen_seconds`, so many outages cost no
 ## physics; the stump stays.
 ##
+## The fix prompt (J14): while this player is on Maintenance duty (the server's `power_grid_state` {on, repairing}),
+## every listed outage gets a game Interactable (gameplay/interactable.gd) at its pole, inside a small Node3D of ours
+## under the game world. Looking at it shows the game's own world prompt, "Fix power line" with the game's interact
+## keycap (prompt_key "E" is the game's name for the `interact` action, whatever key it is bound to), and pressing
+## interact runs our activate_local: `power_grid` {op: "repair", id}. The server checks duty, range and the rest and
+## answers with its alerts; while it repairs, the prompt counts down. Off duty, RP off or the line fixed: the spot
+## goes. The Interactable is this client's only: the game's own interact RPC finds no node on the server and stops.
+##
 ## Game parts used, every one guarded (a renamed member means: leave lamps alone, vanilla 60 s): Knockable
 ## (props/knockable.gd: reset_seconds, phase, _shape, _timer, _fallen, stand_up(), spot_clear(), is_down(),
 ## fallen_body(), static _cells by 16 m cell), StreetLamp (props/street_lamp.gd: _pole, _light), PoleWires
-## (world/city/pole_wires.gd: group pole_wires, poles, index_of, drop_pole, restore_pole).
+## (world/city/pole_wires.gd: group pole_wires, poles, index_of, drop_pole, restore_pole), Interactable (verb,
+## display_name, max_distance, prompt_provider; the host's activate_local), WorldRuntime.current.
 
 const FEATURE := "power_grid"
 const SHARE_KEY := "power_outages"
@@ -28,6 +37,18 @@ const PHASE_DOWN := 2
 const CELL := 16.0
 const MATCH_METRES := 0.6
 const STAND_FORCE_MS := 10000      # a lamp to stand up waits this long for a clear spot, then stands anyway
+const SPOT_PREFIX := "RPPowerFix_"
+const SPOT_HEIGHT := 2.2           # the fix spot's cylinder, standing on the stump
+const SPOT_RADIUS := 0.5
+const SPOT_REACH := 3.0            # Interactable.max_distance (the server's repair_range is 4 m, flat)
+
+## The host of one fix spot: the game's Interactable calls activate_local on its parent when interact is pressed.
+class FixSpot extends Node3D:
+	var id := ""
+	var part: Object
+	func activate_local(_player: Node) -> void:
+		if part != null and is_instance_valid(part):
+			part.call(&"_press", id)
 
 var hood
 var net: Node
@@ -38,6 +59,10 @@ var _seen_ms := {}                 # outage id -> Time.get_ticks_msec() first he
 var _release := {}                 # instance id -> {lamp, since_ms}: lamps waiting to stand up
 var _internals_ok := -1            # -1 unknown, 0 missing (leave lamps alone), 1 fine
 var _left := CHECK_EVERY
+var _duty := false                 # on Maintenance duty (the last power_grid_state)
+var _repair_id := ""               # the outage being repaired, and when it ends here
+var _repair_until_ms := 0
+var _spots := {}                   # outage id -> FixSpot
 
 
 func setup(api, net_in: Node) -> void:
@@ -47,13 +72,17 @@ func setup(api, net_in: Node) -> void:
 		if key == SHARE_KEY:
 			_take(value)
 			_check())
-	net.active_changed.connect(func(_on: bool) -> void:
+	net.active_changed.connect(func(on: bool) -> void:
+		if not on:
+			_duty = false
 		_take(net.shared(SHARE_KEY, {}))
 		_check())
+	net.on("power_grid_state", _on_state)
 
 
 func _exit_tree() -> void:
 	_rows.clear()
+	_duty = false
 	_check()
 
 
@@ -93,6 +122,93 @@ func hold_report() -> Dictionary:
 			standing.append(id)
 	return {"listed": _rows.size(), "held": _held.size(), "missing": missing, "standing": standing,
 		"internals": _internals_ok}
+
+
+## {duty, listed, spots}: the fix prompts this client has up (the tester's power_fix_prompt).
+func fix_report() -> Dictionary:
+	var live := 0
+	for id: String in _spots:
+		if is_instance_valid(_spots[id]):
+			live += 1
+	return {"duty": _duty, "listed": _rows.size(), "spots": live}
+
+
+# ------------------------------------------------------------------ the fix prompt (J14)
+
+func _on_state(data: Variant) -> void:
+	if not data is Dictionary:
+		return
+	var d: Dictionary = data
+	_duty = bool(d.get("feature", false)) and bool(d.get("on", false))
+	var rep: Variant = d.get("repairing")
+	if _duty and rep is Dictionary and not (rep as Dictionary).is_empty():
+		_repair_id = String((rep as Dictionary).get("id", ""))
+		_repair_until_ms = Time.get_ticks_msec() + int(float((rep as Dictionary).get("left", 0.0)) * 1000.0)
+	else:
+		_repair_id = ""
+	_sync_spots()
+
+
+## Interact at a pole: the server decides (duty, range, on foot, someone else on it).
+func _press(id: String) -> void:
+	if net != null and net.active:
+		net.request("power_grid", {"op": "repair", "id": id})
+
+
+func _prompt_for(_player: Node, id: String) -> String:
+	if id == _repair_id:
+		var left := ceili(maxf(float(_repair_until_ms - Time.get_ticks_msec()) / 1000.0, 0.0))
+		return "Fixing, stay close (%d s)" % left
+	return "Fix power line"
+
+
+## One spot per listed outage while on duty; none otherwise.
+func _sync_spots() -> void:
+	var want := {}
+	var world: Node = null
+	if WorldRuntime.current != null and is_instance_valid(WorldRuntime.current):
+		world = WorldRuntime.current
+	if _duty and world != null and world.is_inside_tree() and net != null and net.active and net.feature_on(FEATURE):
+		for row: Dictionary in _rows:
+			want[String(row["id"])] = row["at"]
+	for id: String in _spots.keys():
+		var old: Variant = _spots[id]
+		if want.has(id) and is_instance_valid(old) and (old as Node).is_inside_tree():
+			continue
+		_spots.erase(id)
+		if is_instance_valid(old):
+			(old as Node).queue_free()
+	for id: String in want:
+		if _spots.has(id):
+			continue
+		var spot := _make_spot(id)
+		world.add_child(spot)
+		spot.global_position = want[id]
+		_spots[id] = spot
+
+
+func _make_spot(id: String) -> FixSpot:
+	var spot := FixSpot.new()
+	spot.name = SPOT_PREFIX + id.validate_node_name().replace(".", "_")
+	spot.id = id
+	spot.part = self
+	var target := Interactable.new()
+	target.name = "Interactable"
+	target.display_name = "power line"
+	target.verb = "Fix"
+	target.max_distance = SPOT_REACH
+	target.sound_on_interact = &""
+	target.punch_on_interact = false
+	target.prompt_provider = _prompt_for.bind(id)
+	var shape := CollisionShape3D.new()
+	var cylinder := CylinderShape3D.new()
+	cylinder.height = SPOT_HEIGHT
+	cylinder.radius = SPOT_RADIUS
+	shape.shape = cylinder
+	shape.position = Vector3(0.0, SPOT_HEIGHT * 0.5, 0.0)
+	target.add_child(shape)
+	spot.add_child(target)
+	return spot
 
 
 # ------------------------------------------------------------------ the list
@@ -154,6 +270,7 @@ func _check() -> void:
 			if body is Node:
 				(body as Node).queue_free()
 				(lamp as Node).set(&"_fallen", null)
+	_sync_spots()
 
 
 func _stand_released() -> void:
