@@ -578,7 +578,7 @@ func _job_page(ui: RowUI, phone, job: String, now: float) -> Array[Control]:
 					var t: Dictionary = tier
 					out.append(_Row.make(ui, &"taxi", String(t.get("title", "")), String(t.get("opens", "")),
 							"LV %d" % int(t.get("level", 1)), CHIP_LOCKED if bool(t.get("needs_level", false))
-							else CHIP_READY))
+							else CHIP_READY, Callable()))
 	elif not (job == "scrap" and net.feature_on(GRID_FEATURE)):
 		out.append(_section(phone, "TIERS", "Tap a tier to take a job. Higher tiers open with your level and pay more."))
 		if tiers is Array:

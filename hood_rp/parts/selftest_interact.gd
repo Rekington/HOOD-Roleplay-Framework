@@ -212,6 +212,7 @@ func _check_radial() -> Dictionary:
 	var w: Object = UIManager.find_window(RADIAL)
 	var opened: bool = w != null and bool(w.get(&"is_open"))
 	var rows := _action_rows(w)
+	var shown := _ring_shown(w)
 	hood.ui.close(RADIAL)
 	await _frames(4)
 	menu.set(&"_target", 0)
@@ -224,7 +225,9 @@ func _check_radial() -> Dictionary:
 		problems.append("radial rows %s, ring %s" % [str(rows), str(want)])
 	if listed.size() > MAX_SLICES and not ring.has("more"):
 		problems.append("%d actions and no MORE slice" % listed.size())
-	var data := {"entries": listed, "ring": ring, "rows": rows, "opened": opened, "police": police}
+	if opened and not rows.is_empty() and not bool(shown.get("ok", false)):
+		problems.append("the radial's slices are not on screen: %s" % String(shown.get("why", "")))
+	var data := {"entries": listed, "ring": ring, "rows": rows, "opened": opened, "police": police, "shown": shown}
 	if not problems.is_empty():
 		return _fail("; ".join(problems), data)
 	return _pass("radial lists %s" % ", ".join(PackedStringArray(listed)), data)
@@ -420,11 +423,16 @@ func _check_ring_frameless() -> Dictionary:
 		problems.append("the panel has a %s behind the ring" % (style.get_class() if style != null else "style"))
 	var content: Variant = w.get(&"content")
 	var framing: Array = []
-	if panel != null:
-		for col: Node in panel.get_children():
-			for part: Node in col.get_children():
-				if part != content and part is CanvasItem and (part as CanvasItem).visible:
-					framing.append(String(part.name))
+	# the content's siblings in its own column (title, rule, BACK) are hidden; the column and the content show
+	if panel != null and content is Node and panel.is_ancestor_of(content as Node):
+		for part: Node in (content as Node).get_parent().get_children():
+			if part != content and part is CanvasItem and (part as CanvasItem).visible:
+				framing.append(String(part.name))
+		var up: Node = (content as Node)
+		while up != null and up != panel:
+			if up is CanvasItem and not (up as CanvasItem).visible:
+				problems.append("%s holds the ring and is hidden" % up.name)
+			up = up.get_parent()
 	if not framing.is_empty():
 		problems.append("window parts still show: %s" % ", ".join(PackedStringArray(framing)))
 	var backs := _back_buttons(w)
@@ -579,6 +587,40 @@ func _action_rows(w: Object) -> Array:
 		if not b.is_queued_for_deletion():
 			out.append(String(b.name).trim_prefix("Action_"))
 	return out
+
+
+## Whether the open ring is really drawn: every node from a slice up to the window is visible, not faded out and not
+## zero sized, and the slice sits inside the screen. `chain` lists each step for the report.
+func _ring_shown(w: Object) -> Dictionary:
+	if w == null or not w is Node:
+		return {"ok": false, "why": "no window"}
+	var found: Array = (w as Node).find_children("Action_*", "Button", true, false)
+	if found.is_empty():
+		return {"ok": false, "why": "no slice"}
+	var slice := found[0] as Control
+	var chain: Array = []
+	var why := ""
+	var n: Node = slice
+	while n != null:
+		if n is CanvasItem:
+			var c := n as CanvasItem
+			var step := {"name": String(n.name), "visible": c.visible, "a": snappedf(c.modulate.a, 0.01),
+				"self_a": snappedf(c.self_modulate.a, 0.01)}
+			if n is Control:
+				step["size"] = str((n as Control).size)
+				step["pos"] = str((n as Control).global_position)
+			chain.append(step)
+			if why == "" and (not c.visible or c.modulate.a < 0.05):
+				why = "%s hidden (visible %s, alpha %.2f)" % [n.name, str(c.visible), c.modulate.a]
+			if why == "" and n is Control and ((n as Control).size.x < 1.0 or (n as Control).size.y < 1.0):
+				why = "%s has no size %s" % [n.name, str((n as Control).size)]
+		if n == w:
+			break
+		n = n.get_parent()
+	var screen := get_viewport().get_visible_rect()
+	if why == "" and not screen.intersects(slice.get_global_rect()):
+		why = "the slice is off screen at %s (screen %s)" % [str(slice.get_global_rect()), str(screen)]
+	return {"ok": why == "", "why": why, "chain": chain}
 
 
 func _menu() -> Object:

@@ -685,11 +685,15 @@ func _strip_frame(w: Node) -> void:
 	if panel == null:
 		return
 	panel.add_theme_stylebox_override("panel", UITheme.empty())
+	# hide the content's siblings (title, rule, BACK) in the column that holds it, however deep the window nests
+	# that column (a Pad margin now sits between the panel and the column); never the column itself
 	var content: Variant = w.get(&"content")
-	for col: Node in panel.get_children():
-		for part: Node in col.get_children():
-			if part != content and part is CanvasItem:
-				(part as CanvasItem).visible = false
+	if not content is Node or not panel.is_ancestor_of(content as Node):
+		return
+	var col: Node = (content as Node).get_parent()
+	for part: Node in col.get_children():
+		if part != content and part is CanvasItem:
+			(part as CanvasItem).visible = false
 
 
 ## The mouse starts in the middle of the ring, so only a move toward a slice picks it.
