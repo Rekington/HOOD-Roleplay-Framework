@@ -62,7 +62,7 @@ const SELFTEST_ARG := "--hood-rp-selftest="
 const APP_ID := "hood_rp_economy"
 const PIECE := "bank_app"
 const FEATURE := "invoices"
-const HUB_ROWS := 4   # Banking, Market, Stock market, Agreements
+const HUB_ROWS := 4   # Banking, Market, Stock market, Agreements; one more, Business management, when shops can be run
 ## Hub row index -> the screen it opens (Market, index 1, has its own screens and is not stepped here).
 const OPENS := {0: "banking", 2: "stocks", 3: "agreements"}
 const STOCKS_ROW := 2
@@ -156,8 +156,9 @@ func _check_categories() -> Dictionary:
 	steps.append({"step": "open", "mode": mode, "rows": rows.size(), "page": String(phone.get(&"_page"))})
 	if mode != "home":
 		problems.append("opened on %s, not the hub" % mode)
-	if rows.size() != HUB_ROWS:
-		problems.append("hub has %d rows, not %d" % [rows.size(), HUB_ROWS])
+	var want_rows: int = HUB_ROWS + (1 if app.call(&"_business") != null else 0)
+	if rows.size() != want_rows:
+		problems.append("hub has %d rows, not %d" % [rows.size(), want_rows])
 	for index: int in OPENS:
 		rows = app.call(&"screen_rows")
 		if index >= rows.size():

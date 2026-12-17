@@ -147,8 +147,11 @@ func _check_entries() -> Dictionary:
 		return _fail("no banker_lines_state for the bank or the Lucky 14 (server without banker_talk.gd?)", data)
 	if casino_ids != CASINO:
 		return _fail("the casino cashier's buttons are not %s" % [CASINO], data)
-	if bank_ids != BANK:
-		return _fail("the bank clerk's buttons are not %s" % [BANK], data)
+	var want_bank: Array = BANK.duplicate()
+	if bank_ids.has("rpb_loan"):   # the loan button, only while loans are on
+		want_bank.insert(want_bank.find("rpb_shares") + 1, "rpb_loan")
+	if bank_ids != want_bank:
+		return _fail("the bank clerk's buttons are not %s" % [want_bank], data)
 	var show: Dictionary = (casino.get("nodes", {}) as Dictionary).get("rpl_show_vault", {})
 	if String(show.get("action", "")) != "stash":
 		return _fail("the cashier's OPEN THE STASH does not open the stash", data)

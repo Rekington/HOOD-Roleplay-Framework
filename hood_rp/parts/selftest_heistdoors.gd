@@ -26,6 +26,8 @@ const SELFTEST_ARG := "--hood-rp-selftest="
 const FEATURE := "heist_doors"
 const TABLE := "heist_doors"
 const SEALED_META := &"rp_heist_freed"
+## With firm_hqs on, the front door of these two stands open to everybody (hood_rp_server modules/firm_hqs.gd HQS), one door each.
+const FIRM_SITES := ["industrial_warehouse", "harbour_yard"]
 const HEIST_LOCKED_MESSAGE := "Plan this job in the Mission Planner"   # swing_door.gd
 const BANK := "midtown_bank"
 const OFFERED_SITES := ["sewer_stash", "harbour_depot"]   # modules/heists.gd OFFERED, their sites
@@ -100,6 +102,8 @@ func _check_sealed() -> Dictionary:
 	var me := _local_player()
 	var sealed := 0
 	var shut := 0
+	var firm_open := {}   # site id -> the front door its firm opened
+	var open_names: Array = []
 	var bad: Array = []
 	for node: Node in get_tree().get_nodes_in_group(&"swing_door"):
 		if not node.has_method(&"heist_site") or not (node as Node3D).is_inside_tree():
@@ -122,15 +126,21 @@ func _check_sealed() -> Dictionary:
 			bad.append("%s still takes a drill" % node.name)
 		if me != null and node.has_method(&"get_prompt") and String(node.call(&"get_prompt", me)) == HEIST_LOCKED_MESSAGE:
 			bad.append("%s still says %s" % [node.name, HEIST_LOCKED_MESSAGE])
+		var home := String(node.get_meta(SEALED_META, ""))
 		if bool(node.get(&"locked")) and not bool(node.get(&"is_open")):
 			shut += 1
-	var data := {"sealed": sealed, "locked_and_shut": shut, "problems": bad}
+		elif net.feature_on("firm_hqs") and FIRM_SITES.has(home) and not firm_open.has(home):
+			firm_open[home] = String(node.name)
+			shut += 1
+		else:
+			open_names.append("%s of %s" % [node.name, home])
+	var data := {"sealed": sealed, "locked_and_shut": shut, "firm_doors": firm_open, "open": open_names, "problems": bad}
 	if not bad.is_empty():
 		return _fail("%d problem(s): %s" % [bad.size(), "; ".join(bad.slice(0, 4))], data)
 	if sealed == 0:
 		return _skip("no door of a freed site in this world yet", data)
 	if shut < sealed:
-		return _fail("%d of %d sealed door(s) are open or unlocked" % [sealed - shut, sealed], data)
+		return _fail("%d of %d sealed door(s) are open or unlocked: %s" % [sealed - shut, sealed, ", ".join(open_names)], data)
 	return _pass("%d door(s) of freed sites are plain locked doors" % sealed, data)
 
 

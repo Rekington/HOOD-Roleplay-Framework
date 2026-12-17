@@ -1,7 +1,7 @@
 {
 	"id": "hood_rp",
 	"name": "HOOD RP",
-	"version": "0.2.109",
+	"version": "0.2.110",
 	"author": "Rekington",
 	"description": "Client side of the HOOD RP framework. Works only on dedicated servers running HOOD RP Server: your RP character and ID card, leased flats and garages, your vault.",
 	"entry": "main.gd",
