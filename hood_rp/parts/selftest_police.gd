@@ -23,16 +23,17 @@ extends Node
 ##                         grab more on a full shelf never goes above its capacity.
 ##   police_incident_logged (2026-12-10) on duty, op incident {target: 0, text} against nobody: police_state
 ##                         incidents then lists it (the server stored it; it also logs police_incident).
-##   police_app_sections   (2026-12-10, drilldowns 2026-12-11) the Police app's home_sections() are POLICE DATABASE,
-##                         FILE POLICE REPORT, Bodycam, Job listings, My career in that order, Ticket / Arrest /
-##                         Incident log sit in the report section, Bodycam, Job listings and My career are each ONE
+##   police_app_sections   (2026-12-10, drilldowns 2026-12-11, J55) the Police app's home_sections() are Reports, Lookups,
+##                         Dispatch (Sergeant and up), Job listings, Bodycam, My career, EMS in that order, Ticket /
+##                         Arrest / Incident log sit in the report section, Bodycam, Job listings and My career are each ONE
 ##                         category row on home (key `drill`) whose page (section_rows) is not empty, the player's
 ##                         record is one "My record" row, and no row title shows in two places (home or a page).
 ##                         G5: the Officers page's rank categories (roster_groups) hold every officer exactly once.
 ##   police_jobs_done_hidden (2026-12-10) the Job listings page (section_rows("jobs")) has no completed-job row
 ##                         (views/police_jobs.gd kind "history"); "List completed jobs" is there instead.
 ##   police_own_item_kept  a plain item of our armoury list (op test_own_item, no serial, as if bought) is still on us
-##                         after going off duty at the bank.
+##                         after going off duty at the bank. The server clears the plain copies earlier runs left first,
+##                         and takes this one back at the end; skipped when other things still fill the pockets.
 ##   police_gear_taken     after that off duty no row with a city serial and no police radio is left on us.
 ##   police_hammer_no_superior (2026-12-11) on duty at the bank, APPLY Gang wipeout: when the crew went into a house
 ##                         (police_jobs_state current.door), op hammer with no superior on duty answers ok "No superior
@@ -48,8 +49,8 @@ const CHECKS := ["police_car_refused_away", "police_duty_bank", "police_gear_ser
 	"police_app_sections", "police_jobs_done_hidden", "police_own_item_kept", "police_gear_taken",
 	"police_hammer_no_superior", "police_car_gone_off_duty"]
 ## views/police.gd SECTIONS ids, in order.
-const SECTION_ORDER := ["database", "report", "bodycam", "jobs", "career"]
-## views/police.gd DRILL_SECTIONS: one category row on home each, the rest on their own page.
+const SECTION_ORDER := ["report", "database", "dispatch", "jobs", "bodycam", "career", "ems"]
+## Of views/police.gd DRILL_SECTIONS, the ones every officer has: one category row on home each, the rest on their own page.
 const DRILLS := ["bodycam", "jobs", "career"]
 const DEALER_NEAR_M := 12.0            # closer than this to a car dealer counts as at the dealer (server: 8)
 const SELFTEST_ARG := "--hood-rp-selftest="
@@ -322,17 +323,23 @@ func _vec(v: Variant) -> Vector3:
 func _check_own_item_kept() -> Dictionary:
 	if not await _duty(true):
 		return _fail("could not go on duty (police_duty_bank must pass first)")
-	var from := _tests.size()
-	await _wait(GAP)
-	net.request("police", {"op": "test_own_item"})
-	var got := await _wait_for(func() -> bool: return _tests.size() > from, 10.0)
-	var answer: Dictionary = _tests[from] if got else {}
+	var answer := await _test_op("test_own_item")
 	var data := {"answer": answer}
+	if String(answer.get("reason", "")) == "pockets full":
+		data["rows"] = _rows()
+		return _skip("no room: the tester's pockets are full of other things (%d rows)" % _rows().size(), data)
 	if not bool(answer.get("ok", false)):
 		return _fail("no plain item: %s (rp_admin/gear_test.json must name this account)" % answer.get("reason",
 			"no police_test answer"), data)
 	_own_item = String(answer.get("item", ""))
-	if not await _wait_for(func() -> bool: return _plain_count(_own_item) > 0, 5.0):
+	var out := await _own_item_after_duty(data)
+	await _wait(GAP)
+	net.request("police", {"op": "test_own_item", "done": true})   # nothing of ours stays in the pockets
+	return out
+
+
+func _own_item_after_duty(data: Dictionary) -> Dictionary:
+	if not await _wait_for(func() -> bool: return _plain_count(_own_item) == 1, 5.0):
 		return _fail("the plain %s never showed in the inventory" % _own_item, data)
 	var plain_before := _plain_count(_own_item)
 	data["plain_before"] = plain_before
@@ -528,13 +535,16 @@ func _check_app_sections() -> Dictionary:
 	var plan: Array = view.call(&"home_plan")
 	var data := {"sections": ids, "plan": _plan_titles(plan)}
 	var ours := ids.filter(func(id: Variant) -> bool: return SECTION_ORDER.has(String(id)))
-	if ours != SECTION_ORDER:
-		return _fail("sections %s, expected %s in that order" % [str(ours), str(SECTION_ORDER)], data)
+	var desk: Dictionary = (view.get(&"_state") as Dictionary).get("desk", {})
+	var want_ids := SECTION_ORDER.filter(func(id: String) -> bool:   # Dispatch is for Sergeant and up, EMS has its own switch
+		return (id != "dispatch" or bool(desk.get("can", false))) and (id != "ems" or net.feature_on("ems")))
+	if ours != want_ids:
+		return _fail("sections %s, expected %s in that order" % [str(ours), str(want_ids)], data)
 	var problems: Array[String] = []
 	var report_titles: Array = (data["plan"] as Dictionary).get("report", [])
 	for want: String in ["Ticket", "Arrest", "Incident log"]:
 		if not report_titles.has(hood.t(want)):
-			problems.append("FILE POLICE REPORT has no %s row (%s)" % [want, str(report_titles)])
+			problems.append("Reports has no %s row (%s)" % [want, str(report_titles)])
 	# each drilldown: one category row on home, its own page behind it
 	var pages := {}
 	for s: Dictionary in plan:

@@ -20,12 +20,21 @@ extends Node
 ##
 ## Hold or toggle (MODES, bind options, not client settings): push to talk, radio, aim and lean can be held or
 ## toggled; the mode is saved as "<id>_mode". active(id) says whether a toggled or held key is on now. Aim is the
-## game's right mouse: patches/aim_toggle.gd asks aim_held() (Player._update_gun_aim).
+## game's right mouse: patches/aim_toggle.gd asks aim_held() (Player._update_gun_aim). Lean (J76, Q left, E right):
+## lean_dir() is -1, 0 or 1 (both held is upright); parts/lean.gd asks the server with it (docs/lean.md).
 ##
-## The game's own keys (GAME_MOVES, J81): interact E to F; drag body and customise store F to C (they may share a key,
-## both were F); the phone stays on PHONE_KEY. Moved once per player at start, never by editing game files: a key is
-## only moved while it still sits on the game's old default, the file then records "_game_keys", and the game's
-## settings are saved (GameConfig.save_settings). A key the player sets in the game's Controls afterwards wins.
+## The game's own keys (GAME_MOVES, J81, and 2026-12-14): interact E to F; drag body and customise store F to C (they
+## may share a key, both were F); the map (toggle_map, M) is unbound, it opens from the phone's Map app; the phone
+## (toggle_phone) moves Q to PHONE_KEY (M). Moved at start, never by editing game files, and only while the key still
+## sits on the game's old default and the new key is free (of the game's keys and of the player's own HOOD RP keys).
+## Each move has its own mark in the file ("_game_moves": the actions done), so a new move reaches people who already
+## played and an old one never runs twice: someone who put interact back on E keeps it. "_game_keys": 1 is the mark of
+## files from before, worth the first three moves (MOVES_OF_1). Then the game's settings are saved
+## (GameConfig.save_settings, which keeps an unbound action unbound). A key set in the game's Controls later wins.
+##
+## Lean gives way (YIELDS): a key of the player's own on Q or E (one of ours in binds.json, or a game action: interact
+## put back on E, a phone kept on Q) keeps its job. The lean on that key shows red in CONTROLS and does nothing until
+## it is moved, so one press never both leans and interacts (lean_free).
 ##
 ## Context priority (PRIORITY, CONTEXT): open UI, then combat, then interact, then character, then job. claims(event)
 ## names the one action of ours that owns a press; pressed(event, id) is only true for that one, and while a game
@@ -37,9 +46,8 @@ extends Node
 ## the KEYS window. The check runs again each time the KEYS window opens (the game rechecks nothing when a player
 ## rebinds a game key onto ours). SHARES_GAME actions may share a game key: R to give up is only read while downed.
 ##
-## RESERVED: keys kept for systems that are not built (lean, the vehicle menu, car keys). Listed greyed out, never
-## bound, no behaviour. Lean: the game has no lean (docs/keys.md says what building one would take); lean left takes
-## Q only once PHONE_KEY is off Q.
+## RESERVED: keys kept for systems that are not built (the vehicle menu, car keys). Listed greyed out, never bound,
+## no behaviour.
 ##
 ## The KEYS window (hood.ui.window, the game's own window, rows, text buttons and keycaps from
 ## InputHints.make_keycap): CHANGE waits for the next key or mouse button (Esc cancels), HOLD / TOGGLE flips the mode,
@@ -58,6 +66,8 @@ extends Node
 ##   action(id) -> StringName      key_text(id) -> String ("F5", "H", "Mouse 4")   alt_text(id) -> String ("" = none)
 ##   pressed(event, id) -> bool     held(id) -> bool   active(id) -> bool (hold or toggle)   mode(id) -> String
 ##   claims(event) -> String        aim_held() -> bool   key_of(id) / alt_of(id) -> int   reserved_key(id) -> int
+##   lean_free(id) -> bool          no other use of that lean key
+##   lean_dir() -> int (-1, 0, 1)   lean_reset()   straighten a toggled lean (parts/lean.gd, when a rule says no)
 ##   build_keys(box, about)         draw the key list into box (about: id -> what the key does, shown under it)
 ##   open_guide()                   the key guide window      guide() -> Dictionary   keys.json as read
 ##   cancel_capture()               stop waiting for a new key      clear_alt(id)   take the alternative bind away
@@ -72,10 +82,9 @@ const GUIDE_WINDOW := &"hood_rp_key_guide"
 const MOUSE := 1 << 40
 ## Mouse buttons a bind may take (left, right and the wheel stay the game's).
 const MOUSE_OK := {MOUSE_BUTTON_MIDDLE: "Mouse 3", MOUSE_BUTTON_XBUTTON1: "Mouse 4", MOUSE_BUTTON_XBUTTON2: "Mouse 5"}
-## The game's phone key (its action toggle_phone). Stays Q until Rekington confirms its move (the research's pick: M,
-## the map reached through the phone's Map app). Change it here only: the game key moves once (GAME_MOVES) and lean
-## left takes Q as soon as this is off Q.
-const PHONE_KEY := KEY_Q
+## The game's phone key (its action toggle_phone): M (Rekington, 2026-12-14), the map reached through the phone's Map
+## app. Change it here only: the game key moves once (GAME_MOVES).
+const PHONE_KEY := KEY_M
 ## [id, default key, what the KEYS window calls it], in the order shown.
 const ACTIONS := [
 	["main_menu", KEY_F5, "HOOD RP menu (ME is its first page)"],
@@ -85,35 +94,41 @@ const ACTIONS := [
 	["door_lock", KEY_L, "Lock / unlock your door"],
 	["give_up", KEY_R, "Give up while down (hold)"],
 	["radio_menu", KEY_F2, "Radio menu"],
+	["phone_search", KEY_F6, "Phone: quick search"],
 	["voice_ptt", KEY_V, "Voice: push to talk"],
 	["radio_ptt", KEY_CAPSLOCK, "Radio: push to talk"],
 	["report", KEY_F8, "Report a problem"],
 	["admin", KEY_F9, "Admin menu (staff only)"],
 	["case_open", KEY_O, "Open a cargo case"],
 	["build_tilt", KEY_N, "Tilt what you build (hold, with the wheel)"],
+	["lean_left", KEY_Q, "Lean left"],
+	["lean_right", KEY_E, "Lean right"],
 ]
 ## The alternative bind of an action (the second key cap on its row).
 const ALTS := {"voice_ptt": MOUSE | MOUSE_BUTTON_XBUTTON1, "radio_ptt": MOUSE | MOUSE_BUTTON_XBUTTON2}
 ## Hold or toggle, per id (default "hold"). "aim" is the game's right mouse, "lean" both lean keys.
 const MODES := ["voice_ptt", "radio_ptt", "aim", "lean"]
-const MODE_LABELS := {"aim": "Aim a gun (the game's right mouse)", "lean": "Lean (Q and E, not built yet)"}
+const MODE_LABELS := {"aim": "Aim a gun (the game's right mouse)", "lean": "Lean left and right"}
 ## Defaults bump: an entry equal to an old default is read as the default (it was written before only changed keys
 ## were saved). Version 2 (J81): the menu went F3 to F5; ME (F5), the miner coin key (C) and the kit key (K) went.
 const DEFAULTS_VERSION := 2
 const OLD_DEFAULTS := {"main_menu": ["F3"]}
 ## Context of each action; PRIORITY decides which one owns a press (first wins).
 const PRIORITY := ["ui", "combat", "interact", "character", "job"]
-const CONTEXT := {"main_menu": "ui", "quick": "ui", "id_card": "ui", "radio_menu": "ui", "report": "ui",
+const CONTEXT := {"main_menu": "ui", "quick": "ui", "id_card": "ui", "radio_menu": "ui", "phone_search": "ui", "report": "ui",
 	"admin": "ui", "give_up": "combat", "case_open": "interact", "build_tilt": "character", "door_lock": "interact", "hands_up": "character",
-	"voice_ptt": "character", "radio_ptt": "job"}
-## The game's own keys we move once: [game action, its old default, ours]. PHONE_KEY == Q moves nothing.
+	"voice_ptt": "character", "radio_ptt": "job", "lean_left": "character", "lean_right": "character"}
+## The game's own keys we move once: [game action, its old default, ours (KEY_NONE: unbound)]. The map is unbound
+## before the phone moves onto M.
 const GAME_MOVES := [["interact", KEY_E, KEY_F], ["drag_body", KEY_F, KEY_C], ["customize_store", KEY_F, KEY_C],
-	["toggle_phone", KEY_Q, PHONE_KEY]]
-const GAME_KEYS_VERSION := 1
+	["toggle_map", KEY_M, KEY_NONE], ["toggle_phone", KEY_Q, PHONE_KEY]]
+## The moves a file with "_game_keys": 1 has had.
+const MOVES_OF_1 := ["interact", "drag_body", "customize_store"]
+## Keys of ours that give way to a key the player chose.
+const YIELDS := ["lean_left", "lean_right"]
+const LEAN_CHECK_MS := 500
 ## Kept for systems that are not built: [id, key, what it will do]. Never bound; no behaviour.
 const RESERVED := [
-	["lean_left", KEY_Q, "Lean left (once the phone leaves Q)"],
-	["lean_right", KEY_E, "Lean right"],
 	["vehicle_menu", KEY_K, "Vehicle menu"],
 	["engine", KEY_Y, "Engine on / off"],
 	["seatbelt", KEY_B, "Seatbelt (in a car; B builds on foot)"],
@@ -138,6 +153,7 @@ var _alts := {}               # id -> int alternative bind (0 = none)
 var _modes := {}              # id -> "hold" | "toggle"
 var _latched := {}            # id -> bool, a toggled key that is on
 var _aim_on := false          # the aim toggle is on
+var _lean_ok := {}            # lean id -> [ticks ms of the look, free]
 var _clash := {}              # id -> PackedStringArray of action names it clashes with
 var file_clashes: Array = []  # [{id, key, with}] keys from binds.json refused at the last load (for the self-test)
 var game_moved: Array = []    # game actions moved at this start (for the self-test)
@@ -225,11 +241,39 @@ func mode(id: String) -> String:
 	return String(_modes.get(id, "hold"))
 
 
+## Lean now: -1 left, 1 right, 0 upright. Held: the keys held now (both held is upright). Toggled: the last press
+## (pressing the same side again straightens).
+func lean_dir() -> int:
+	if mode("lean") == "toggle":
+		return int(_latched.get("lean", 0))
+	return lean_from(held("lean_left") and lean_free("lean_left"), held("lean_right") and lean_free("lean_right"))
+
+
+## May this lean key lean: nothing else uses the key. Looked up again every LEAN_CHECK_MS, as a game key can move onto
+## it in the game's Controls at any time.
+func lean_free(id: String) -> bool:
+	var now := Time.get_ticks_msec()
+	var seen: Array = _lean_ok.get(id, [])
+	if seen.is_empty() or now - int(seen[0]) >= LEAN_CHECK_MS:
+		seen = [now, conflicts(id, key_of(id)).is_empty()]
+		_lean_ok[id] = seen
+	return bool(seen[1])
+
+
+static func lean_from(left: bool, right: bool) -> int:
+	return int(right) - int(left)
+
+
+## A rule said no (sprinting, a window open...): a toggled lean straightens and stays straight.
+func lean_reset() -> void:
+	_latched["lean"] = 0
+
+
 func set_mode(id: String, value: String) -> void:
 	if not MODES.has(id) or not value in ["hold", "toggle"]:
 		return
 	_modes[id] = value
-	_latched[id] = false
+	_latched[id] = 0 if id == "lean" else false
 	if id == "aim":
 		_aim_on = false
 	_save()
@@ -253,12 +297,10 @@ func alt_of(id: String) -> int:
 	return int(_alts.get(id, 0))
 
 
-## A RESERVED key (KEY_NONE for an unknown id, and for lean left while the phone is on Q).
+## A RESERVED key (KEY_NONE for an unknown id).
 func reserved_key(id: String) -> int:
 	for row: Array in RESERVED:
 		if row[0] == id:
-			if id == "lean_left" and PHONE_KEY == KEY_Q:
-				return KEY_NONE
 			return int(row[1])
 	return KEY_NONE
 
@@ -285,6 +327,7 @@ func load_binds() -> void:
 	_keys.clear()
 	_alts.clear()
 	_clash.clear()
+	_lean_ok.clear()
 	file_clashes.clear()
 	for id: String in MODES:
 		var m := String(wanted.get(id + "_mode", "hold"))
@@ -304,6 +347,10 @@ func load_binds() -> void:
 			if code == 0:
 				continue
 			var clash_with := conflicts(id, code)
+			if code != fallback:
+				for lean: String in YIELDS:   # the player's own key stays; the lean still on its default gives way
+					if lean != id and key_of(lean) == _default_key(lean) and clash_with.has(String(action(lean))):
+						clash_with.remove_at(clash_with.find(String(action(lean))))
 			if code != fallback and not clash_with.is_empty():
 				hood.log_info("binds.json: %s on %s clashes with %s, keeping %s" % [id, _name_of(code),
 					", ".join(clash_with), _name_of(fallback)], MOD)
@@ -313,6 +360,13 @@ func load_binds() -> void:
 				else:
 					_bind(id, int(_keys[id]), fallback)
 	recheck()
+
+
+func _default_key(id: String) -> int:
+	for row: Array in ACTIONS:
+		if row[0] == id:
+			return int(row[1])
+	return KEY_NONE
 
 
 func _wanted_code(wanted: Dictionary, name: String, fallback: int, old_file: bool) -> int:
@@ -352,6 +406,7 @@ func conflicts(id: String, code: int) -> PackedStringArray:
 func recheck() -> void:
 	var before := _clash.duplicate()
 	_clash.clear()
+	_lean_ok.clear()
 	for id: String in _keys:
 		var clash_with := conflicts(id, int(_keys[id]))
 		for other: String in conflicts(id, int(_alts.get(id, 0))):
@@ -501,41 +556,84 @@ func _write_file(data: Dictionary) -> void:
 	f.close()
 
 
-## GAME_MOVES once per player: a game action still on its old default moves to ours (pad binds stay), then the game
-## saves its settings and binds.json records "_game_keys". Later changes in the game's Controls win.
+## Each of GAME_MOVES once per player: a move without a mark in the file runs, a game action still on its old default
+## goes to ours (pad binds stay), the game saves its settings and the marks are written. Later changes in the game's
+## Controls win.
 func _move_game_keys() -> void:
 	game_moved.clear()
 	var data := _read_file()
-	if int(data.get("_game_keys", 0)) >= GAME_KEYS_VERSION:
+	var done := moves_done(data)
+	var due: Array = GAME_MOVES.filter(func(m: Array) -> bool: return not done.has(m[0]))
+	if due.is_empty():
 		return
-	for move: Array in GAME_MOVES:
-		var game_action := StringName(move[0])
-		var from := int(move[1])
+	for move: Array in due:
 		var to := int(move[2])
-		if from == to or not InputMap.has_action(game_action):
-			continue
-		var keys: Array = []
-		for e: InputEvent in InputMap.action_get_events(game_action):
-			if e is InputEventKey or e is InputEventMouseButton:
-				keys.append(e)
-		if keys.size() != 1 or not keys[0] is InputEventKey:
-			continue
-		var k := keys[0] as InputEventKey
-		var code := int(k.physical_keycode) if k.physical_keycode != KEY_NONE else int(k.keycode)
-		if code != from:
-			continue   # the player's own key: leave it
-		InputMap.action_erase_event(game_action, k)
-		var e := InputEventKey.new()
-		e.physical_keycode = to as Key
-		InputMap.action_add_event(game_action, e)
-		game_moved.append(String(game_action))
+		if to != KEY_NONE and _own_key_on(data, to):
+			hood.log_info("keys: %s stays, %s is your own HOOD RP key" % [move[0], OS.get_keycode_string(to as Key)], MOD)
+		elif move_game_key(StringName(move[0]), int(move[1]), to):
+			game_moved.append(String(move[0]))
+		done.append(String(move[0]))
 	if not game_moved.is_empty():
-		hood.log_info("keys: moved the game's %s to their HOOD RP defaults (interact F, drag body and customise C)"
-			% ", ".join(PackedStringArray(game_moved)), MOD)
+		hood.log_info("keys: moved the game's %s to their HOOD RP defaults (interact F, drag body and customise C, map unbound, phone %s)"
+			% [", ".join(PackedStringArray(game_moved)), OS.get_keycode_string(PHONE_KEY)], MOD)
 		if GameConfig != null and GameConfig.has_method(&"save_settings"):
 			GameConfig.save_settings()
-	data["_game_keys"] = GAME_KEYS_VERSION
+	data["_game_keys"] = 1
+	data["_game_moves"] = done
 	_write_file(data)
+
+
+## The game actions whose move this file has had.
+static func moves_done(data: Dictionary) -> Array:
+	var out: Array = MOVES_OF_1.duplicate() if int(data.get("_game_keys", 0)) >= 1 else []
+	var marks: Variant = data.get("_game_moves", [])
+	if marks is Array:
+		for m: Variant in marks:
+			if not out.has(str(m)):
+				out.append(str(m))
+	return out
+
+
+## Has the player put one of our keys on `code` in binds.json?
+func _own_key_on(data: Dictionary, code: int) -> bool:
+	for row: Array in ACTIONS:
+		for name: String in [String(row[0]), String(row[0]) + "_alt"]:
+			var key_name := str(data.get(name, data.get(PREFIX + name, "")))
+			if key_name != "" and code_from_name(key_name) == code and int(row[1]) != code:
+				return true
+	return false
+
+
+## One game action from its old default `from` to `to` (KEY_NONE: unbound). Only when its one keyboard or mouse bind
+## is still `from` (a player's own key stays), and never onto a key another game action holds. True when moved.
+func move_game_key(game_action: StringName, from: int, to: int) -> bool:
+	if from == to or not InputMap.has_action(game_action):
+		return false
+	var keys: Array = []
+	for e: InputEvent in InputMap.action_get_events(game_action):
+		if e is InputEventKey or e is InputEventMouseButton:
+			keys.append(e)
+	if keys.size() != 1 or not keys[0] is InputEventKey:
+		return false
+	var k := keys[0] as InputEventKey
+	var code := int(k.physical_keycode) if k.physical_keycode != KEY_NONE else int(k.keycode)
+	if code != from:
+		return false   # the player's own key: leave it
+	var e: InputEventKey = null
+	if to != KEY_NONE:
+		e = InputEventKey.new()
+		e.physical_keycode = to as Key
+		var taken := PackedStringArray()
+		if GameConfig != null and GameConfig.has_method(&"bind_conflicts"):
+			taken = GameConfig.bind_conflicts(String(game_action), e)
+		if not taken.is_empty():
+			hood.log_info("keys: %s stays on %s, %s is taken by %s" % [game_action, OS.get_keycode_string(from as Key),
+				OS.get_keycode_string(to as Key), ", ".join(taken)], MOD)
+			return false
+	InputMap.action_erase_event(game_action, k)
+	if e != null:
+		InputMap.action_add_event(game_action, e)
+	return true
 
 
 func _label_of(action_name: String) -> String:
@@ -562,6 +660,11 @@ func _input(event: InputEvent) -> void:
 			_latched[id] = not bool(_latched.get(id, false))
 	if mode("aim") == "toggle" and InputMap.has_action(&"alt_use_item") and event.is_action_pressed(&"alt_use_item"):
 		_aim_on = not _aim_on and _gun_drawn()
+	if mode("lean") == "toggle" and _typing_free():
+		for side: int in [-1, 1]:
+			var a := action("lean_left" if side < 0 else "lean_right")
+			if InputMap.has_action(a) and event.is_action_pressed(a) and lean_free("lean_left" if side < 0 else "lean_right"):
+				_latched["lean"] = 0 if int(_latched.get("lean", 0)) == side else side
 
 
 func _process(_delta: float) -> void:
@@ -634,12 +737,12 @@ func _refresh() -> void:
 		rows.add_child(_row(row))
 		drawn.append(String(row[0]))
 	rows.add_child(_mode_row("aim", "alt_use_item"))
+	rows.add_child(_mode_row("lean", ""))
 	_box.add_child(hood.ui.rule())
 	_box.add_child(_label(hood.t("NOT BUILT YET: KEYS KEPT FOR LATER"), UITheme.FONT_SM, UITheme.TEXT_MUTED, true))
 	var later := VBoxContainer.new()
 	later.add_theme_constant_override("separation", 4)
 	_box.add_child(later)
-	later.add_child(_mode_row("lean", ""))
 	for row: Array in RESERVED:
 		later.add_child(_reserved_row(row))
 	_box.add_child(hood.ui.rule())
@@ -705,12 +808,11 @@ func _slot(h: HBoxContainer, id: String, alt: bool) -> void:
 		_refresh()))
 
 
-## A mode only row: aim on the game's right mouse, lean (not built).
+## A mode only row: aim on the game's right mouse, lean on its two keys (rows above).
 func _mode_row(id: String, game_action: String) -> Control:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 12)
-	var name_label := _label(hood.t(String(MODE_LABELS.get(id, id))), UITheme.FONT_MD,
-		UITheme.TEXT if game_action != "" else UITheme.TEXT_DIM, true)
+	var name_label := _label(hood.t(String(MODE_LABELS.get(id, id))), UITheme.FONT_MD, UITheme.TEXT, true)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(name_label)

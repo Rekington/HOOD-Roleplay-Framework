@@ -2,29 +2,28 @@ extends Node
 ## Police and EMS jobs in the service apps (client). Copyright (c) 2026 Rekington. All rights reserved (private test build, see LICENSE). Server: hood_rp_server
 ## modules/police_jobs.gd; design and test list: docs/police_jobs.md.
 ##
-## Not an app of its own: views/police.gd puts these rows in its Job Listings section while the officer is on duty, by
+## Not an app of its own: views/police.gd puts these rows in its Job listings section while the officer is on duty, by
 ## calling rows("police", false) on this node (Engine meta `hood_rp_police_jobs_view`) and history_rows("police")
-## behind its "List completed jobs" row (2026-12-10); an EMS app calls add_rows(ui, list, "ems").
-## Rows: the task being done (crew, step, time left, DROP), the dispatch-calls switch (green ON / red OFF; only while
-## an admin has automatic dispatch on, state "auto"), "Give orders" for officers above the lowest rank, one row per
-## kind (APPLY when ready, WAIT with the time left, BUSY while on a task), then the last few tasks from the service's
-## history.
-## Orders (2026-12-08): screens drawn inside the Police app (views/police.gd hands modes "orders*" to fill / back):
-## orders (pick a kind) and orders_pick (officers and fireteams below you, green ON / red OFF, at most state orders
-## max officers, a fireteam counting as its members on duty), then SEND: op "assign" {job, cards, teams}. The task itself is a normal game job, so the phone's own Jobs app, tracker, map waypoint and markers show it.
+## behind its "List completed jobs" row (2026-12-10); views/ems.gd does the same with "ems". The rows are in the shape
+## of views/police.gd screen(), which draws them on the phone kit (J55).
+## Rows: the task being done (crew, step, time left, Drop), the breaching hammer and the requests for one, the dispatch
+## switch (only while an admin has automatic dispatch on, state "auto"), "Give orders" for officers above the lowest
+## rank, then one row per kind with what the city pays (or Wait with the time left, or Busy while on a task).
+## Orders (2026-12-08): screens inside the Police app (views/police.gd hands modes "orders*" to screen / back): orders
+## (pick a kind) and orders_pick (officers and fireteams below you, at most state orders max officers, a fireteam counting
+## as its members on duty), then Send: op "assign" {job, cards, teams}. The task itself is a normal game job, so the
+## phone's own Jobs app, tracker, map waypoint and markers show it.
 ##
 ## Requests: `police_jobs` {op: "state", service} | {op: "take", job} | {op: "drop"} | {op: "calls", service, on} |
 ## {op: "assign", job, cards, teams} | {op: "hammer"} | {op: "hammer_answer", id, approve} | {op: "breach"}.
-## Breaching hammer (2026-12-11): on a house job (current.door) a row REQUEST / WAITING / BREACH (current.hammer);
-## superiors on duty get APPROVE and DENY rows for each open request (hammer_asks).
+## Breaching hammer (2026-12-11): on a house job (current.door) a row Request / Waiting / Breach (current.hammer);
+## superiors on duty get Approve and Deny rows for each open request (hammer_asks).
 ## Replies: `police_jobs_state` {service, on, on_duty, calls, auto, orders, done, current, kinds, history, hammer_asks}
 ## (real seconds),
 ## `police_jobs_result` {ok, reason}.
 
 const FEATURE := "police"
 const STATE_EVERY_MS := 4000      # an open app asks again this often (it redraws every 2 s)
-const GLYPHS := {"patrol": &"map", "doors": &"house", "business": &"shop", "disturbance": &"news",
-	"escort": &"car", "wipeout": &"crosshair", "medical": &"plus", "transport": &"truck"}
 ## Apps that draw these rows: service -> Engine meta of their view (refreshed when new state arrives).
 const VIEWS := {"police": &"hood_rp_police_view", "ems": &"hood_rp_ems_view"}
 const RESULTS := {"done": "Done", "lapsed": "Lapsed", "called_off": "Called off", "closed": "Closed",
@@ -33,10 +32,8 @@ const RESULTS := {"done": "Done", "lapsed": "Lapsed", "called_off": "Called off"
 ## Chips, as in the Police app.
 const CHIP_GOOD := Color(0.36, 0.86, 0.46)
 const CHIP_BAD := Color(0.86, 0.33, 0.30)
-const CHIP_GREY := Color(0.45, 0.45, 0.42)
 const CHIP_YELLOW := Color(0.98, 0.80, 0.16)
 
-var _Row: GDScript
 var hood
 var net: Node
 var _state := {}                   # service -> last state
@@ -50,7 +47,6 @@ var _order_teams: Array = []       # orders: fireteam ids picked
 func setup(api, net_in: Node) -> void:
 	hood = api
 	net = net_in
-	_Row = load((get_script() as Script).resource_path.get_base_dir().path_join("phone_row.gd"))
 	Engine.set_meta(&"hood_rp_police_jobs_view", self)
 	net.on("police_jobs_state", _on_state)
 	net.on("police_jobs_result", _on_result)
@@ -97,18 +93,10 @@ func _ask(op: String, extra := {}) -> void:
 	net.request("police_jobs", data)
 
 
-## Called by an EMS app (service "ems") while it draws the home screen of a member on duty: every row of rows(),
-## completed jobs included.
-func add_rows(ui, list: VBoxContainer, service: String = "police", with_history: bool = true) -> void:
-	for r: Dictionary in rows(service, with_history):
-		list.add_child(_Row.make(ui, r["glyph"], r["title"], r["sub"], r["chip"], r["colour"], r["action"]))
-
-
-## The rows as data, so views/police.gd can place them in its Job Listings section and the tester can read them:
-## [{glyph, title, sub, chip, colour, action: Callable, kind: "status" | "current" | "calls" | "orders" | "open" |
-## "history"}]. Open jobs first (the task being done, the dispatch switch, Give orders, one row per kind); with
-## `with_history`, the last few completed tasks after them (kind "history"). Asks the server for fresh state when
-## it is older than STATE_EVERY_MS.
+## The rows as data, for the Police app's Job listings, the EMS page and the tester: [{title, value, detail, colour,
+## action: Callable, kind: "status" | "current" | "hammer" | "hammer_ask" | "calls" | "orders" | "open" | "history"}]. Open
+## jobs first (the task being done, the dispatch switch, Give orders, one row per kind); with `with_history`, the last few
+## completed tasks after them (kind "history"). Asks the server for fresh state when it is older than STATE_EVERY_MS.
 func rows(service: String = "police", with_history: bool = true) -> Array:
 	var out: Array = []
 	if service == "police" and not net.feature_on(FEATURE):
@@ -119,7 +107,7 @@ func rows(service: String = "police", with_history: bool = true) -> Array:
 		_ask("state", {"service": service})
 	var state: Dictionary = _state.get(service, {})
 	if state.is_empty():
-		out.append(_r(&"jobs", hood.t("Dispatch"), hood.t("Calling dispatch..."), "", CHIP_GREY, Callable(), "status"))
+		out.append(_r(hood.t("Calling dispatch..."), "", "", PhoneWindow.DIM, Callable(), "status"))
 		return out
 	if not bool(state.get("on", false)):
 		return out
@@ -137,23 +125,19 @@ func rows(service: String = "police", with_history: bool = true) -> Array:
 		var crew := String(current.get("crew", ""))
 		if crew.contains(","):
 			line = hood.t("%s. Crew: %s") % [line, crew]
-		out.append(_r(GLYPHS.get(String(current.get("kind", "")), &"jobs"), title,
-			hood.t("%s. %s left. Tap to call it off") % [line, _time(left)], hood.t("DROP"), CHIP_BAD,
+		out.append(_r(title, hood.t("%s. %s left. Tap to call it off") % [line, _time(left)], hood.t("Drop"), CHIP_BAD,
 			_ask.bind("drop"), "current"))
 		if bool(current.get("door", false)):   # a house job: the breaching hammer (2026-12-11)
 			match String(current.get("hammer", "none")):
 				"granted":
-					out.append(_r(&"wrench", hood.t("Breaching hammer"),
-						hood.t("Stand at the house door and tap to break it open"), hood.t("BREACH"), CHIP_BAD,
-						_ask.bind("breach"), "hammer"))
+					out.append(_r(hood.t("Breaching hammer"), hood.t("Stand at the house door, then tap"), hood.t("Breach"),
+						CHIP_BAD, _ask.bind("breach"), "hammer"))
 				"pending":
-					out.append(_r(&"wrench", hood.t("Breaching hammer"),
-						hood.t("Your superiors on duty have the request"), hood.t("WAITING"), CHIP_GREY, Callable(),
-						"hammer"))
+					out.append(_r(hood.t("Breaching hammer"), hood.t("Your superiors on duty have the request"),
+						hood.t("Waiting"), CHIP_YELLOW, Callable(), "hammer"))
 				_:
-					out.append(_r(&"wrench", hood.t("Breaching hammer"),
-						hood.t("Door locked? A superior on duty decides; with none on duty it's yours at once"),
-						hood.t("REQUEST"), CHIP_YELLOW, _ask.bind("hammer"), "hammer"))
+					out.append(_r(hood.t("Breaching hammer"), hood.t("For a locked door. A superior on duty decides"),
+						hood.t("Request"), CHIP_YELLOW, _ask.bind("hammer"), "hammer"))
 	for raw: Variant in state.get("hammer_asks", []):   # requests a superior answers
 		if not raw is Dictionary:
 			continue
@@ -162,43 +146,35 @@ func rows(service: String = "police", with_history: bool = true) -> Array:
 		var job: String = hood.t(String(ask.get("job", "")))
 		if where != "":
 			job = hood.t("%s in %s") % [job, where]
-		out.append(_r(&"wrench", hood.t("Breach request: %s") % String(ask.get("name", "")),
-			hood.t("Breaching hammer for %s. Tap to approve") % job, hood.t("APPROVE"), CHIP_GOOD,
+		out.append(_r(hood.t("Breach request: %s") % String(ask.get("name", "")), job, hood.t("Approve"), CHIP_GOOD,
 			_ask.bind("hammer_answer", {"id": int(ask.get("id", 0)), "approve": true}), "hammer_ask"))
-		out.append(_r(&"wrench", hood.t("Deny %s") % String(ask.get("name", "")),
-			hood.t("No breaching hammer on this job"), hood.t("DENY"), CHIP_BAD,
+		out.append(_r(hood.t("No hammer for %s") % String(ask.get("name", "")), "", hood.t("Deny"), CHIP_BAD,
 			_ask.bind("hammer_answer", {"id": int(ask.get("id", 0)), "approve": false}), "hammer_ask"))
 	if bool(state.get("auto", false)):   # automatic dispatch is off unless an admin turns it on
 		var calls := bool(state.get("calls", true))
-		out.append(_r(&"news", hood.t("Dispatch calls"),
-			hood.t("Dispatch may send you out. Jobs done: %d") % int(state.get("done", 0)) if calls
-				else hood.t("Dispatch leaves you be. Jobs done: %d") % int(state.get("done", 0)),
-			hood.t("ON") if calls else hood.t("OFF"), CHIP_GOOD if calls else CHIP_BAD,
+		out.append(_r(hood.t("Dispatch calls"), hood.t("Jobs done: %d") % int(state.get("done", 0)),
+			hood.t("On") if calls else hood.t("Off"), CHIP_GOOD if calls else CHIP_BAD,
 			_ask.bind("calls", {"service": service, "on": not calls}), "calls"))
 	var orders: Dictionary = state.get("orders", {})
 	if service == "police" and not orders.is_empty():
-		out.append(_r(&"person", hood.t("Give orders"),
-			hood.t("Send officers below you on a job. Jobs done: %d") % int(state.get("done", 0)), hood.t("ORDER"),
-			CHIP_YELLOW, _go.bind("orders"), "orders"))
+		out.append(_r(hood.t("Give orders"), hood.t("Send officers below you on a job"), "", PhoneWindow.FG, _go.bind("orders"),
+			"orders"))
 	for row: Variant in state.get("kinds", []):
 		if not row is Dictionary:
 			continue
 		var kind: Dictionary = row
 		var id := String(kind.get("id", ""))
 		var title: String = hood.t(String(kind.get("name", id)))
-		var glyph: StringName = GLYPHS.get(id, &"jobs")
+		var blurb: String = hood.t(String(kind.get("blurb", "")))
 		if busy:
-			out.append(_r(glyph, title, hood.t("Finish the job you're on first"), hood.t("BUSY"), CHIP_GREY,
-				Callable(), "open"))
+			out.append(_r(title, hood.t("Finish the job you're on first"), hood.t("Busy"), PhoneWindow.DIM, Callable(), "open"))
 			continue
 		var wait := maxi(int(kind.get("wait", 0)) - gone, 0)
 		if wait > 0:
-			out.append(_r(glyph, title, hood.t("Again in %s") % _time(wait), hood.t("WAIT"), CHIP_GREY, Callable(),
-				"open"))
+			out.append(_r(title, blurb, hood.t("Wait %s") % _time(wait), PhoneWindow.DIM, Callable(), "open"))
 		else:
-			out.append(_r(glyph, title, "%s %s" % [hood.t(String(kind.get("blurb", ""))),
-				hood.t("City pays %s.") % GameState.format_money(int(kind.get("pay", 0)))], hood.t("APPLY"),
-				CHIP_GOOD, _ask.bind("take", {"job": id}), "open"))
+			out.append(_r(title, blurb, GameState.format_money(int(kind.get("pay", 0))), CHIP_GOOD,
+				_ask.bind("take", {"job": id}), "open"))
 	if with_history:
 		out.append_array(history_rows(service))
 	return out
@@ -218,15 +194,13 @@ func history_rows(service: String = "police") -> Array:
 		var title: String = hood.t(String(h.get("name", "")))
 		if where != "":
 			title = hood.t("%s in %s") % [title, where]
-		out.append(_r(&"jobs", title, hood.t("%s, %s ago") % [String(h.get("crew", "")),
-			_time(int(h.get("ago", 0)) + gone)], hood.t(String(RESULTS.get(result, result))).to_upper(),
-			CHIP_GOOD if result == "done" else CHIP_GREY, Callable(), "history"))
+		out.append(_r(title, hood.t("%s, %s ago") % [String(h.get("crew", "")), _time(int(h.get("ago", 0)) + gone)],
+			hood.t(String(RESULTS.get(result, result))), CHIP_GOOD if result == "done" else PhoneWindow.DIM, Callable(), "history"))
 	return out
 
 
-func _r(glyph: StringName, title: String, sub: String, chip: String, colour: Color, action: Callable,
-		kind: String) -> Dictionary:
-	return {"glyph": glyph, "title": title, "sub": sub, "chip": chip, "colour": colour, "action": action, "kind": kind}
+func _r(title: String, detail: String, value: String, colour: Color, action: Callable, kind: String) -> Dictionary:
+	return {"title": title, "detail": detail, "value": value, "colour": colour, "action": action, "kind": kind}
 
 
 # ------------------------------------------------------------------ orders (inside the Police app)
@@ -251,11 +225,8 @@ func back(mode: String) -> String:
 	return "orders" if mode == "orders_pick" else "home"
 
 
-func fill(entry: Dictionary, mode: String) -> void:
-	var ui = entry["ui"]
-	var list: VBoxContainer = entry["list"]
-	var status: Label = entry["status"]
-	(entry["title"] as Label).text = "ORDERS"
+## The Police app's "orders*" screens, in the shape of its own screen().
+func screen(mode: String) -> Dictionary:
 	var now := Time.get_ticks_msec()
 	if now - int(_asked_ms.get("police", -100000)) >= STATE_EVERY_MS:
 		_asked_ms["police"] = now
@@ -263,45 +234,52 @@ func fill(entry: Dictionary, mode: String) -> void:
 	var state: Dictionary = _state.get("police", {})
 	var orders: Dictionary = state.get("orders", {})
 	if orders.is_empty():
-		status.text = hood.t("Go on duty to give orders. Only ranks above the lowest give them.")
-		return
+		return {"title": hood.t("Give orders"), "rows": [{"style": "para",
+			"title": hood.t("Go on duty to give orders. Only ranks above the lowest give them.")}]}
 	if mode == "orders_pick" and not _order_kind.is_empty():
-		_fill_pick(ui, list, status, orders)
-		return
-	status.text = hood.t("Pick the job to give.")
+		return _pick_screen(orders)
+	var entries: Array = []
 	for row: Variant in state.get("kinds", []):
-		if not row is Dictionary:
-			continue
-		var kind: Dictionary = row
-		var id := String(kind.get("id", ""))
-		list.add_child(_Row.make(ui, GLYPHS.get(id, &"jobs"), hood.t(String(kind.get("name", id))),
-			hood.t(String(kind.get("blurb", ""))), hood.t("PICK"), CHIP_YELLOW, _pick_kind.bind(kind)))
+		if row is Dictionary:
+			var id := String((row as Dictionary).get("id", ""))
+			entries.append({"id": id, "title": hood.t(String((row as Dictionary).get("name", id))), "press": _pick_kind.bind(row)})
+	return {"title": hood.t("Give orders"), "rows": [{"style": "para", "title": hood.t("Which job?")},
+		{"grid": entries, "columns": 2}]}
 
 
-func _fill_pick(ui, list: VBoxContainer, status: Label, orders: Dictionary) -> void:
+## Who gets the job: fireteams and officers, then Send.
+func _pick_screen(orders: Dictionary) -> Dictionary:
 	var most := int(orders.get("max", 4))
 	var count := _order_count(orders)
-	status.text = hood.t("%s: pick up to %d officers. %d picked.") % [hood.t(String(_order_kind.get("name", ""))), most,
-		count]
-	list.add_child(_Row.make(ui, &"jobs", hood.t("Send orders"), hood.t("They get it like a dispatch, with a map marker"),
-		hood.t("SEND"), CHIP_GOOD if count > 0 else CHIP_GREY, _send if count > 0 else Callable()))
+	var out: Array = [{"style": "button", "id": "SendOrders", "title": hood.t("Send orders (%d of %d)") % [count, most], "action": _send}
+		if count > 0 else {"style": "para", "title": hood.t("Pick up to %d officers.") % most}]
+	var who: Array = []
 	for t: Dictionary in (orders.get("teams", []) as Array):
 		var id := String(t.get("id", ""))
 		var on := _order_teams.has(id)
-		var sub: String = hood.t("%s on duty: %s") % [str(int(t.get("size", 0))), String(t.get("names", ""))]
+		var line: String = hood.t("%d on duty: %s") % [int(t.get("size", 0)), String(t.get("names", ""))]
 		if not bool(t.get("free", true)):
-			sub = hood.t("Not all free. %s") % sub
-		list.add_child(_Row.make(ui, &"person", hood.t("Fireteam %s") % String(t.get("name", "")), sub,
-			hood.t("ON") if on else hood.t("OFF"), CHIP_GOOD if on else CHIP_BAD, _toggle_team.bind(id)))
+			line = hood.t("Not all free. %s") % line
+		var r := _r(hood.t("Fireteam %s") % String(t.get("name", "")), line, hood.t("Picked") if on else "", CHIP_GOOD,
+			_toggle_team.bind(id), "team")
+		r["group"] = hood.t("Fireteams")
+		who.append(r)
 	for o: Dictionary in (orders.get("officers", []) as Array):
 		var card := String(o.get("card", ""))
-		if not bool(o.get("free", false)):
-			list.add_child(_Row.make(ui, &"person", String(o.get("name", "?")),
-				hood.t("%s, busy") % hood.t(String(o.get("rank_name", ""))), hood.t("BUSY"), CHIP_GREY, Callable()))
-			continue
-		var on := _order_cards.has(card)
-		list.add_child(_Row.make(ui, &"person", String(o.get("name", "?")), hood.t(String(o.get("rank_name", ""))),
-			hood.t("ON") if on else hood.t("OFF"), CHIP_GOOD if on else CHIP_BAD, _toggle_card.bind(card)))
+		var rank: String = hood.t(String(o.get("rank_name", "")))
+		var free := bool(o.get("free", false))
+		var on := free and _order_cards.has(card)
+		var value: String = hood.t("Picked") if on else (rank if free else hood.t("Busy"))
+		var r := _r(String(o.get("name", "?")), "" if free else rank, value, CHIP_GOOD if on else PhoneWindow.DIM,
+			_toggle_card.bind(card) if free else Callable(), "officer")
+		r["group"] = rank
+		who.append(r)
+	var police := _police()
+	if who.is_empty():
+		out.append({"style": "para", "title": hood.t("Nobody below you is on duty.")})
+	else:
+		out.append_array(police.call(&"_grouped", who) if police != null else who)
+	return {"title": hood.t(String(_order_kind.get("name", "Give orders"))), "rows": out}
 
 
 ## Officers picked, a fireteam counting as its members on duty.

@@ -18,7 +18,7 @@ extends Node
 ## Message shapes:
 ## - stash_open {app?} -> stash_contents {holder, owned, level, max_level, slots, setup_slots, columns, price, open?,
 ##   rows: [{index, id, name, count, missing, wear}]} or {closed: true, away}
-## - stash_take {index, count}
+## - stash_take {index, count}, or {coin}: the wallet in that coin's slot (J87)
 ## - stash_put {slot, id, count}: count 0 = the whole stack
 ## - stash_buy {to}: 0 sets it up, level + 1 grows it
 ##
@@ -167,6 +167,7 @@ func _refresh() -> void:
 		_add_slot(grid, row, _stash_click.bind(row))
 	_box.add_child(_scroll(grid, 230))
 	_box.add_child(hood.ui.rule())
+	_add_wallets()
 	_box.add_child(hood.ui.text("Your pockets. Click a slot to put it in the stash.", true))
 	var pockets := _grid()
 	for row: Dictionary in _pocket_rows():
@@ -183,6 +184,38 @@ func _refresh() -> void:
 	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_box.add_child(footer)
 	InputHints.show_in(footer, FOOTER)
+
+
+## J87: three slots for crypto wallets, one per coin in its own frame (parts/crypto_wallets.gd frame_style): a click
+## takes the wallet out; a wallet clicked in your pockets goes to its slot.
+func _add_wallets() -> void:
+	var slots: Array = _data.get("wallets", []) if _data.get("wallets") is Array else []
+	var part = Engine.get_meta(&"hood_rp_wallets") if Engine.has_meta(&"hood_rp_wallets") else null
+	if slots.is_empty() or part == null:
+		return
+	_box.add_child(hood.ui.text("Crypto wallets", true))
+	var line := HBoxContainer.new()
+	line.alignment = BoxContainer.ALIGNMENT_CENTER
+	line.add_theme_constant_override("separation", 14)
+	for w: Variant in slots:
+		if not w is Dictionary:
+			continue
+		var coin := String((w as Dictionary).get("coin", ""))
+		var frame := PanelContainer.new()
+		frame.name = "WalletSlot_" + coin
+		frame.add_theme_stylebox_override("panel", part.frame_style(coin, 4))
+		line.add_child(frame)
+		var row: Dictionary = (w as Dictionary).duplicate()
+		if row.has("id"):
+			row["count"] = 1
+		_add_slot(frame, row, _wallet_click.bind(coin))
+	_box.add_child(line)
+	_box.add_child(hood.ui.rule())
+
+
+func _wallet_click(button: int, coin: String) -> void:
+	if button == MOUSE_BUTTON_LEFT:
+		net.request("stash_take", {"coin": coin})
 
 
 ## A line of text and a button that asks stash_buy {to}.
@@ -215,7 +248,7 @@ func _grid() -> GridContainer:
 	return grid
 
 
-func _add_slot(grid: GridContainer, row: Dictionary, on_click: Callable) -> void:
+func _add_slot(grid: Container, row: Dictionary, on_click: Callable) -> void:
 	var slot := _scene.instantiate() as InventorySlot if _scene != null else null
 	if slot == null:
 		return
@@ -229,7 +262,7 @@ func _add_slot(grid: GridContainer, row: Dictionary, on_click: Callable) -> void
 		fill.call()
 	else:
 		slot.ready.connect(fill, CONNECT_ONE_SHOT)
-	if not row.is_empty():
+	if not row.is_empty() and (not row.has("coin") or row.has("id")):
 		slot.clicked.connect(func(_index: int, button: int) -> void: on_click.call(button))
 	slot.mouse_entered.connect(func() -> void: _show_detail(row))
 
@@ -254,6 +287,10 @@ func _show_detail(row: Dictionary) -> void:
 		_detail.text = " "
 		return
 	var item_name := String(row.get("name", row.get("id", "?")))
+	if row.has("coin"):
+		_detail.text = "%s: %s. Click to take." % [item_name, String(row.get("text", ""))] if row.has("id") \
+			else "%s slot, empty" % item_name
+		return
 	if bool(row.get("missing", false)):
 		_detail.text = "%s x%d: its mod is not installed on this server, so it stays here." % [item_name,
 			int(row.get("count", 0))]

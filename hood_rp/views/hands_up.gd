@@ -48,12 +48,13 @@ const FROZEN := [&"move_forward", &"move_back", &"move_left", &"move_right", &"j
 	&"build_destroy_mode", &"toggle_map", &"hotbar_1", &"hotbar_2", &"hotbar_3", &"hotbar_4", &"hotbar_5",
 	&"hotbar_6", &"use_item", &"alt_use_item", &"skate_flip", &"ping", &"hotbar_next", &"hotbar_prev",
 	&"car_radio_next", &"car_radio_prev", &"drive_gas", &"drive_brake"]
-## Our own keys (parts/binds.gd) that go quiet too. Voice, radio, hands up, report and admin stay.
-const FROZEN_OURS := [&"hood_rp_interact", &"hood_rp_vault", &"hood_rp_id_card", &"hood_rp_door_lock",
-	&"hood_rp_case_open"]
+## Our own keys (parts/binds.gd) that go quiet too, the Z ring and lean with them (J98). Voice, radio, hands up, the
+## F5 menu, report and admin stay.
+const FROZEN_OURS := [&"hood_rp_quick", &"hood_rp_lean_left", &"hood_rp_lean_right", &"hood_rp_id_card", &"hood_rp_door_lock",
+	&"hood_rp_case_open", &"hood_rp_phone_search"]
 ## The game's actions that go quiet while your hands are up (walk only, no weapons, items or phone). Moving, looking,
 ## E (doors; the server refuses car seats) and the camera stay.
-const WALK_ONLY := [&"sprint", &"jump", &"crouch", &"reload", &"toggle_phone", &"holster_weapon", &"drag_body",
+const WALK_ONLY := [&"sprint", &"jump", &"crouch", &"reload", &"toggle_phone", &"hood_rp_phone_search", &"holster_weapon", &"drag_body",
 	&"use_item", &"alt_use_item", &"drop_item", &"toggle_build", &"build_rotate", &"build_destroy_mode", &"hotbar_1",
 	&"hotbar_2", &"hotbar_3", &"hotbar_4", &"hotbar_5", &"hotbar_6", &"hotbar_next", &"hotbar_prev", &"skate_flip"]
 const CLOSE_WINDOWS := [&"phone", &"inventory"]

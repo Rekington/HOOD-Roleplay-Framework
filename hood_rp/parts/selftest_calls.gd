@@ -16,8 +16,9 @@ extends Node
 ##   call_self_refused  call_state gives the number in our hand; dialing it is refused with code "self".
 ##   call_no_answer     dialing 555-0000 (never issued: numbers start at 555-0100) answers code "out".
 ##   call_states        dialing the server's test line 555-0099 rings (role caller), is answered by itself within
-##                      8 s, the answer says we are in the call's voice channel (routed), 10 test packets come back by
-##                      the voice echo with the CALL bit, hanging up ends it (code hung_up) and call_state is idle
+##                      8 s, the answer says we are in the call's voice channel (routed), every one of 30 test packets
+##                      that comes back by the voice echo has the CALL bit (some get lost on the way: the loss is in
+##                      the detail, only none at all fails), hanging up ends it (code hung_up) and call_state is idle
 ##                      again, not routed. Packets sent after the hang up are counted in data (call_bit_after): 0 once
 ##                      the voice echo follows the call instead of the file's "call" flag.
 ##   call_contacts_sections  Contacts' home screen (views/contacts.gd home_rows) starts with the five sections in
@@ -46,8 +47,8 @@ const TEST_NUMBER := "555-0099"       # modules/calls.gd TEST_NUMBER
 const CODEC_TEST := 255
 const ROUTE_CALL := 4
 const ROUTE_ECHO_TEST := 8
-const SEND := 10
-const NEED_BACK := 8
+const SEND := 30          # some get lost on the way: the CALL mark is judged on the ones that came back
+const SEND_AFTER := 10    # after the hang up
 const PAYLOAD := 200
 const GAP := 0.35                     # between call requests (the server takes one per 250 ms)
 
@@ -196,13 +197,17 @@ func _check_states() -> Dictionary:
 		voice.call(&"test_send", _next_seq(), _pattern(PAYLOAD))
 		await _wait(0.1)
 	await _wait(1.0)
-	var with_call := _count_call(first, SEND)
+	var back := _count_back(first, SEND, ROUTE_ECHO_TEST)
+	var with_call := _count_back(first, SEND, ROUTE_ECHO_TEST | ROUTE_CALL)
+	var loss := "%d of %d packets lost" % [SEND - back, SEND]
 	data["sent"] = SEND
-	data["back"] = _echoes.size()
+	data["back"] = back
 	data["call_bit"] = with_call
-	if with_call < NEED_BACK:
-		problems.append("only %d of %d echoed packets carried the CALL bit (need %d; the server's voice_test.json "
-			% [with_call, SEND, NEED_BACK] + "needs \"call\": true)")
+	if back == 0:
+		problems.append("no test packet came back, so the CALL bit can't be judged (%s)" % loss)
+	elif with_call < back:
+		problems.append("only %d of the %d packets that came back carried the CALL bit (%s; the server's voice_test.json "
+			% [with_call, back, loss] + "needs \"call\": true)")
 	await _wait(GAP)
 	var ended := await _hang_up(id)
 	data["hang_up"] = ended
@@ -217,14 +222,14 @@ func _check_states() -> Dictionary:
 			idle.get("state", "nothing"), idle.get("routed", "?")])
 	_echoes.clear()
 	first = _seq
-	for _i in SEND:
+	for _i in SEND_AFTER:
 		voice.call(&"test_send", _next_seq(), _pattern(PAYLOAD))
 		await _wait(0.1)
 	await _wait(1.0)
-	data["call_bit_after"] = _count_call(first, SEND)
+	data["call_bit_after"] = _count_back(first, SEND_AFTER, ROUTE_ECHO_TEST | ROUTE_CALL)
 	if not problems.is_empty():
 		return _fail("; ".join(problems), data)
-	return _pass("rang, answered, %d of %d packets routed CALL by echo, ended on hang up" % [with_call, SEND], data)
+	return _pass("rang, answered, all %d packets that came back routed CALL, ended on hang up; %s" % [back, loss], data)
 
 
 func _check_sections() -> Dictionary:
@@ -235,8 +240,8 @@ func _check_sections() -> Dictionary:
 		return _fail("the Contacts view (views/contacts.gd) is missing or has no home_rows()")
 	var rows: Array = contacts.call(&"home_rows")
 	var data := {"rows": rows}
-	# G9 puts the SNAP PHONE row above the sections on purpose (views/contacts.gd _this_phone_row)
-	if not rows.is_empty() and String(rows[0]) == "SNAP PHONE":
+	# G9 puts the Snap phone row above the sections on purpose (views/contacts.gd _this_phone_row)
+	if not rows.is_empty() and String(rows[0]).to_lower() == "snap phone":
 		rows = rows.slice(1)
 	if rows.size() < SECTION_TITLES.size():
 		return _fail("Contacts drew %d rows, expected the %d sections first" % [rows.size(), SECTION_TITLES.size()], data)
@@ -534,15 +539,14 @@ func _on_echo(_speaker: int, seq: int, _codec: int, route: int, _payload: Packed
 	_echoes.append({"seq": seq, "route": route})
 
 
-## Echoes of the packets [first, first + count) that carried CALL and ECHO_TEST.
-func _count_call(first: int, count: int) -> int:
-	var n := 0
+## How many of the packets [first, first + count) came back with all of these route bits (a packet counts once).
+func _count_back(first: int, count: int, bits: int) -> int:
+	var seen := {}
 	for e: Dictionary in _echoes:
 		var at := (int(e["seq"]) - first) & 0xFFFF
-		var route := int(e["route"])
-		if at < count and (route & ROUTE_CALL) != 0 and (route & ROUTE_ECHO_TEST) != 0:
-			n += 1
-	return n
+		if at < count and (int(e["route"]) & bits) == bits:
+			seen[at] = true
+	return seen.size()
 
 
 func _next_seq() -> int:

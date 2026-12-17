@@ -1,6 +1,8 @@
 extends Node
 ## Text messages on the phone (feature switch `messages`), between phone numbers: the inbox, one conversation, a
-## screen to start a new one, saving a number as a contact, and My phone (your number, snapping the phone). The
+## screen to start a new one, saving a number as a contact, and My phone (snapping the phone, getting your own), which only
+## Contacts' Snap phone row opens. Built from the phone kit (views/phone_row.gd, docs/phone_kit.md, J55). The phone's number
+## is on the strip at the top of every screen (views/phone_frame.gd), so it is nowhere in here. The
 ## server (hood_rp_server modules/texts.gd and modules/phones.gd) checks and stores everything; this only shows and
 ## asks. See docs/texts.md and docs/phones.md.
 ##
@@ -40,22 +42,21 @@ const FEATURE := "messages"
 const BODY_MAX := 280            # the server's limit (modules/texts.gd BODY_MAX)
 const TO_MAX := 41               # a number, or "First Last" at the characters module's 20 + 1 + 20
 const CONTACT_NAME_MAX := 24     # modules/texts.gd CONTACT_NAME_MAX
-const SHOWN_MAX := 120           # characters of a long draft shown in the box (the end of it)
+const BOX_LINES := 4             # of a long draft the box shows this many lines: the end of it
+const SEND_W := 84.0             # the Send button, right of the box
 const CARET_EVERY := 0.5
 const CHIP_NEW := Color(0.36, 0.86, 0.46)
-const CHIP_TIME := Color(0.45, 0.45, 0.42)
-const CHIP_ONLINE := Color(0.98, 0.80, 0.16)
-const CHIP_BAD := Color(0.93, 0.36, 0.30)
-const BUBBLE_MINE := Color(0.92, 0.92, 0.86)
-const BUBBLE_THEIRS := Color(0.0, 0.0, 0.0)
+const CHIP_TIME := Color(0.62, 0.62, 0.58)
+const CHIP_WHITE := Color(0.93, 0.92, 0.86)
+const CHIP_BAD := Color(0.86, 0.33, 0.30)
 
 var hood
 var net: Node
 var _Row: GDScript
-var _pages: Array[Dictionary] = []   # per built phone: {page, ui, list, scroll, status, title, compose, box, shown, send, count}
+var _Contacts: GDScript              # views/contacts.gd, for the message bubble both draw
+var _pages: Array[Dictionary] = []   # per built phone: {page, ui, list, scroll, status, status_box, head, compose, box, shown, send, count}
 var _mode := "inbox"                 # "inbox", "thread", "new", "save" or "phone"
 var _threads: Array = []             # from text_threads
-var _line := ""                      # this phone's number, from text_threads
 var _thread := {}                    # from text_thread: {with, name, saved, msgs, blocked, out}
 var _contacts: Array = []            # from text_contacts: [{number, name, out}]
 var _phone := {}                     # from phone_info
@@ -72,7 +73,9 @@ var _inbox_rows: Array[String] = []  # titles drawn in the inbox last (inbox_row
 func setup(api, net_in: Node) -> void:
 	hood = api
 	net = net_in
-	_Row = load((get_script() as Script).resource_path.get_base_dir().path_join("phone_row.gd"))
+	var dir := (get_script() as Script).resource_path.get_base_dir()
+	_Row = load(dir.path_join("phone_row.gd"))
+	_Contacts = load(dir.path_join("contacts.gd"))
 	Engine.set_meta(&"hood_rp_texts", self)
 	var added: bool = hood.phone.add_app({
 		"id": APP_ID,
@@ -124,7 +127,7 @@ func open_thread(_phone_window, who: String) -> void:
 	_open_with(who)
 
 
-## Open the phone straight on My phone (your number, Snap). views/contacts.gd THIS PHONE row: it calls the
+## Open the phone straight on My phone (snapping it, or getting your own). views/contacts.gd Snap phone row: it calls the
 ## layout's came_from first (first: true), so Back returns to Contacts.
 func open_my_phone(_phone_window = null) -> void:
 	_my_phone()
@@ -148,49 +151,67 @@ func inbox_rows() -> Array[String]:
 # ------------------------------------------------------------------ phone hooks
 
 func _build(page: VBoxContainer, ui) -> void:
-	var title: Control = ui.title("TEXTS")
-	page.add_child(title)
-	var status: Label = ui.phone._mono_label("", 13, PhoneWindow.FG)
-	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	page.add_child(ui.padded(status, 10, 0, 10, 6))
-	var list: VBoxContainer = _Row.list(ui, page)
+	var top: Control = _Row.header(hood.t("Messages"))
+	page.add_child(top)
+	var status_box := _sides()
+	status_box.name = "Status"
+	status_box.add_theme_constant_override("margin_top", int(_Row.ROW_GAP))
+	status_box.visible = false
+	var status: Label = _Row.para("", PhoneWindow.FG, true)
+	status_box.add_child(status)
+	page.add_child(status_box)
+	var list: VBoxContainer = _Row.column(_Row.list(ui, page))
 	var scroll := list.get_parent().get_parent() as ScrollContainer   # list <- margin <- scroll (api/phone.gd `list`)
-	# the text box: the game's chat field look (hud_chat.gd `_build`) in a phone box; tapping it starts typing
-	var compose := VBoxContainer.new()
-	compose.add_theme_constant_override("separation", 4)
+	# the text box and Send beside it; tapping the box starts typing
+	var compose := _sides()
+	compose.name = "Compose"
+	compose.add_theme_constant_override("margin_top", int(_Row.ROW_GAP))
+	compose.add_theme_constant_override("margin_bottom", int(_Row.ROW_GAP))
+	var col := VBoxContainer.new()
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_theme_constant_override("separation", 0)
+	compose.add_child(col)
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", int(_Row.GAP))
+	col.add_child(row)
 	var box := PanelContainer.new()
+	box.name = "Box"
 	box.mouse_filter = Control.MOUSE_FILTER_STOP
 	box.mouse_default_cursor_shape = Control.CURSOR_IBEAM
-	var shown := Label.new()
-	shown.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	shown.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	shown.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	shown.max_lines_visible = 4
-	shown.add_theme_font_override("font", UIThemeClassic.font_body())
-	shown.add_theme_font_size_override("font_size", UIThemeClassic.FONT_SM + 1)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var shown: Label = _Row.para("")
+	shown.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	box.add_child(shown)
 	box.gui_input.connect(func(event: InputEvent) -> void:
 		var mb := event as InputEventMouseButton
 		if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
 			_start_typing()
 			box.accept_event())
-	compose.add_child(box)
-	var row := HBoxContainer.new()
-	var count: Label = ui.phone._mono_label("", 11, PhoneWindow.DIM)
-	count.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	count.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(count)
-	var send: Button = ui.button("Send", _submit)
+	row.add_child(box)
+	var send: Button = _Row.action(hood.t("Send"), _submit)
+	send.name = "Send"
+	send.custom_minimum_size = Vector2(SEND_W, _Row.BUTTON_H)
+	send.size_flags_horizontal = Control.SIZE_SHRINK_END
 	row.add_child(send)
-	compose.add_child(row)
-	page.add_child(ui.padded(compose, 10, 4, 10, 0))
+	var count: Label = _Row.number_label("", _Row.META, PhoneWindow.DIM)
+	count.name = "Count"
+	col.add_child(count)
+	page.add_child(compose)
 	page.add_child(_Row.back_hint(ui))
-	var entry := {"page": page, "ui": ui, "list": list, "scroll": scroll, "status": status, "title": title.get_child(0),
-		"compose": compose, "box": box, "shown": shown, "send": send, "count": count}
+	var entry := {"page": page, "ui": ui, "list": list, "scroll": scroll, "status": status, "status_box": status_box,
+		"head": top, "compose": compose, "box": box, "shown": shown, "send": send, "count": count}
 	_pages.append(entry)
 	_fill(entry)
+
+
+## A box on the kit's side margins.
+func _sides() -> MarginContainer:
+	var box := MarginContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for side: String in ["margin_left", "margin_right"]:
+		box.add_theme_constant_override(side, int(_Row.MARGIN))
+	return box
 
 
 func _on_open(_page: Control, _phone_window) -> void:
@@ -237,7 +258,6 @@ func _on_active_changed(_on: bool) -> void:
 	_thread = {}
 	_contacts = []
 	_phone = {}
-	_line = ""
 	_unread = 0
 	_stop_typing()
 	_refresh()
@@ -343,33 +363,39 @@ func _process(delta: float) -> void:
 ## Redraw only the box and the counter (no list rebuild while typing).
 func _show_draft() -> void:
 	var typing := _typing()
-	var placeholder := _placeholder()
+	var text := _draft_end(_draft)
 	for entry: Dictionary in _pages:
 		if not is_instance_valid(entry.get("shown")):
 			continue
 		var shown: Label = entry["shown"]
-		var box: PanelContainer = entry["box"]
-		var text := _draft if _draft.length() <= SHOWN_MAX else "..." + _draft.right(SHOWN_MAX - 3)
-		if text == "" and not typing:
-			shown.text = placeholder
-			shown.add_theme_color_override("font_color", UIThemeClassic.TEXT_MUTED)
-		else:
-			shown.text = text + ("|" if typing and _caret else " ")
-			shown.add_theme_color_override("font_color", Color.WHITE)
-		box.add_theme_stylebox_override("panel", UIThemeClassic.flat(Color(0, 0, 0, 0.22),
-			Color(1, 1, 1, 0.55) if typing else Color(1, 1, 1, 0.16), 1, 6, 3, false))
-		if is_instance_valid(entry.get("count")):
-			(entry["count"] as Label).text = "%d/%d" % [_draft.length(), BODY_MAX] if _mode == "thread" else (
-				hood.t("Enter: OK, Esc: stop typing") if typing else "")
+		var empty: bool = text == "" and not typing
+		shown.text = _placeholder() if empty else text + ("|" if typing and _caret else " ")
+		shown.add_theme_color_override("font_color", PhoneWindow.DIM if empty else PhoneWindow.FG)
+		(entry["box"] as PanelContainer).add_theme_stylebox_override("panel",
+			_Row.frame_box(PhoneWindow.BG, PhoneWindow.FG if typing else PhoneWindow.OUTLINE, _Row.BORDER))
+		var count: Label = entry["count"]
+		count.text = "%d/%d" % [_draft.length(), BODY_MAX] if _mode == "thread" else String(hood.t("Esc stops typing"))
+		count.visible = typing or (_mode == "thread" and _draft != "")
+
+
+## The end of a long draft that fits the box's lines, "..." before it.
+func _draft_end(text: String) -> String:
+	var width: float = _Row.SCREEN_W - _Row.MARGIN * 2.0 - _Row.GAP - SEND_W - _Row.PAD_X * 2.0
+	if _Row.text_lines(text + "|", _Row.TEXT, width) <= BOX_LINES:
+		return text
+	var from := 0
+	while from < text.length() and _Row.text_lines("..." + text.substr(from) + "|", _Row.TEXT, width) > BOX_LINES:
+		from += 8
+	return "..." + text.substr(from)
 
 
 func _placeholder() -> String:
 	match _mode:
 		"new":
-			return hood.t("Tap here: a number (555-0142) or a name")
+			return hood.t("A number or a name")
 		"save":
-			return hood.t("Tap here: a name for this number")
-	return hood.t("Tap here to write a text...")
+			return hood.t("A name for it")
+	return hood.t("Write a text")
 
 
 # ------------------------------------------------------------------ server answers
@@ -379,7 +405,6 @@ func _on_threads(data: Variant) -> void:
 		return
 	var rows: Variant = (data as Dictionary).get("threads", [])
 	_threads = (rows as Array).filter(func(r) -> bool: return r is Dictionary) if rows is Array else []
-	_line = String((data as Dictionary).get("line", _line))
 	_set_unread(int((data as Dictionary).get("unread", _unread)))
 	if _mode == "inbox":
 		_refresh()
@@ -425,7 +450,6 @@ func _on_result(data: Variant) -> void:
 			_notify(_status, 2)   # UIManager.ToastKind.WARN
 		if bool(d.get("no_phone", false)):
 			_threads = []
-			_line = ""
 		if _mode == "thread" and not _thread.is_empty():
 			_refresh_status()
 		else:
@@ -499,7 +523,6 @@ func _on_phone_result(data: Variant) -> void:
 	_status = String((data as Dictionary).get("reason", ""))
 	if bool((data as Dictionary).get("ok", false)):
 		_threads = []
-		_line = ""
 		_thread = {}
 		_mode = "inbox"   # the phone is gone: parts/phone_item.gd closes the phone menu
 	else:
@@ -620,7 +643,28 @@ func _refresh() -> void:
 func _refresh_status() -> void:
 	for entry: Dictionary in _pages:
 		if is_instance_valid(entry["status"]):
-			(entry["status"] as Label).text = _status
+			_say(entry, _status)
+
+
+## The line under the header: what just happened. Not there when there is nothing to say.
+func _say(entry: Dictionary, text: String) -> void:
+	(entry["status"] as Label).text = text
+	(entry["status_box"] as Control).visible = text != ""
+
+
+## One row of the kit on this page.
+func _put(entry: Dictionary, title: String, value := "", colour := CHIP_WHITE, press := Callable(), detail := "") -> void:
+	(entry["list"] as VBoxContainer).add_child(_Row.row(title, value, colour, press, detail))
+
+
+## One full width button of the kit on this page.
+func _act(entry: Dictionary, text: String, press: Callable, colour := CHIP_WHITE) -> void:
+	(entry["list"] as VBoxContainer).add_child(_Row.action(text, press, colour))
+
+
+## A line of plain dim text on this page.
+func _note(entry: Dictionary, text: String) -> void:
+	(entry["list"] as VBoxContainer).add_child(_Row.para(text, PhoneWindow.DIM))
 
 
 func _page_visible() -> bool:
@@ -635,97 +679,91 @@ func _fill(entry: Dictionary) -> void:
 	for child: Node in list.get_children():
 		list.remove_child(child)
 		child.queue_free()
-	var status: Label = entry["status"]
-	var title: Label = entry["title"]
 	var compose: Control = entry["compose"]
-	title.text = "TEXTS"
+	var head: String = hood.t("Messages")
+	var send: String = hood.t("Send")
 	if not net.feature_on(FEATURE):
 		compose.visible = false
-		status.text = hood.t("Text messages are off on this server.")
+		_Row.set_header(entry["head"], head)
+		_say(entry, hood.t("Text messages are off on this server."))
 		_stop_typing()
 		return
+	var say := _status
 	match _mode:
 		"thread":
-			title.text = String(_thread.get("name", "")).to_upper()
+			head = String(_thread.get("name", ""))
 			var number := String(_thread.get("with", ""))
-			status.text = _status if _status != "" else (number if number != String(_thread.get("name", "")) else "")
+			if say == "" and number != head:
+				say = number
 			_fill_thread(entry)
 		"new":
-			title.text = "NEW TEXT"
-			status.text = _status if _status != "" else hood.t("Pick a contact, or type a number or a name.")
+			head = hood.t("New text")
+			send = hood.t("Open")
 			_fill_new(entry)
 		"save":
-			title.text = "SAVE CONTACT"
-			status.text = _status if _status != "" else hood.t("Save %s as:") % String(_thread.get("with", ""))
+			head = hood.t("Save contact")
+			send = hood.t("Save")
+			if say == "":
+				say = String(_thread.get("with", ""))
 			_fill_save(entry)
 		"phone":
-			title.text = "MY PHONE"
-			status.text = _status
+			head = hood.t("My phone")
 			_fill_phone(entry)
 		_:
-			var head: String = hood.t("Your number: %s") % _line if _line != "" else hood.t("Your texts.")
-			if _unread > 0:
-				head += "  " + hood.t("%d unread.") % _unread
-			status.text = _status if _status != "" else head
 			_fill_inbox(entry)
+	_Row.set_header(entry["head"], head)
+	_say(entry, say)
+	(((entry["send"] as Button).get_node(^"Title")) as Label).text = send
 	var has_box := _has_box()
 	# set only when it changes: hiding the row each redraw would flicker it
 	if compose.visible != has_box:
 		compose.visible = has_box
 	if not has_box and _typing():
 		_stop_typing()
-	match _mode:
-		"new":
-			(entry["send"] as Button).text = hood.t("Open")
-		"save":
-			(entry["send"] as Button).text = hood.t("Save")
-		_:
-			(entry["send"] as Button).text = hood.t("Send")
 	_show_draft()
 
 
-## The inbox: New text, My phone, then one row per conversation, newest first.
+## The inbox: New text, then one row per conversation, newest first.
 func _fill_inbox(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var list: VBoxContainer = entry["list"]
-	list.add_child(_Row.make(ui, &"contact", hood.t("New text"), hood.t("To a number or a contact"), "+", CHIP_ONLINE,
-		_new_text))
-	list.add_child(_Row.make(ui, &"contact", hood.t("My phone"), hood.t("Your number, snap this phone"),
-		_line if _line != "" else "###", CHIP_TIME, _my_phone))
-	_inbox_rows = [hood.t("New text"), hood.t("My phone")]
-	var shown := 0
+	_act(entry, hood.t("New text"), _new_text)
+	_inbox_rows = [hood.t("New text")]
 	for row: Dictionary in _threads:
 		if String(row.get("with", "")) == KASTEL_LINE:
 			continue   # Contacts > KASTEL Network
 		var last: Dictionary = row.get("last", {}) if row.get("last") is Dictionary else {}
-		var line := String(last.get("body", ""))
+		var text := String(last.get("body", ""))
 		if bool(last.get("mine", false)):
-			line = hood.t("You: %s") % line
+			text = hood.t("You: %s") % text
 		var unread := int(row.get("unread", 0))
-		var chip: String = hood.t("%d NEW") % unread if unread > 0 else _clock(int(last.get("gt", 0)))
-		var color := CHIP_NEW if unread > 0 else CHIP_TIME
+		var value: String = hood.t("%d new") % unread if unread > 0 else _clock(int(last.get("gt", 0)))
+		var colour := CHIP_NEW if unread > 0 else CHIP_TIME
 		if bool(row.get("out", false)):
-			chip = hood.t("OFF")
-			color = CHIP_BAD
-		list.add_child(_Row.make(ui, &"messages", String(row.get("name", "?")), line, chip, color,
-			_open_with.bind(String(row.get("with", "")))))
+			value = hood.t("Out of service")
+			colour = CHIP_BAD
+		_put(entry, String(row.get("name", "?")), value, colour, _open_with.bind(String(row.get("with", ""))), _one_line(text))
 		_inbox_rows.append(String(row.get("name", "?")))
-		shown += 1
-	if shown == 0:
-		var none: Label = ui.label(hood.t("No texts yet."), 14, true)
-		none.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		list.add_child(none)
+	if _inbox_rows.size() == 1:
+		_note(entry, hood.t("No texts yet."))
+
+
+## The start of a text, as much as one line of a row holds: the whole of it is one tap away.
+func _one_line(text: String) -> String:
+	var width: float = _Row.CONTENT_W - _Row.PAD_X * 2.0
+	if _Row.text_width(text, _Row.TEXT) <= width:
+		return text
+	var out := text
+	while out != "" and _Row.text_width(out + "...", _Row.TEXT) > width:
+		out = out.left(-1)
+	return out.strip_edges() + "..."
 
 
 ## Someone to text: this phone's contacts, then (while intros are off) everyone in the city.
 func _fill_new(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var list: VBoxContainer = entry["list"]
 	for row: Dictionary in _contacts:
 		var out := bool(row.get("out", false))
-		list.add_child(_Row.make(ui, &"person", String(row.get("name", "")), String(row.get("number", "")),
-			hood.t("OFF") if out else hood.t("TEXT"), CHIP_BAD if out else CHIP_ONLINE,
-			_open_with.bind(String(row.get("number", "")))))
+		var number := String(row.get("number", ""))
+		_put(entry, String(row.get("name", "")), hood.t("Out of service") if out else number, CHIP_BAD if out else CHIP_TIME,
+			_open_with.bind(number))
 	var people: Array = []
 	if not net.feature_on("intros"):
 		var names: Variant = net.shared("names", {})
@@ -736,110 +774,78 @@ func _fill_new(entry: Dictionary) -> void:
 					people.append(String((names as Dictionary)[peer]))
 		people.sort()
 	for person: String in people:
-		list.add_child(_Row.make(ui, &"person", person, hood.t("In the city now"), hood.t("TEXT"), CHIP_ONLINE,
-			_open_with.bind(person)))
+		_put(entry, person, "", CHIP_TIME, _open_with.bind(person))
 	if _contacts.is_empty() and people.is_empty():
-		var none: Label = ui.label(hood.t("No contacts yet. Type a number below."), 13, true)
-		none.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		list.add_child(none)
+		_note(entry, hood.t("No contacts yet. Type a number below."))
 
 
 func _fill_save(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var list: VBoxContainer = entry["list"]
 	if bool(_thread.get("saved", false)):
-		list.add_child(ui.button(hood.t("Forget this contact"), _forget_contact))
+		_act(entry, hood.t("Forget this contact"), _forget_contact, CHIP_BAD)
 
 
-## My phone: the number of the phone in your hand, your own number (### once snapped), and Snap.
+## My phone: what the strip can't say (no service, whose phone it is, your own number when it is another one or ###), Snap,
+## and getting your own phone.
 func _fill_phone(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var list: VBoxContainer = entry["list"]
 	if _phone.is_empty():
-		list.add_child(ui.label(hood.t("Checking..."), 13, true))
+		_note(entry, hood.t("Checking..."))
 		return
 	var in_hand := String(_phone.get("in_hand", ""))
 	var own := String(_phone.get("own", ""))
-	list.add_child(ui.big(in_hand if in_hand != "" else hood.t("NO SERVICE")))
-	var note: Label = ui.label(hood.t("This phone's number.") if in_hand != "" else hood.t("This phone has no service."), 13, true)
-	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	list.add_child(note)
 	var is_mine := bool(_phone.get("mine", true))
+	if in_hand == "":
+		_put(entry, hood.t("This phone"), hood.t("No service"), CHIP_BAD)
 	if not is_mine:
-		var whose: Label = ui.label(hood.t("This is %s's phone.") % String(_phone.get("owner_name", "")), 13, true)
-		whose.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		list.add_child(whose)
+		_put(entry, hood.t("This phone is"), hood.t("%s's") % String(_phone.get("owner_name", "")))
 	if own != "" and own != in_hand:
-		var mine: Label = ui.label(hood.t("Your own number: %s") % own, 13, true)
-		mine.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		list.add_child(mine)
-	if bool(_phone.get("feature", false)):
-		var price := int(_phone.get("price", 0))
-		var how: Label = ui.label(hood.t("Snapping breaks your phone and wipes it: its saved numbers, blocks, Recent and texts are gone, and its number goes out of service for good. You keep a fried phone that still shows the old number. It takes a few seconds, and getting hit stops it. A new phone costs $%d at the bank or a hardware store, with a new number and a clean start.") % price, 12, true)
-		list.add_child(how)
-		if in_hand != "" and is_mine:
-			list.add_child(_Row.make(ui, &"contact", hood.t("SNAP PHONE"), in_hand,
-				hood.t("SURE?") if _snap_armed else hood.t("SNAP"), CHIP_BAD, _snap))
-		# holding only a dead or someone else's phone: the Phone counter (parts/phone_item.gd) gets you your own
-		if String(_phone.get("own_state", "")) in ["first", "lost", "snapped", "none"]:
-			list.add_child(_Row.make(ui, &"contact", hood.t("Get your own phone"),
-				hood.t("First one free, then at the bank or a hardware store"), "+", CHIP_ONLINE, _open_counter))
+		_put(entry, hood.t("Your own number"), own)
+	if not bool(_phone.get("feature", false)):
+		return
+	if in_hand != "" and is_mine:
+		_note(entry, hood.t("Snapping breaks this phone for good and wipes its numbers, Recent and texts. You keep a fried phone that still shows the old number."))
+		_note(entry, hood.t("A new phone costs $%d at the bank or a hardware store, with a new number.") % int(_phone.get("price", 0)))
+		_act(entry, hood.t("Tap again: snap it") if _snap_armed else hood.t("Snap this phone"), _snap, CHIP_BAD)
+	# holding only a dead or someone else's phone: the Phone counter (parts/phone_item.gd) gets you your own
+	if String(_phone.get("own_state", "")) in ["first", "lost", "snapped", "none"]:
+		_note(entry, hood.t("The first phone is free, then $%d at the bank or a hardware store.") % int(_phone.get("price", 0)))
+		_act(entry, hood.t("Get your own phone"), _open_counter)
 
 
 ## One conversation: bubbles, yours on the right in the phone's light fill, theirs on the left outlined.
 func _fill_thread(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var phone = ui.phone
 	var list: VBoxContainer = entry["list"]
 	var msgs: Array = _thread.get("msgs", []) if _thread.get("msgs") is Array else []
 	if msgs.is_empty():
-		var none: Label = ui.label(hood.t("No texts yet. Say hello."), 13, true)
-		none.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		list.add_child(none)
+		_note(entry, hood.t("No texts yet."))
 	for msg: Variant in msgs:
 		if msg is Dictionary:
-			list.add_child(_bubble(phone, msg))
+			list.add_child(_Contacts.bubble(_Row, String((msg as Dictionary).get("body", "")),
+				bool((msg as Dictionary).get("mine", false)), _clock(int((msg as Dictionary).get("gt", 0)))))
 	if bool(_thread.get("out", false)):
-		var gone: Label = ui.label(hood.t("This number is out of service."), 12, true)
-		gone.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		list.add_child(gone)
+		_note(entry, hood.t("This number is out of service."))
 	var blocked := bool(_thread.get("blocked", false))
 	if blocked:
-		var note: Label = ui.label(hood.t("You blocked this number."), 12, true)
-		note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		list.add_child(note)
-	var buttons := HBoxContainer.new()
-	buttons.add_theme_constant_override("separation", 12)
-	buttons.add_child(ui.button(hood.t("Rename") if bool(_thread.get("saved", false)) else hood.t("Save number"),
-		_save_contact))
-	buttons.add_child(ui.button(hood.t("Unblock") if blocked else hood.t("Block"), _toggle_block))
-	list.add_child(buttons)
+		_note(entry, hood.t("You blocked this number."))
+	_fill_asks(entry, _thread.get("asks"), blocked)
+	list.add_child(_Row.grid([
+		{"id": "Save", "title": hood.t("Rename") if bool(_thread.get("saved", false)) else hood.t("Save"), "press": _save_contact},
+		{"id": "Block", "title": hood.t("Unblock") if blocked else hood.t("Block"), "press": _toggle_block}], {"columns": 2}))
 
 
-func _bubble(phone, msg: Dictionary) -> Control:
-	var mine := bool(msg.get("mine", false))
-	var box := PanelContainer.new()
-	var sb: StyleBoxFlat = phone._phone_box(BUBBLE_MINE if mine else BUBBLE_THEIRS, PhoneWindow.OUTLINE)
-	sb.set_border_width_all(1 if not mine else 0)
-	sb.content_margin_left = 8
-	sb.content_margin_right = 8
-	sb.content_margin_top = 4
-	sb.content_margin_bottom = 4
-	box.add_theme_stylebox_override("panel", sb)
-	box.size_flags_horizontal = Control.SIZE_SHRINK_END if mine else Control.SIZE_SHRINK_BEGIN
-	box.custom_minimum_size = Vector2(0, 0)
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 0)
-	box.add_child(col)
-	var body: Label = phone._mono_label(String(msg.get("body", "")), 13, Color.BLACK if mine else PhoneWindow.FG)
-	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	body.custom_minimum_size = Vector2(minf(13.0 * 0.62 * String(msg.get("body", "")).length() + 4.0, 220.0), 0)
-	col.add_child(body)
-	var when: Label = phone._mono_label(_clock(int(msg.get("gt", 0))), 10, Color(0.25, 0.25, 0.22) if mine else PhoneWindow.DIM)
-	when.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	col.add_child(when)
-	return box
+## J70: what this phone can ask a citizen (server modules/npc_identities.gd): each button sends its words as a text.
+func _fill_asks(entry: Dictionary, asks: Variant, blocked: bool) -> void:
+	if not asks is Array or (asks as Array).is_empty() or blocked:
+		return
+	var rows: Array = []
+	for ask: Variant in (asks as Array):
+		rows.append({"id": "Ask%d" % rows.size(), "title": hood.t(String(ask)), "press": _ask.bind(String(ask))})
+	(entry["list"] as VBoxContainer).add_child(_Row.grid(rows, {"columns": 2}))
+
+
+func _ask(body: String) -> void:
+	var sent: bool = net.request("text_send", {"to": String(_thread.get("with", "")), "body": body})
+	_status = hood.t("Sending...") if sent else hood.t("Not connected to an RP server.")
+	_refresh_status()
 
 
 func _scroll_to_end() -> void:

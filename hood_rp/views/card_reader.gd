@@ -7,6 +7,8 @@ extends Node
 ##   delivery fee: the server fills it in) and HOLD OUT. card_reader {op: "hold", to, amount}.
 ## - The presenter's window then waits for the PIN (PUT AWAY cancels). The payer's window shows the amount, who is
 ##   paid and what for, and takes the 4 digit PIN: PAY or DECLINE.
+## - Cash in hand (J100, a courier's fee): the payer's window has OFFER CASH; the presenter's then shows ACCEPT CASH and
+##   CARD ONLY. A no leaves the PIN. card_reader {op: "offer_cash" | "cash_yes" | "cash_no", id}.
 ## - The bank clerk's SET CARD PIN opens the PIN window (server view "set_pin"): four digits, SET PIN.
 ## Engine.get_meta(&"hood_rp_card_reader"): hold_out(peer).
 ##
@@ -97,19 +99,36 @@ func _draw() -> void:
 				String(_view.get("to", "?"))])
 			if String(_view.get("reason", "")) != "":
 				_say(String(_view["reason"]))
+			if String(_view.get("cash", "")) == "asked":
+				_say(hood.t("They offer $%d cash in hand. Up to you.") % int(_view.get("amount", 0)))
+				var answers := HBoxContainer.new()
+				answers.add_child(_op_button("ACCEPT CASH", "cash_yes"))
+				answers.add_child(_op_button("CARD ONLY", "cash_no"))
+				_box.add_child(answers)
 			_box.add_child(hood.ui.button("PUT AWAY", func() -> void: hood.ui.close(WINDOW)))
 		"pay":
 			_box.add_child(hood.ui.title(hood.t("$%d") % int(_view.get("amount", 0))))
 			_say(hood.t("To %s") % String(_view.get("payee", "?")))
 			if String(_view.get("reason", "")) != "":
 				_say(String(_view["reason"]))
-			_say("Paid from your bank account. Enter your PIN.")
-			_field = _entry("PIN", 4, true)
+			var card_why := String(_view.get("card_why", ""))
 			var id := String(_view.get("id", ""))
 			var row := HBoxContainer.new()
-			row.add_child(hood.ui.button("PAY", func() -> void:
-				net.request("card_reader", {"op": "pay", "id": id, "pin": _field.text})
-				_field.text = ""))
+			if card_why == "":
+				_say("Paid from your bank account. Enter your PIN.")
+				_field = _entry("PIN", 4, true)
+				row.add_child(hood.ui.button("PAY", func() -> void:
+					net.request("card_reader", {"op": "pay", "id": id, "pin": _field.text})
+					_field.text = ""))
+			else:
+				_say(card_why)
+			match String(_view.get("cash", "")):
+				"may":
+					row.add_child(_op_button("OFFER CASH", "offer_cash"))
+				"asked":
+					_say("Cash offered. Waiting for their answer.")
+				"no":
+					_say("They don't take cash.")
 			row.add_child(hood.ui.button("DECLINE", func() -> void: hood.ui.close(WINDOW)))
 			_box.add_child(row)
 		"set_pin":
@@ -121,6 +140,12 @@ func _draw() -> void:
 				net.request("card_reader", {"op": "set_pin", "pin": _field.text})
 				_view = {}
 				hood.ui.close(WINDOW)))
+
+
+## A button that asks the server {op, id of the reader on screen}.
+func _op_button(label: String, op: String) -> Button:
+	var id := String(_view.get("id", ""))
+	return hood.ui.button(label, func() -> void: net.request("card_reader", {"op": op, "id": id}))
 
 
 func _say(text: String) -> void:

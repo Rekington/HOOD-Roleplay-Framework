@@ -9,10 +9,16 @@ extends Node
 ##   keys_table       ACTIONS is the J81 table: the menu on F5, no ME key (interact), no miner coin key (C) and no kit
 ##                    key (K); every action in the InputMap; Mouse 4 and Mouse 5 the alternative binds of V and Caps
 ##                    Lock (in the InputMap too); every action has a CONTEXT in PRIORITY (ui, combat, interact,
-##                    character, job); no default on F12, the Windows key or Tab; RESERVED keys are never bound, and
-##                    lean left has no key while PHONE_KEY is Q.
-##   keys_game_moves  the game's interact is on F, drag body and customise store on C, the phone on PHONE_KEY, none of
-##                    them in a game clash, binds.json records _game_keys, and none of our keys clash.
+##                    character, job); no default on F12, the Windows key or Tab; RESERVED keys are never bound; lean
+##                    (J76) is Q and E, no longer reserved.
+##   keys_game_moves  the game's interact is on F, drag body and customise store on C, none of them in a game clash,
+##                    binds.json has a mark for every move, and none of our keys clash.
+##   keys_phone_m     the phone (toggle_phone) is on M, the map (toggle_map) has no key, M has no other use in the game,
+##                    and the phone's layout still has the Map app.
+##   keys_move_marks  a player from before (binds.json "_game_keys": 1, interact put back on E, the phone on Q, the map
+##                    on M): only the phone and the map move, interact stays on E and lean right then does nothing
+##                    while lean left works; a phone key of their own stays; run again, nothing moves; with one of our
+##                    own keys on M the phone stays on Q. Their keys, settings and binds.json are put back.
 ##   keys_mouse       mouse binds: Mouse 3 (the game's ping) and another action's Mouse 4 are refused; CHANGE then
 ##                    Backspace clears V's Mouse 4; CHANGE then Mouse 4 puts radio push to talk there; binds.json says
 ##                    so and a reload keeps it; the InputMap holds the mouse event. RESET ALL afterwards.
@@ -28,8 +34,8 @@ extends Node
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
-const CHECKS := ["keys_table", "keys_game_moves", "keys_mouse", "keys_priority", "keys_modes", "keys_aim_patch",
-	"keys_guide"]
+const CHECKS := ["keys_table", "keys_game_moves", "keys_phone_m", "keys_move_marks", "keys_mouse", "keys_priority",
+	"keys_modes", "keys_aim_patch", "keys_guide"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const KEYS_WINDOW := &"hood_rp_keys"
 const GUIDE_WINDOW := &"hood_rp_key_guide"
@@ -65,6 +71,10 @@ func run_check(check: String) -> Dictionary:
 			return _check_table(binds)
 		"keys_game_moves":
 			return _check_game_moves(binds)
+		"keys_phone_m":
+			return _check_phone_m(binds)
+		"keys_move_marks":
+			return _check_move_marks(binds)
 		"keys_mouse":
 			return await _check_mouse(binds)
 		"keys_priority":
@@ -112,23 +122,22 @@ func _check_table(binds: Object) -> Dictionary:
 		reserved.append(String(row[0]))
 		if InputMap.has_action(StringName("hood_rp_" + String(row[0]))):
 			problems.append("reserved %s is bound" % row[0])
-	var phone_q: bool = int(c["PHONE_KEY"]) == KEY_Q
-	var lean_left := int(binds.call(&"reserved_key", "lean_left"))
-	if phone_q and lean_left != KEY_NONE:
-		problems.append("lean left has %s while the phone is on Q" % OS.get_keycode_string(lean_left))
-	if int(binds.call(&"reserved_key", "lean_right")) != KEY_E:
-		problems.append("lean right is not kept on E")
+	for lean: Array in [["lean_left", KEY_Q], ["lean_right", KEY_E]]:
+		if _default_of(c, lean[0]) != int(lean[1]):
+			problems.append("%s defaults to %s" % [lean[0], OS.get_keycode_string(_default_of(c, lean[0]))])
+		if reserved.has(lean[0]):
+			problems.append("%s is still reserved" % lean[0])
 	var data := {"ids": ids, "reserved": reserved, "phone_key": OS.get_keycode_string(int(c["PHONE_KEY"])),
 		"voice_alt": String(binds.call(&"alt_text", "voice_ptt")), "radio_alt": String(binds.call(&"alt_text", "radio_ptt"))}
 	if not problems.is_empty():
 		return _fail("; ".join(problems), data)
-	return _pass("%d keys (menu F5, V + %s, Caps Lock + %s), %d reserved; lean left off while the phone is on %s" % [
+	return _pass("%d keys (menu F5, V + %s, Caps Lock + %s), %d reserved, lean Q and E, phone %s" % [
 		ids.size(), data["voice_alt"], data["radio_alt"], reserved.size(), data["phone_key"]], data)
 
 
 func _check_game_moves(binds: Object) -> Dictionary:
 	var c := _consts(binds)
-	var want := {"interact": KEY_F, "drag_body": KEY_C, "customize_store": KEY_C, "toggle_phone": int(c["PHONE_KEY"])}
+	var want := {"interact": KEY_F, "drag_body": KEY_C, "customize_store": KEY_C}
 	var now := {}
 	var problems: Array = []
 	for a: String in want:
@@ -141,8 +150,10 @@ func _check_game_moves(binds: Object) -> Dictionary:
 		if game_clash.has(a):
 			problems.append("%s clashes in the game's Controls" % a)
 	var file := _read_file(String(c["FILE"]))
-	if int(file.get("_game_keys", 0)) < int(c["GAME_KEYS_VERSION"]):
-		problems.append("binds.json has no _game_keys mark")
+	var done: Array = binds.call(&"moves_done", file)
+	for move: Array in c["GAME_MOVES"]:
+		if not done.has(move[0]):
+			problems.append("binds.json has no mark for %s" % move[0])
 	var ours: Dictionary = binds.call(&"clashes")
 	if not ours.is_empty():
 		problems.append("our keys clash: %s" % str(ours))
@@ -150,7 +161,93 @@ func _check_game_moves(binds: Object) -> Dictionary:
 		"our_clashes": ours}
 	if not problems.is_empty():
 		return _fail("; ".join(problems), data)
-	return _pass("interact F, drag body and customise C, phone %s; no clash in the game or ours" % now["toggle_phone"], data)
+	return _pass("interact F, drag body and customise C; every move marked; no clash in the game or ours", data)
+
+
+func _check_phone_m(binds: Object) -> Dictionary:
+	var c := _consts(binds)
+	var phone := _game_key("toggle_phone")
+	var map := _game_key("toggle_map")
+	var problems: Array = []
+	if int(c["PHONE_KEY"]) != KEY_M or phone != KEY_M:
+		problems.append("the phone is on %s" % OS.get_keycode_string(phone))
+	if map != KEY_NONE:
+		problems.append("the map still has %s" % OS.get_keycode_string(map))
+	var press := _key(KEY_M)
+	var others: Array = Array(GameConfig.bind_conflicts("toggle_phone", press)) if GameConfig.has_method(&"bind_conflicts") else []
+	if not others.is_empty():
+		problems.append("M is also %s" % ", ".join(PackedStringArray(others)))
+	var layout: Variant = Engine.get_meta(&"hood_rp_phone") if Engine.has_meta(&"hood_rp_phone") else null
+	var order: Variant = null
+	if layout is Object:
+		order = ((layout as Object).get_script() as Script).get_script_constant_map().get("ORDER")
+	if not order is Array or not (order as Array).has("map"):
+		problems.append("the phone's layout has no Map app")
+	var data := {"phone": OS.get_keycode_string(phone), "map": OS.get_keycode_string(map), "others_on_m": others}
+	if not problems.is_empty():
+		return _fail("; ".join(problems), data)
+	return _pass("phone on M, the map has no key and sits on the phone", data)
+
+
+func _check_move_marks(binds: Object) -> Dictionary:
+	var file := String(_consts(binds)["FILE"])
+	var had := FileAccess.file_exists(file)
+	var old := FileAccess.get_file_as_string(file) if had else ""
+	var actions := ["interact", "drag_body", "customize_store", "toggle_phone", "toggle_map"]
+	var events := {}
+	for a: String in actions:
+		events[a] = InputMap.action_get_events(StringName(a))
+	var moved_before: Array = (binds.get(&"game_moved") as Array).duplicate()
+	var problems: Array = []
+	if not (binds.call(&"moves_done", {}) as Array).is_empty() or (binds.call(&"moves_done", {"_game_keys": 1}) as Array).size() != 3:
+		problems.append("the marks of an old or missing file are read wrong")
+	# played before, put interact back on E
+	_put_game_keys({"interact": KEY_E, "toggle_phone": KEY_Q, "toggle_map": KEY_M})
+	_write(file, {"_game_keys": 1, "_defaults": 2})
+	binds.call(&"_move_game_keys")
+	var first: Array = (binds.get(&"game_moved") as Array).duplicate()
+	var now := [_game_key("interact"), _game_key("toggle_phone"), _game_key("toggle_map")]
+	if now != [KEY_E, KEY_M, KEY_NONE]:
+		problems.append("interact %s, phone %s, map %s (want E, M, none)" % [OS.get_keycode_string(now[0]),
+			OS.get_keycode_string(now[1]), OS.get_keycode_string(now[2])])
+	binds.call(&"load_binds")
+	var lean_default: bool = int(binds.call(&"key_of", "lean_left")) == KEY_Q and int(binds.call(&"key_of", "lean_right")) == KEY_E
+	var left := bool(binds.call(&"lean_free", "lean_left"))
+	var right := bool(binds.call(&"lean_free", "lean_right"))
+	if not lean_default or not left or right:
+		problems.append("with interact on E lean left is %s and lean right %s (want on, off)" % [left, right])
+	if not (binds.call(&"clashes") as Dictionary).has("lean_right"):
+		problems.append("lean right is not shown red")
+	binds.call(&"_move_game_keys")
+	if not (binds.get(&"game_moved") as Array).is_empty():
+		problems.append("a second start moved %s" % str(binds.get(&"game_moved")))
+	# a phone key of their own
+	_put_game_keys({"toggle_phone": KEY_KP_8, "toggle_map": KEY_M})
+	_write(file, {"_game_keys": 1, "_defaults": 2})
+	binds.call(&"_move_game_keys")
+	var own := _game_key("toggle_phone")
+	if own != KEY_KP_8:
+		problems.append("the player's own phone key became %s" % OS.get_keycode_string(own))
+	# one of our keys on M, chosen by the player
+	_put_game_keys({"toggle_phone": KEY_Q, "toggle_map": KEY_NONE})
+	_write(file, {"_game_keys": 1, "_defaults": 2, "door_lock": "M"})
+	binds.call(&"_move_game_keys")
+	var kept := _game_key("toggle_phone")
+	if kept != KEY_Q:
+		problems.append("the phone took M from the player's own door key")
+	# put everything back
+	for a: String in actions:
+		InputMap.action_erase_events(StringName(a))
+		for e: InputEvent in events[a]:
+			InputMap.action_add_event(StringName(a), e)
+	GameConfig.save_settings()
+	_put_back(file, had, old)
+	binds.set(&"game_moved", moved_before)
+	binds.call(&"load_binds")
+	var data := {"moved": first, "keys": now, "lean_left": left, "lean_right": right, "own_phone": own, "kept_phone": kept}
+	if not problems.is_empty():
+		return _fail("; ".join(problems), data)
+	return _pass("from before: only phone and map moved, interact stayed on E and lean right gave way; own keys kept; once only", data)
 
 
 func _check_mouse(binds: Object) -> Dictionary:
@@ -365,6 +462,25 @@ func _binds() -> Object:
 
 func _consts(binds: Object) -> Dictionary:
 	return (binds.get_script() as Script).get_script_constant_map()
+
+
+## The game actions' one keyboard key for a test (KEY_NONE: none); their pad binds stay.
+func _put_game_keys(keys: Dictionary) -> void:
+	for a: String in keys:
+		for e: InputEvent in InputMap.action_get_events(StringName(a)):
+			if e is InputEventKey or e is InputEventMouseButton:
+				InputMap.action_erase_event(StringName(a), e)
+		if int(keys[a]) != KEY_NONE:
+			var key := InputEventKey.new()
+			key.physical_keycode = int(keys[a]) as Key
+			InputMap.action_add_event(StringName(a), key)
+
+
+func _write(file: String, data: Dictionary) -> void:
+	var f := FileAccess.open(file, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(data))
+		f.close()
 
 
 func _default_of(c: Dictionary, id: String) -> int:

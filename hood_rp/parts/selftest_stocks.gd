@@ -16,7 +16,7 @@ extends Node
 ##                          passes: week_drawn_once, daily_cap, bankruptcy_bailout_split, warned_before_bankruptcy,
 ##                          buy_sell_round_trip, future_never_sent, and the orders (J63, data/stock_orders.gd):
 ##                          stop_loss_fill, take_profit_fill, short_round_trip, short_bounded, orders_checked,
-##                          orders_on_bankruptcy, trade_moves_price (J63b: trades push the price, the draw on top).
+##                          orders_on_bankruptcy, trade_moves_price (J63b: trades push the price, the draw on top), day_breakdown.
 ##   stocks_window          (J63) the clerk's window through its hooks (views/shares.gd): the market page has one
 ##                          button per company (name and tag) and a position line for each ("You: ..."); a company
 ##                          page has BACK TO THE MARKET, Your position and Orders, and BUY and SHORT at the counter (or
@@ -24,8 +24,8 @@ extends Node
 ##                          refused with a reason.
 ##   stocks_trade_refused_away  a buy of 1 share from where the tester stands (not at the clerk's counter) is refused
 ##                          (stocks_result ok false with a reason); skipped if the tester stands at the counter.
-##   stocks_phone_section   (G4) Economy > Stock market on the phone: the three companies as the only presses (each
-##                          with a price), a MARKET NEWS caption, the line that trading is at the bank clerk, no
+##   stocks_phone_section   (G4) Economy > Stock market on the phone: the three companies (each with a price), News
+##                          under them, the line that trading is at the bank clerk, no
 ##                          BUY or SELL anywhere on the screen, and the state the phone drew from carries none of the
 ##                          week-ahead keys.
 ## Officer mode (OFFICER_CHECKS, after police_duty_bank leaves the tester at the bank):
@@ -46,10 +46,10 @@ const NAMES := ["M-VIDI-YAR", "BRRT Rockets", "OUT-SPEAK"]
 const FUTURE_KEYS := ["week", "steps", "target", "pos", "from", "weeks"]   # modules/stocks.gd FUTURE_KEYS
 const ECONOMY_APP := "hood_rp_economy"   # views/bank_app.gd APP_ID
 const ECONOMY_PIECE := "bank_app"
-const ECONOMY_STOCKS_ROW := 4             # the hub's Stock market row (parts/selftest_economy.gd STOCKS_ROW)
+const ECONOMY_STOCKS_ROW := 2             # the front's Stock market row (parts/selftest_economy.gd STOCKS_ROW)
 const ENGINE_CHECKS := ["week_drawn_once", "daily_cap", "bankruptcy_bailout_split", "warned_before_bankruptcy",
 	"buy_sell_round_trip", "future_never_sent", "stop_loss_fill", "take_profit_fill", "short_round_trip",
-	"short_bounded", "orders_checked", "orders_on_bankruptcy", "trade_moves_price"]
+	"short_bounded", "orders_checked", "orders_on_bankruptcy", "trade_moves_price", "day_breakdown"]
 
 var hood
 var net: Node
@@ -281,11 +281,12 @@ func _check_phone_section() -> Dictionary:
 	var rows: Array = (app as Object).call(&"screen_rows")
 	var presses: Array = []
 	var labels: Array = []
-	if not rows.is_empty() and (rows[0] as Node).get_parent() != null:
-		for label: Node in (rows[0] as Node).get_parent().find_children("*", "Label", true, false):
+	var list: Node = (app as Object).call(&"shown_list")
+	if list != null:
+		for label: Node in list.find_children("*", "Label", true, false):
 			labels.append((label as Label).text)
 	for row: Variant in rows:
-		if (row as Control).mouse_filter != Control.MOUSE_FILTER_IGNORE:
+		if String((row as Node).get_meta(&"rp_row", "")) == "company":
 			var parts := PackedStringArray()
 			for label: Node in (row as Node).find_children("*", "Label", true, false):
 				parts.append((label as Label).text)
@@ -304,13 +305,13 @@ func _check_phone_section() -> Dictionary:
 	if mode != "stocks":
 		problems.append("the Stock market row opened %s" % mode)
 	if presses.size() != NAMES.size():
-		problems.append("%d presses, not the %d companies" % [presses.size(), NAMES.size()])
+		problems.append("%d company rows, not the %d companies" % [presses.size(), NAMES.size()])
 	for company_name: String in NAMES:
 		if not presses.any(func(t: String) -> bool: return t.contains(company_name) and t.contains("$")):
 			problems.append("no row for %s with a price" % company_name)
 	var all_text := "\n".join(PackedStringArray(labels))
-	if not all_text.contains("MARKET NEWS"):
-		problems.append("no MARKET NEWS caption")
+	if not labels.has("News"):
+		problems.append("no News caption")
 	if not all_text.contains("bank counter"):
 		problems.append("no line saying trading is at the bank clerk")
 	for word: String in ["BUY", "SELL"]:

@@ -19,8 +19,8 @@ extends Node
 ##                        later downstairs check unlocks the same way (_down), so the tester is never left locked.
 ##   kastelapp_swap       up top the app is the Dark web (label, no Kastel rows); downstairs it turns KASTEL Network
 ##                        (icon label, the phone's "kastel" look and no second KASTEL NETWORK strip over it, the
-##                        drilldowns: Illegal banking, Crypto, Stocks,
-##                        Licences while their features are on); back up it is the Dark web again.
+##                        drilldowns: Illegal banking, Crypto and Stocks
+##                        while their features are on, no Licences since J35); back up it is the Dark web again.
 ##   kastelapp_stash      downstairs, stash_open {app: true} opens the stash without a cashier; up top the same
 ##                        request is refused (closed, away), and a stash opened downstairs closes on the way out.
 ##   kastelapp_exchange   downstairs, ChromeCoin (I1: a buy comes out of the exchange's book, the coins sold to it;
@@ -58,12 +58,18 @@ extends Node
 ##   kastelapp_police     a police phone never turns KASTEL (downstairs too, when the tester can be placed): no
 ##                        Kastel rows, no "kastel" look, no KASTEL label; the server refuses crypto_quote, the
 ##                        illegal stock market (kastel_stocks_open: no companies) and the app's stash_open.
+##   kastelapp_shutout_engine  (J34) kastel_shutout_selftest, the server's checks on scratch gangs: marked is refused,
+##                        exactly 7 days, only that gang's members, the time left in words, the same after a save and
+##                        a load, open again by itself at the end.
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
 const CHECKS := ["kastelapp_unlock", "kastelapp_swap", "kastelapp_stash", "kastelapp_exchange", "kastelapp_views",
 	"kastelapp_supply_network", "kastelapp_stocks",
-	"kastelapp_stocks_engine", "kastelapp_stocks_orders", "kastelapp_police"]
+	"kastelapp_stocks_engine", "kastelapp_stocks_orders", "kastelapp_police",
+	"kastelapp_shutout_engine"]
+const SHUTOUT_CHECKS := ["shutout_marked", "shutout_week", "shutout_only_them", "shutout_told", "shutout_restart",
+	"shutout_ends", "shutout_joiner", "shutout_leaver", "shutout_disband", "shutout_character"]
 const KS_ORDER_CHECKS := ["ks_stop_loss_fill", "ks_take_profit_fill", "ks_short_round_trip", "ks_short_bounded",
 	"ks_orders_checked", "ks_orders_on_bankruptcy", "ks_trade_moves_price"]
 const COMPANY := "harbourboys"   # the cheapest illegal share (modules/kastel_stocks.gd)
@@ -91,6 +97,7 @@ var _ks: Array = []          # every kastel_stocks_state
 var _ks_results: Array = []  # every kastel_stocks_result
 var _ks_engine: Array = []   # every kastel_stocks_selftest_result
 var _access: Array = []      # every kastel_access (J25)
+var _shutout: Array = []     # every kastel_shutout_selftest_result (J34)
 
 
 func setup(api, net_in: Node) -> void:
@@ -105,6 +112,9 @@ func setup(api, net_in: Node) -> void:
 	net.on("kastel_access", func(d: Variant) -> void:
 		if d is Dictionary:
 			_access.append((d as Dictionary).duplicate(true)))
+	net.on("kastel_shutout_selftest_result", func(d: Variant) -> void:
+		if d is Dictionary:
+			_shutout.append((d as Dictionary).duplicate(true)))
 	net.on("stash_contents", func(d: Variant) -> void: _stash.append(d))
 	net.on("crypto_state", func(d: Variant) -> void:
 		if d is Dictionary:
@@ -154,6 +164,8 @@ func run_check(check: String) -> Dictionary:
 			return await _check_stocks()
 		"kastelapp_stocks_engine":
 			return await _check_stocks_engine()
+		"kastelapp_shutout_engine":
+			return await _check_shutout_engine()
 		"kastelapp_stocks_orders":
 			return await _check_stocks_orders()
 		"kastelapp_police":
@@ -264,7 +276,7 @@ func _check_swap() -> Dictionary:
 	if bool(data["down_second_banner"]):
 		return _fail("downstairs the KASTEL NETWORK strip shows on top of the red header (a double header)", data)
 	var want: Array = []
-	for pair: Array in [["bank", "underground"], ["crypto", "crypto"], ["stocks", "stocks"], ["licences", "careers"]]:
+	for pair: Array in [["bank", "underground"], ["crypto", "crypto"], ["stocks", "stocks"]]:
 		if net.feature_on(String(pair[1])):
 			want.append(pair[0])
 	if data["down_rows"] != want:
@@ -513,12 +525,12 @@ func _supply_network(app: Object, data: Dictionary) -> Dictionary:
 ## {} when every screen is right, else the failing result.
 func _views(app: Object, data: Dictionary) -> Dictionary:
 	app.call(&"open_kastel", "crypto")
-	if not await _wait(func() -> bool: return _has_section(app.call(&"drawn"), "YOUR WALLET")):
+	if not await _wait(func() -> bool: return _has_section(app.call(&"drawn"), "BANKED COINS")):
 		data["crypto"] = app.call(&"drawn")
 		return _fail("the crypto screen never drew the wallet heading", data)
 	var crypto: Array = app.call(&"drawn")
 	data["crypto"] = crypto
-	if not crypto[0] is Dictionary or String((crypto[0] as Dictionary).get("section", "")) != "YOUR WALLET":
+	if not crypto[0] is Dictionary or String((crypto[0] as Dictionary).get("section", "")) != "BANKED COINS":
 		return _fail("the wallet is not pinned at the top of the crypto screen", data)
 	if not _row(crypto, "Your wallet").is_empty():
 		return _fail("the wallet is still a row in the menu", data)
@@ -704,6 +716,25 @@ func _check_stocks_engine() -> Dictionary:
 	if names.size() < 6:
 		return _fail("only %d engine checks came back" % names.size(), res)
 	for want: String in KS_ORDER_CHECKS:   # J63: the orders run on the server too
+		if not names.has(want):
+			return _fail("the server did not run %s" % want, res)
+	return _pass("all pass: %s" % ", ".join(names), res)
+
+
+## J34: a traitorous gang is shut out for 7 days, on the server's scratch data (see the header).
+func _check_shutout_engine() -> Dictionary:
+	_shutout.clear()
+	net.request("kastel_shutout_selftest", {})
+	if not await _wait(func() -> bool: return not _shutout.is_empty()):
+		return _fail("no kastel_shutout_selftest_result within %d s (old server?)" % int(WAIT))
+	var res: Dictionary = _shutout[-1]
+	var names := PackedStringArray()
+	for r: Variant in res.get("results", []):
+		if r is Dictionary:
+			names.append(String((r as Dictionary).get("name", "")))
+			if not bool((r as Dictionary).get("ok", false)):
+				return _fail("%s: %s" % [(r as Dictionary).get("name"), (r as Dictionary).get("detail")], res)
+	for want: String in SHUTOUT_CHECKS:
 		if not names.has(want):
 			return _fail("the server did not run %s" % want, res)
 	return _pass("all pass: %s" % ", ".join(names), res)

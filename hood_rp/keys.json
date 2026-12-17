@@ -8,11 +8,13 @@
 			"rows": [
 				{"text": "WASD", "key": "WASD", "what": "Walk. Shift sprints, Ctrl crouches, Space jumps."},
 				{"game": "interact", "key": "F", "what": "Interact with what you look at: doors, counters, cars, items."},
-				{"game": "toggle_phone", "key": "Q", "what": "Your phone: jobs, texts, calls, the map and more."},
+				{"game": "toggle_phone", "key": "M", "what": "Your phone: jobs, texts, calls, the map and more."},
 				{"game": "toggle_inventory", "key": "Tab", "what": "Your pockets."},
 				{"bind": "quick", "key": "Z", "what": "Hold for the Quick menu, point at a slice and click: INTERACT with the player in front of you, KIT and more."},
 				{"bind": "voice_ptt", "key": "V / Mouse 4", "what": "Talk to the people near you (hold, or toggle in CONTROLS)."},
 				{"bind": "radio_ptt", "key": "Caps Lock / Mouse 5", "what": "Talk on your radio channel."},
+				{"bind": "lean_left", "key": "Q", "what": "Lean left round a corner (hold, or toggle in CONTROLS), with or without a weapon."},
+				{"bind": "lean_right", "key": "E", "what": "Lean right. Both held: upright. Not while sprinting, driving, skating, downed, cuffed or in a window."},
 				{"text": "1 to 6", "key": "1 to 6", "what": "Hotbar slots. Left mouse uses or fires, right mouse aims."}
 			]
 		},
@@ -21,6 +23,7 @@
 			"rows": [
 				{"bind": "main_menu", "key": "F5", "what": "The HOOD RP menu: ME, CONTROLS, GUIDE and REPORT."},
 				{"bind": "radio_menu", "key": "F2", "what": "Your radio: channels, mute and volume."},
+				{"bind": "phone_search", "key": "F6", "what": "Quick search on your phone: type where you want to go."},
 				{"bind": "id_card", "key": "F7", "what": "Your ID card."},
 				{"bind": "hands_up", "key": "H", "what": "Hands up (tap), surrender (hold), struggle free (mash)."},
 				{"bind": "door_lock", "key": "L", "what": "Lock or unlock the door of a place you lease, or your car."},
@@ -29,7 +32,7 @@
 				{"bind": "give_up", "key": "R", "what": "While downed, hold to give up and respawn."},
 				{"bind": "report", "key": "F8", "what": "Report a problem to the staff."},
 				{"bind": "admin", "key": "F9", "what": "The staff panel (staff only)."},
-				{"game": "alt_use_item", "key": "Right Mouse", "what": "On a crypto miner in a rack, hands free: change the coin it mines."}
+				{"game": "alt_use_item", "key": "Right Mouse", "what": "Racked miner, empty hands: change coin."}
 			]
 		},
 		{
@@ -38,9 +41,9 @@
 				{"game": "reload", "key": "R", "what": "Reload."},
 				{"game": "holster_weapon", "key": "X", "what": "Put your weapon away."},
 				{"game": "drop_item", "key": "G", "what": "Drop what you hold."},
-				{"game": "drag_body", "key": "C", "what": "Drag a body. In a shop you run: customise it."},
+				{"game": "customize_store", "key": "C", "what": "Customise a shop you run."},
 				{"game": "toggle_build", "key": "B", "what": "Build mode."},
-				{"game": "toggle_map", "key": "M", "what": "The map."},
+				{"text": "Phone, Map app", "key": "Phone, Map app", "what": "The map: open your phone (M) and tap Map."},
 				{"game": "car_flip", "key": "T", "what": "Flip your car upright."},
 				{"game": "toggle_chat", "key": "Enter", "what": "Text chat. /report sends a report too."},
 				{"game": "toggle_camera", "key": "F1", "what": "Camera view."},
@@ -50,7 +53,6 @@
 		{
 			"title": "Coming later",
 			"rows": [
-				{"reserved": "lean_left", "key": "Q", "what": "Lean left and right (Q once the phone leaves Q, and E)."},
 				{"reserved": "vehicle_menu", "key": "K", "what": "Vehicle menu."},
 				{"reserved": "engine", "key": "Y", "what": "Engine on or off."},
 				{"reserved": "seatbelt", "key": "B", "what": "Seatbelt (in a car)."},

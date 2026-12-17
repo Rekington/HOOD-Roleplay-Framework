@@ -8,33 +8,30 @@ extends Node
 ## invoices_info), so it adds no listener of its own.
 ##
 ## Checks (CHECKS, both normal mode):
-##   economy_categories  open Economy: it starts on the hub with exactly 6 rows (the 4 categories, Stock market, then the
-##                       Coming soon business row, which never presses); pressing the Banking, Vault,
-##                       Invoices and Stock market rows opens "banking", "vault", "invoices" and "stocks"; Back from each returns to the hub;
+##   economy_categories  open Economy: it starts on the front with exactly 4 buttons (Banking, Market, Stock market,
+##                       Agreements); pressing Banking, Stock market and Agreements opens them; Back from each returns to the front;
 ##                       Back from the hub leaves the app (the phone is no longer on mod:hood_rp_economy).
 ##   economy_invoices    with feature `invoices` on: invoices_open is answered (invoices_state) within TIMEOUT with
 ##                       ok true, a whole number total and a rows array whose rows carry kind, title and owed, and
-##                       whose pay channels are only police, vehicles or renew; ok false must give a reason. With the
+##                       whose pay channels are only police, vehicles, renew, insurance, car_finance or credit; ok false must give a reason. With the
 ##                       feature off: skip.
 ##   economy_vault_refused  (2026-12-10, the vault opens only at the bank counter) away from the counter, vault_open and
 ##                       vault_take {index 0} are each answered with vault_contents {closed: true, away: true} and no
 ##                       vault rows, and the vault window stays shut. Skips if the tester stands at the counter (it
 ##                       can't walk there, so it doesn't test the open path).
 ##   economy_vault_list  vault_view is answered (vault_list) with ok true, slots and a rows array; Economy > Vault
-##                       shows the caption IN YOUR VAULT and one row per vault slot, none of them pressable (read only),
-##                       and no "Open vault" row.
+##                       accounts for every vault slot, as rows that don't press (read only) or, over VAULT_FLAT slots,
+##                       as a button per kind of item.
 ##   economy_stocks      (2026-12-11) with feature `stocks` on: stocks_open is answered (the Economy view's stocks_info)
 ##                       with ok true and no key that could carry the week ahead (week, steps, target, pos, from,
 ##                       weeks) anywhere in it; Economy > Stock market shows exactly three company rows, M-VIDI-YAR,
-##                       BRRT Rockets and OUT-SPEAK, each with a price; pressing the first opens "stock" with the
-##                       captions LAST 7 DAYS and NEWS, no pressable row (read only), at most 7 day rows and none of
-##                       them for a day after the market's own day; Back returns to "stocks", Back again to the hub.
+##                       BRRT Rockets and OUT-SPEAK, each with a price; pressing the first opens "stock" with
+##                       Day by day, where only the day rows press (read only) and none of
+##                       them is for a day after the market's own day; Back returns to "stocks", Back again to the hub.
 ##                       Feature off: skip.
-##   economy_bank_read_only  (2026-12-12, deposit and withdraw left the phone) the hub shows the summary (VAULT CASH
-##                       label) above its rows; Economy > Bank account shows VAULT CASH and LAST MOVES, and no row
-##                       is an old Deposit, Withdraw or Amount row (found by their own lines and by a press: LAST
-##                       MOVES rows titled Deposit or Withdrawal are past moves and pass); the only pressable rows are
-##                       Nearest ATM and Mark the bank.
+##   economy_bank_read_only  (2026-12-12, deposit and withdraw left the phone) Economy > Banking shows Vault cash, and no row
+##                       is an old Deposit, Withdraw or Amount row; the only buttons are
+##                       Nearest ATM, Mark the bank, Vault and Transaction history.
 ##                       Then a bank_move {dir deposit, amount 1} sent the old phone way (no req) is answered with a
 ##                       bank_state move {ok false, amount 0} and the "at an ATM" reason (economy.gd NO_PHONE_MOVES),
 ##                       wherever the tester stands, and the pocket and vault cash are unchanged.
@@ -65,17 +62,17 @@ const SELFTEST_ARG := "--hood-rp-selftest="
 const APP_ID := "hood_rp_economy"
 const PIECE := "bank_app"
 const FEATURE := "invoices"
-const HUB_ROWS := 6   # Banking, Vault, Market, Invoices, Stock market, then Business management (Coming soon)
-## Hub row index -> the screen it opens (Market, index 2, has its own screens and is not stepped here).
-const OPENS := {0: "banking", 1: "vault", 3: "invoices", 4: "stocks"}
-const STOCKS_ROW := 4
+const HUB_ROWS := 4   # Banking, Market, Stock market, Agreements
+## Hub row index -> the screen it opens (Market, index 1, has its own screens and is not stepped here).
+const OPENS := {0: "banking", 2: "stocks", 3: "agreements"}
+const STOCKS_ROW := 2
 ## The dim lines of the Deposit, Withdraw and Amount rows the phone had until 2026-12-12.
 const OLD_ACTION_LINES := ["Pocket cash into your vault", "Vault cash into your pockets", "Press to change"]
 const STOCKS_FEATURE := "stocks"
 const STOCK_NAMES := ["M-VIDI-YAR", "BRRT Rockets", "OUT-SPEAK"]
 const FUTURE_KEYS := ["week", "steps", "target", "pos", "from", "weeks"]   # hood_rp_server modules/stocks.gd
 const TIMEOUT := 6.0
-const PAY_CHANNELS := ["police", "vehicles", "renew"]
+const PAY_CHANNELS := ["police", "vehicles", "renew", "medical", "insurance", "car_finance", "credit"]
 
 var hood
 var net: Node
@@ -188,7 +185,7 @@ func _check_categories() -> Dictionary:
 	var data := {"steps": steps}
 	if not problems.is_empty():
 		return _fail("; ".join(problems), data)
-	return _pass("hub has %d rows; Banking, Vault, Invoices and Stock market open and come back; Back leaves the app"
+	return _pass("the front has %d buttons; Banking, Stock market and Agreements open and come back; Back leaves the app"
 		% HUB_ROWS, data)
 
 
@@ -307,11 +304,7 @@ func _check_vault_list() -> Dictionary:
 	await _frames(2)
 	layout.call(&"open_app", phone, APP_ID)
 	await _frames(4)
-	var hub: Array = app.call(&"screen_rows")
-	if hub.size() < 2:
-		phone.call(&"show_page", &"menu")
-		return _fail("the hub has no Vault row", answer)
-	(hub[1] as Button).pressed.emit()
+	app.call(&"_go", "vault")
 	await get_tree().create_timer(1.2).timeout   # the screen asks vault_view itself; let the answer land
 	await _frames(3)
 	var mode := String(app.call(&"current_mode"))
@@ -321,27 +314,23 @@ func _check_vault_list() -> Dictionary:
 	for row: Variant in rows:
 		var text := _row_text(row as Node)
 		texts.append(text)
-		if (row as Control).mouse_filter != Control.MOUSE_FILTER_IGNORE and not text.contains("Mark the bank"):
+		if not (row as Node).get_parent() is GridContainer:   # the kinds are a grid; an item is never a button
 			pressable.append(text)
-	var caption_seen := _page_has_text(rows, "IN YOUR VAULT")
+	var caption_seen := _page_has_text(app, "Slots in use")
+	var drawn := int(app.call(&"vault_drawn"))
 	phone.call(&"show_page", &"menu")
 	var info: Dictionary = app.call(&"vault_info")
-	var data := {"vault_list": answer, "mode": mode, "rows": texts, "pressable": pressable, "caption": caption_seen,
+	var data := {"vault_list": answer, "mode": mode, "rows": texts, "pressable": pressable, "caption": caption_seen, "drawn": drawn,
 		"app_list": info}
 	var problems: Array = []
 	if mode != "vault":
-		problems.append("the hub's Vault row opened %s" % mode)
+		problems.append("the Vault screen opened %s" % mode)
 	if not caption_seen:
-		problems.append("no IN YOUR VAULT caption")
-	var item_rows := texts.filter(func(t: String) -> bool:
-		return not t.contains("Vault cash") and not t.contains("Mark the bank")).size()
-	if item_rows != count:
-		problems.append("%d vault row(s) on screen, the server listed %d" % [item_rows, count])
+		problems.append("no Slots in use line")
+	if drawn != count:
+		problems.append("%d vault slot(s) on screen, the server listed %d" % [drawn, count])
 	if not pressable.is_empty():
 		problems.append("pressable rows on the read only vault: %s" % ", ".join(PackedStringArray(pressable)))
-	for t: String in texts:
-		if t.contains("Open vault"):
-			problems.append("an Open vault row is still there")
 	if not problems.is_empty():
 		return _fail("; ".join(problems), data)
 	return _pass("vault_list ok with %d row(s); Economy > Vault lists them read only" % count, data)
@@ -400,11 +389,9 @@ func _row_text(node: Node) -> String:
 	return " | ".join(out)
 
 
-## Does the list holding these rows show a label with this text (the caption is a plain label, not a row)?
-func _page_has_text(rows: Array, text: String) -> bool:
-	if rows.is_empty():
-		return false
-	var list := (rows[0] as Node).get_parent()
+## Does the Economy screen on show have a label with this text?
+func _page_has_text(app: Object, text: String) -> bool:
+	var list: Node = app.call(&"shown_list")
 	if list == null:
 		return false
 	for label: Node in list.find_children("*", "Label", true, false):
@@ -466,7 +453,7 @@ func _check_stocks() -> Dictionary:
 		problems.append("the hub's Stock market row opened %s" % mode)
 	var company_rows: Array = []   # [index, text]
 	for i in rows.size():
-		if (rows[i] as Control).mouse_filter != Control.MOUSE_FILTER_IGNORE:
+		if String((rows[i] as Node).get_meta(&"rp_row", "")) == "company":   # the news rows open a day
 			company_rows.append([i, texts[i]])
 	if company_rows.size() != STOCK_NAMES.size():
 		problems.append("%d company row(s), not %d" % [company_rows.size(), STOCK_NAMES.size()])
@@ -483,6 +470,7 @@ func _check_stocks() -> Dictionary:
 	(rows[int(company_rows[0][0])] as Button).pressed.emit()
 	await _frames(3)
 	var stock_mode := String(app.call(&"current_mode"))
+	var day_by_day := _page_has_text(app, "Day by day")
 	var stock_rows: Array = app.call(&"screen_rows")
 	var stock_texts: Array = []
 	var pressable: Array = []
@@ -491,7 +479,7 @@ func _check_stocks() -> Dictionary:
 	for row: Variant in stock_rows:
 		var text := _row_text(row as Node)
 		stock_texts.append(text)
-		if (row as Control).mouse_filter != Control.MOUSE_FILTER_IGNORE:
+		if String((row as Node).get_meta(&"rp_row", "")) != "day":
 			pressable.append(text)
 		if text.begins_with("Day "):
 			day_rows += 1
@@ -502,12 +490,8 @@ func _check_stocks() -> Dictionary:
 	data["stock_rows"] = stock_texts
 	if stock_mode != "stock":
 		problems.append("a company row opened %s" % stock_mode)
-	if not _page_has_text(stock_rows, "LAST 7 DAYS"):
-		problems.append("no LAST 7 DAYS caption")
-	if not _page_has_text(stock_rows, "NEWS"):
-		problems.append("no NEWS caption")
-	if day_rows > 7:
-		problems.append("%d day rows, more than 7" % day_rows)
+	if not day_by_day:
+		problems.append("no Day by day caption")
 	if not pressable.is_empty():
 		problems.append("pressable rows on the read only company page: %s" % ", ".join(PackedStringArray(pressable)))
 	phone.call(&"_back_step")
@@ -547,8 +531,6 @@ func _check_bank_read_only() -> Dictionary:
 	if hub.is_empty():
 		phone.call(&"show_page", &"menu")
 		return _fail("the hub has no rows", data)
-	if not _page_has_text(hub, "VAULT CASH"):
-		problems.append("no VAULT CASH summary on the hub")
 	(hub[0] as Button).pressed.emit()
 	await _frames(3)
 	var mode := String(app.call(&"current_mode"))
@@ -569,18 +551,17 @@ func _check_bank_read_only() -> Dictionary:
 	for t: String in texts:
 		for line: String in OLD_ACTION_LINES:
 			if t.contains(line):
-				problems.append("an old action row on the Bank account page: %s" % t)
+				problems.append("an old action row on Banking: %s" % t)
 	for t: String in pressable:
 		for word: String in ["Deposit", "Withdraw", "Amount"]:
 			if t.begins_with(word):
-				problems.append("a pressable %s row on the Bank account page" % word)
+				problems.append("a pressable %s row on Banking" % word)
 	for t: String in pressable:
-		if not t.begins_with("Nearest ATM") and not t.begins_with("Mark the bank"):
+		if not t.begins_with("Nearest ATM") and not t.begins_with("Mark the bank") and not t.begins_with("Vault") \
+				and not t.begins_with("Transaction history"):
 			problems.append("an unexpected pressable row: %s" % t)
-	if not rows.is_empty() and not _page_has_text(rows, "VAULT CASH"):
-		problems.append("no VAULT CASH summary on Bank account")
-	if not rows.is_empty() and not _page_has_text(rows, "LAST MOVES"):
-		problems.append("no LAST MOVES on Bank account")
+	if not rows.is_empty() and not _page_has_text(app, "Vault cash"):
+		problems.append("no Vault cash on Banking")
 	phone.call(&"_back_step")
 	await _frames(2)
 	phone.call(&"show_page", &"menu")
@@ -619,7 +600,7 @@ func _check_bank_read_only() -> Dictionary:
 				str(before.get("vault")), str(answer.get("pocket")), str(answer.get("vault"))])
 	if not problems.is_empty():
 		return _fail("; ".join(problems), data)
-	return _pass("summary on the hub and Bank account; no Deposit or Withdraw; a phone move is refused", data)
+	return _pass("Vault cash on Banking; no Deposit or Withdraw; a phone move is refused", data)
 
 
 func _check_provenance() -> Dictionary:

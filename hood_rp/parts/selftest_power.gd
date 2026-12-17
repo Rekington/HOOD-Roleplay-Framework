@@ -16,12 +16,16 @@ extends Node
 ##   power_fix_prompt               (normal, J14) on Maintenance duty, parts/power_lines.gd has one fix prompt (a game
 ##                                  Interactable at the pole) per shared outage; off duty again, none. Skips when duty
 ##                                  needs a licence this account lacks.
+##   power_faults_engine            (normal, J40) the server's own checks of the grid faults (modules/power_grid.gd
+##                                  run_selftest, made up plans and spots): FAULT_CHECKS all ran and passed.
 ##   power_duty_refused_officer     (officer) on police duty, Maintenance duty is refused; police duty off again.
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
 const CHECKS := ["power_state", "power_repair_refused_off_duty", "power_lamps_seen", "power_duty_toggle",
-	"power_fix_prompt", "power_duty_refused_officer"]
+	"power_fix_prompt", "power_faults_engine", "power_duty_refused_officer"]
+const FAULT_CHECKS := ["faults_config", "faults_plan", "faults_day", "faults_empty_city", "faults_spots", "faults_paid",
+	"faults_lamps"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const FEATURE := "power_grid"
 const GAP := 0.5                      # between two requests of one op (the server takes one per 400 ms)
@@ -30,6 +34,7 @@ var hood
 var net: Node
 var _on := false
 var _states: Array = []               # every power_grid_state, in order
+var _fault_answers: Array = []        # every power_faults_selftest_result
 var _police_states: Array = []        # every police_state, in order
 
 
@@ -44,6 +49,9 @@ func setup(api, net_in: Node) -> void:
 		net.on("power_grid_state", func(d: Variant) -> void:
 			if d is Dictionary:
 				_states.append((d as Dictionary).duplicate(true)))
+		net.on("power_faults_selftest_result", func(d: Variant) -> void:
+			if d is Dictionary:
+				_fault_answers.append((d as Dictionary).duplicate(true)))
 		net.on("police_state", func(d: Variant) -> void:
 			if d is Dictionary:
 				_police_states.append((d as Dictionary).duplicate(true)))
@@ -67,6 +75,8 @@ func run_check(check: String) -> Dictionary:
 			return await _check_duty()
 		"power_fix_prompt":
 			return await _check_fix_prompt()
+		"power_faults_engine":
+			return await _check_faults()
 		"power_duty_refused_officer":
 			return await _check_officer()
 	return _fail("no power check named " + check)
@@ -183,6 +193,27 @@ func _check_fix_prompt() -> Dictionary:
 		return _fail("fix prompts still up off duty", data)
 	return _pass("on duty %d fix prompt(s) for %d outage(s), none off duty" % [int(on_report.get("spots", 0)),
 		int(on_report.get("listed", 0))], data)
+
+
+func _check_faults() -> Dictionary:
+	var off := _off_reason()
+	if off != "":
+		return _fail(off)
+	var from := _fault_answers.size()
+	net.request("power_faults_selftest", {})
+	if not await _wait_for(func() -> bool: return _fault_answers.size() > from, 10.0):
+		return _fail("no power_faults_selftest_result within 10 s")
+	var d: Dictionary = _fault_answers[from]
+	var seen := {}
+	for r: Variant in d.get("results", []):
+		if r is Dictionary:
+			seen[String((r as Dictionary).get("name", ""))] = r
+	for want: String in FAULT_CHECKS:
+		if not seen.has(want):
+			return _fail("the server did not run %s" % want, d)
+		if not bool((seen[want] as Dictionary).get("ok", false)):
+			return _fail("%s: %s" % [want, (seen[want] as Dictionary).get("detail", "")], d)
+	return _pass("all pass: %s" % ", ".join(PackedStringArray(FAULT_CHECKS)), d)
 
 
 func _check_officer() -> Dictionary:

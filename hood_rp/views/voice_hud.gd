@@ -18,7 +18,7 @@ extends Node
 ## different icon (a masked head) when they wear something in the mask slot. Hidden while they crouch, past voice range
 ## (ICON_RANGE), when a wall is between you (the name tag line of sight check, names.gd sees_peer), and with the HUD
 ## off (F4).
-## The mic test (CONTROLS tab of F3, views/main_menu.gd): mic_test_box() is a TEST MIC button and the same meter;
+## The mic test (CONTROLS tab of F5, views/main_menu.gd): mic_test_box() is a TEST MIC button and the same meter;
 ## voice.gd records and measures but sends nothing. It stops when the box leaves the screen.
 ##
 ## For the tester and other views: Engine.get_meta(&"hood_rp_voice_hud") is this node; snapshot() returns what is

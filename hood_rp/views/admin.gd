@@ -10,10 +10,11 @@ extends Node
 ## Pages, switched with the header buttons (the same way as the interact menu's MYSELF switch):
 ##   PLAYERS: one row per online player; a row opens that player's page with REASON and WARN, KICK, GO TO, BRING,
 ##            HEAL, REVIVE (each only if the server lists it for your role), and LICENCES: every job licence and
-##            the six weapon licences (careers.gd licence_rows), held or not; pressing one gives it (or takes it, when held) with the REASON
+##            the three weapon licences (careers.gd licence_rows), held or not; pressing one gives it (or takes it, when held) with the REASON
 ##            (licence_give / licence_take, admin and owner; for testing jobs).
+##            MEDICAL RECORD (J50, read only; parts/medical.gd staff_lines).
 ##   REPORTS: the newest /report lines first, with GO TO and HANDLED (and a NOTE for HANDLED).
-##   SERVER:  ANNOUNCE.
+##   SERVER:  ANNOUNCE, EMS CALLS (J50), and INVASION (J41): how it stands, START and CALL OFF, each with a second press.
 ## Not on the phone: the phone keeps its nine icons. The key is the InputMap action hood_rp_admin (parts/binds.gd).
 ##
 ## Game pieces used: the game's window (hood.ui.window, a JuicyWindow), UITheme item rows and text buttons on
@@ -39,6 +40,9 @@ var _players: Array = []
 var _reports: Array = []
 var _licences: Array = []          # licence rows {id, title, held} of _licences_peer
 var _licences_peer := 0
+var _medical := {}                 # "medical" -> {peer, rows}, "ems_calls" -> {peer: 0, rows}
+var _invasion: Array = []          # the lines of `invasion`, [] until asked
+var _invasion_sure := ""           # the op that waits for its second press
 var _status := ""
 var _want_open := false
 var _box: VBoxContainer
@@ -145,6 +149,13 @@ func _on_result(data: Variant) -> void:
 	elif ok and op == "licences" and rows is Array:
 		_licences = rows
 		_licences_peer = int(_player.get("peer", 0))
+		_medical.erase("medical")   # one list at a time on the page
+	elif ok and op == "invasion" and rows is Array:
+		_invasion = rows
+	elif ok and op in ["medical", "ems_calls"] and rows is Array:
+		_medical[op] = {"peer": int(_player.get("peer", 0)) if op == "medical" else 0, "rows": rows}
+		if op == "medical":
+			_licences_peer = 0
 	else:
 		_status = text
 		if text != "":
@@ -153,6 +164,8 @@ func _on_result(data: Variant) -> void:
 			_ask("reports_list")
 		elif ok and op in ["kick", "heal", "revive", "bring", "warn"]:
 			_ask("players")
+		if op in ["invasion_start", "invasion_stop", "dealer_undo"]:
+			_ask("invasion")
 		if op in ["licence_give", "licence_take"] and not _player.is_empty():
 			_ask("licences", {"target": int(_player.get("peer", 0))})
 	if _is_open():
@@ -189,6 +202,7 @@ func _first_page() -> String:
 func show_page(which: String) -> void:
 	page = which
 	_player = {}
+	_invasion_sure = ""
 	if which == "reports":
 		_ask("reports_list")
 	elif which == "players":
@@ -281,6 +295,7 @@ func _player_page() -> void:
 	_box.add_child(buttons)
 	if ops.has("licences"):
 		_licences_part(int(r.get("peer", 0)))
+	_medical_part("medical", "MEDICAL RECORD", int(r.get("peer", 0)))
 	_box.add_child(_text_button(hood.t("BACK TO THE LIST"), func() -> void:
 		_player = {}
 		_refresh()))
@@ -313,6 +328,30 @@ func _licences_part(peer: int) -> void:
 				return
 			_ask(op, {"target": peer, "licence": id,
 				"reason": _reason.text.strip_edges() if is_instance_valid(_reason) else ""})))
+
+
+## J50: a player's medical record, or the EMS calls on the SERVER page: SHOW asks the server, the lines are only read.
+func _medical_part(op: String, title: String, peer: int) -> void:
+	var part: Object = Engine.get_meta(&"hood_rp_medical") if Engine.has_meta(&"hood_rp_medical") else null
+	if not ops.has(op) or part == null or not bool(part.call(&"on")):
+		return
+	var got: Dictionary = _medical.get(op, {})
+	var here: bool = not got.is_empty() and int(got["peer"]) == peer
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 16)
+	top.add_child(_label(hood.t(title), UITheme.FONT_SM, UITheme.TEXT_MUTED, true))
+	top.add_child(_text_button(hood.t("REFRESH") if here else hood.t("SHOW"), _ask.bind(op, {"target": peer} if peer > 0 else {})))
+	_box.add_child(top)
+	if not here:
+		return
+	var lines: Array = part.call(&"staff_lines", op, got["rows"])
+	var list := _scroll_list()
+	(list.get_parent() as Control).custom_minimum_size.y = 160
+	for line: String in (lines if not lines.is_empty() else [hood.t("Nothing yet.")]):
+		var l := _label(line, UITheme.FONT_SM, UITheme.TEXT_DIM)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		list.add_child(l)
 
 
 func _on_player_op(op: String) -> void:
@@ -378,6 +417,41 @@ func _server_page() -> void:
 				hood.ui.toast(hood.t("Type the announcement first."), 2)
 				return
 			_ask("announce", {"text": text})))
+	_medical_part("ems_calls", "EMS CALLS", 0)
+	_invasion_part()
+
+
+## J41. Nothing of it shows on a server without the switch.
+func _invasion_part() -> void:
+	if not ops.has("invasion") or (not net.feature_on("invasion") and _invasion.is_empty()):
+		return
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 16)
+	top.add_child(_label(hood.t("INVASION"), UITheme.FONT_SM, UITheme.TEXT_MUTED, true))
+	top.add_child(_text_button(hood.t("SHOW") if _invasion.is_empty() else hood.t("REFRESH"), _ask.bind("invasion")))
+	for row: Array in [["invasion_start", "START"], ["invasion_stop", "CALL OFF"], ["dealer_undo", "UNDO ROBBERY"]]:
+		if ops.has(row[0]) and (row[0] != "dealer_undo" or net.feature_on("dealer_robbery")):
+			var sure: bool = _invasion_sure == row[0]
+			top.add_child(_text_button(hood.t("SURE? %s") % hood.t(row[1]) if sure else hood.t(row[1]), _on_invasion.bind(row[0])))
+	_box.add_child(top)
+	if _invasion.is_empty():
+		return
+	var list := _scroll_list()
+	(list.get_parent() as Control).custom_minimum_size.y = 160
+	for line: Variant in _invasion:
+		var l := _label(String(line), UITheme.FONT_SM, UITheme.TEXT_DIM)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		list.add_child(l)
+
+
+func _on_invasion(op: String) -> void:
+	if _invasion_sure == op:
+		_invasion_sure = ""
+		_ask(op)
+	else:
+		_invasion_sure = op
+	_refresh()
 
 
 # ------------------------------------------------------------------ pieces (the game's own)

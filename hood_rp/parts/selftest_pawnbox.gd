@@ -6,9 +6,10 @@ extends Node
 ## run_check(). Skips while `pawn_box` is off.
 ##
 ## Checks:
-##   pawnbox_engine      pawn_box_selftest: the server's engine checks on scratch rows all pass (price band 10 to 20%
-##                       of the value new and never over the game's sell value, wear lowers it, cash, phone, guns,
-##                       unpaid and filled rows refused, a legal item accepted, 9 slots, sale batches, bank payout).
+##   pawnbox_engine      pawn_box_selftest: the server's engine checks on scratch rows all pass (price 10, 15 or 20%
+##                       of the value new (damaged, plain, rare) and never over the game's sell value, stolen goods, cash, phone, guns,
+##                       unpaid and filled rows refused, a legal item accepted, 9 slots, sale batches, the cash
+##                       waits at the shop and is paid once).
 ##   pawnbox_away        pawn_box_open away from the pawnbroker is refused: pawn_box_contents {closed, away}. Skips
 ##                       when a pawnbroker is loaded within 8 m of the tester.
 ##   pawnbox_put_away    pawn_box_put of pocket slot 0 with no box open is refused ({closed, away}) and slot 0 still
@@ -17,8 +18,8 @@ extends Node
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
 const CHECKS := ["pawnbox_engine", "pawnbox_away", "pawnbox_put_away"]
-const ENGINE_CHECKS := ["pawnbox_price_band", "pawnbox_price_wear", "pawnbox_refusals", "pawnbox_accepts_legal",
-	"pawnbox_slots", "pawnbox_batch", "pawnbox_payout_source"]
+const ENGINE_CHECKS := ["pawnbox_price_band", "pawnbox_price_wear", "pawnbox_refusals", "pawnbox_stolen", "pawnbox_accepts_legal",
+	"pawnbox_slots", "pawnbox_batch", "pawnbox_payout_source", "pawnbox_owed"]
 const FEATURE := "pawn_box"
 const SELFTEST_ARG := "--hood-rp-selftest="
 const VENDOR := &"pawn_vendor"

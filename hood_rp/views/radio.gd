@@ -4,8 +4,11 @@ extends Node
 ## everything (who has a working radio, which channels, who may talk); this file shows and asks.
 ##
 ## - Registers the items `hood_rp_radio_police`, `hood_rp_radio_ems` and `hood_rp_radio_street` on this client, the
-##   same fields as the server. The street radio is the Safecracking licence's perk (top illegal level): one CREW
-##   channel, the holder's gang frequency, shown as "<gang> crew".
+##   same fields as the server. Every radio works on its own network only, whoever carries it: a street radio has one
+##   CREW channel, that of the gang it was issued for, shown as "<gang> crew".
+## - A stolen police or EMS radio (state `stolen`, the server decides) shows as "Stolen police radio" with its service's
+##   channels, until the police kill it or its service changes frequency (NO SIGNAL; never why).
+## - Carrying more than one working radio: the others are listed under the channels, each with USE (`radio` {op: "use"}).
 ## - The radio window (F2: the InputMap action hood_rp_radio_menu from parts/binds.gd, else the physical F2 key; the
 ##   radio's only home since 2026-12-10): a game window (hood.ui.window) with the game's labels and text buttons. Top: the radio and
 ##   its serial, a status (ON, NO RADIO, OFF DUTY, DEAD, OFF) and the callsign. One row per channel the radio may
@@ -24,7 +27,7 @@ extends Node
 ##   With the voice HUD loaded (views/voice_hud.gd, Engine meta hood_rp_voice_hud) that HUD draws these lines as
 ##   "Dispatch: Lt-239" with the rest of the voice feedback, from talkers(); this stack then stays empty.
 ##
-## Messages: requests `radio` {op: "state" | "issue" | "tune"}; answers radio_state, radio_result, radio_talk
+## Messages: requests `radio` {op: "state" | "issue" | "tune" | "use"}; answers radio_state, radio_result, radio_talk
 ## (modules/radio.gd header).
 ##
 ## Game pieces used: hood.ui.window / open / close / toast / add_hud / rule, hood.items.create, hood.t (loader api);
@@ -74,12 +77,12 @@ const EMS_FIELDS := {
 }
 const STREET_FIELDS := {
 	"display_name": "Street radio",
-	"description": "A Kastel network radio. Works for Safecracking licence holders, on their gang's crew channel. F2 opens it, Caps Lock talks.",
+	"description": "A Kastel network radio, set to one gang's crew channel. F2 opens it, Caps Lock talks.",
 	"category": 3,
 	"max_stack": 1,
 	"sell_value": 0,
 	"buy_price": 0,
-	"illegal": true,
+	"illegal": false,
 	"is_scrappable": false,
 	"tint": Color(0.22, 0.05, 0.06),
 	"icon_shape": 4,
@@ -94,13 +97,13 @@ const HUD_LINES := 3
 const TALK_STALE_MS := 25000      # a talker line with no end notice goes after this long
 const KIND_NAMES := {"police": "Police radio", "ems": "EMS radio", "street": "Street radio"}
 const STATUS_TEXT := {"no_radio": "NO RADIO", "off_duty": "OFF DUTY", "dead": "DEAD", "off": "OFF", "no_body": "...",
-	"no_gang": "NO GANG", "no_licence": "NO LICENCE"}
+	"no_gang": "NO GANG", "no_signal": "NO SIGNAL"}
 const WHY_TEXT := {
-	"no_radio": "You carry no radio. Officers get one from the armoury on police duty, medics on EMS duty. Holders of the Safecracking licence get a street radio.",
+	"no_radio": "You carry no radio. Officers get one from the armoury on police duty, medics on EMS duty. Engineering level 3 earns a street radio.",
 	"off_duty": "Your radio works only while you are on duty for its service.",
-	"dead": "This radio no longer works: it was replaced, or its holder left the service or lost the licence.",
-	"no_gang": "Your street radio talks on your gang's crew channel. Join or start a gang to use it.",
-	"no_licence": "A street radio works only for holders of the Safecracking licence (Dark web).",
+	"dead": "This radio no longer works: the police killed it, it was replaced, or its holder left the service.",
+	"no_gang": "This radio needs a gang. Join or start one.",
+	"no_signal": "Nothing but static.",
 	"off": "Radios are off on this server.",
 	"no_body": "Waiting for your character.",
 }
@@ -170,7 +173,7 @@ func can_talk() -> bool:
 func holds_radio() -> bool:
 	if not net.feature_on(FEATURE) or state.is_empty():
 		return false
-	return bool(state.get("on", false)) or ["off_duty", "dead", "no_gang", "no_licence"].has(String(state.get("why", "")))
+	return bool(state.get("on", false)) or ["off_duty", "dead", "no_gang", "no_signal"].has(String(state.get("why", "")))
 
 
 ## Who talks on our channels now, newest first: [{channel, short, peer, callsign, at}]. Our own talk is not listed.
@@ -380,7 +383,7 @@ func _refresh() -> void:
 	head.add_theme_constant_override("separation", 12)
 	var title: String = hood.t("Radio")
 	if on:
-		title = "%s  #%d" % [hood.t(String(KIND_NAMES.get(String(state.get("kind", "")), "Radio"))), int(state.get("serial", 0))]
+		title = _radio_title(state)
 	var title_label := _label(title, UITheme.FONT_LG, UITheme.ACCENT_BRIGHT, true)
 	title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title_label)
@@ -397,11 +400,7 @@ func _refresh() -> void:
 		return
 	if not on:
 		_box.add_child(_wrapped(hood.t(String(WHY_TEXT.get(why, "No working radio.")))))
-		if bool(state.get("can_issue", false)):
-			_box.add_child(_text_button(hood.t("GET RADIO"), func() -> void:
-				_status = hood.t("Asking for a radio...")
-				net.request(CHANNEL, {"op": "issue"})
-				_refresh()))
+		_add_get_button()
 		_foot()
 		return
 	_box.add_child(_label(hood.t("Callsign: %s") % String(state.get("callsign", "")), UITheme.FONT_SM, UITheme.TEXT_DIM))
@@ -419,9 +418,50 @@ func _refresh() -> void:
 				rows.add_child(_channel_row(row_v as Dictionary))
 	_box.add_child(rows)
 	_box.add_child(hood.ui.rule())
+	_add_others()
+	_add_get_button()
 	_box.add_child(_hint_row(PTT_ACTION, "Caps Lock", hood.t("talk on %s") % _tx_name()))
 	_box.add_child(_hint_row(VOICE_ACTION, "V", hood.t("talk nearby")))
 	_foot()
+
+
+## "Police radio  #5003", "Stolen police radio  #5003".
+func _radio_title(r: Dictionary) -> String:
+	var kind := String(r.get("kind", ""))
+	var title: String = hood.t(String(KIND_NAMES.get(kind, "Radio")))
+	if bool(r.get("stolen", false)) and kind != "street":
+		title = hood.t("Stolen EMS radio") if kind == "ems" else hood.t("Stolen police radio")
+	return "%s  #%d" % [title, int(r.get("serial", 0))]
+
+
+## The other working radios in your pockets, each with USE.
+func _add_others() -> void:
+	var others: Variant = state.get("others", [])
+	if not others is Array or (others as Array).is_empty():
+		return
+	for v: Variant in others:
+		if not v is Dictionary:
+			continue
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 14)
+		var l := _label(_radio_title(v as Dictionary), UITheme.FONT_MD, UITheme.TEXT_MUTED, true)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(l)
+		var serial := int((v as Dictionary).get("serial", 0))
+		h.add_child(_chip(hood.t("USE"), true, func() -> void: net.request(CHANNEL, {"op": "use", "serial": serial})))
+		_box.add_child(h)
+	_box.add_child(hood.ui.rule())
+
+
+## GET RADIO, while the server would hand us one of our own.
+func _add_get_button() -> void:
+	if not bool(state.get("can_issue", false)):
+		return
+	_box.add_child(_text_button(hood.t("GET RADIO"), func() -> void:
+		_status = hood.t("Asking for a radio...")
+		net.request(CHANNEL, {"op": "issue"})
+		_refresh()))
 
 
 func _channel_row(r: Dictionary) -> Control:

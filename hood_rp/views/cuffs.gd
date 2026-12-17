@@ -20,7 +20,8 @@ const SHARE_KEY := "cuffed"
 ## those go quiet too while cuffed.
 const BLOCKED := [&"sprint", &"use_item", &"alt_use_item", &"reload", &"toggle_phone", &"toggle_inventory",
 	&"holster_weapon", &"drop_item", &"toggle_build", &"build_rotate", &"drag_body", &"hotbar_next", &"hotbar_prev",
-	&"hotbar_1", &"hotbar_2", &"hotbar_3", &"hotbar_4", &"hotbar_5", &"hotbar_6"]
+	&"hotbar_1", &"hotbar_2", &"hotbar_3", &"hotbar_4", &"hotbar_5", &"hotbar_6",
+	&"hood_rp_quick", &"hood_rp_phone_search", &"hood_rp_lean_left", &"hood_rp_lean_right"]   # J98: no Z ring in cuffs, and no leaning
 ## Windows that close while cuffed (UIManager window ids).
 const CLOSE_WINDOWS := [&"phone", &"inventory"]
 

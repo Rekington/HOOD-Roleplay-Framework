@@ -58,11 +58,12 @@ const ABOUT := {
 	"door_lock": "Lock or unlock the door of a place you lease, or your car.",
 	"give_up": "Hold it while down to give up and respawn, after a short wait.",
 	"radio_menu": "The radio window: channels, mute and volume. The only place for radio settings.",
+	"phone_search": "Takes out your phone on its quick search: type an app, a page or an action and press Enter. Press it again to go back.",
 	"voice_ptt": "Talk to the people near you. Mouse 4 works too. HOLD or TOGGLE: hold the key, or press once to start and again to stop.",
 	"radio_ptt": "Talk on your radio channel. Mouse 5 works too. HOLD or TOGGLE as for voice.",
 	"report": "Report a problem to the staff (the REPORT tab of this menu).",
 	"admin": "The staff panel. Staff only.",
-	"case_open": "Open a cargo case you look at, if you hold its access.",
+	"case_open": "Open the cargo case you look at. Locked, it asks for the code.",
 	"build_tilt": "In build mode, hold it and use the wheel to tilt the piece forward or back; with Shift, left or right; with Alt, in fine steps. Hold it and press R to set it level. Seats, beds, racks, storage and wall pieces stay level.",
 }
 ## The GUIDE tab: [title, lines]. Plain words for players: what it is and how to start. No dashes.
@@ -110,7 +111,7 @@ const GUIDE := [
 		"Your phone is an item with its own number. No phone in your pockets, no apps. Your first one is free.",
 		"Text and call players by number, and save them in Contacts.",
 		"A phone taken off someone opens as theirs. Buy a new one at the bank or a hardware store for a new number.",
-		"To start over, snap it: Contacts, My phone, SNAP, then tap again to confirm. It wipes the phone and leaves a fried phone with the old number.",
+		"To start over, snap it: Contacts, Snap phone, Snap this phone, then tap again to confirm. It wipes the phone and leaves a fried phone with the old number.",
 	]],
 	["Vault at the bank", [
 		"Your vault is your safe storage, kept at the bank.",
@@ -134,9 +135,9 @@ const GUIDE := [
 		"Hold Caps Lock or Mouse 5 to talk on it. Hold V or Mouse 4 to talk to the people near you.",
 	]],
 	["Courier work", [
-		"Couriers move other players' cargo cases. Everything for it is on your phone: Jobs, Courier.",
-		"My cases lists your own cases: report one stolen, or buy a new one.",
-		"Hires shows offers to move cases. Accept, carry the cases to the customer's marker, and get paid on arrival.",
+		"Couriers carry other players' cases to the bank. Everything for it is on your phone: Jobs, Courier.",
+		"My cases lists your own cases: send one to your bank, report one stolen, or buy a new one.",
+		"Hires shows bags waiting. Take one, collect it and hand it to the bank clerk: the fee, and a bonus from the city.",
 	]],
 	["Grabbed", [
 		"GRAB on the Z menu (INTERACT) takes hold of a player with hands up, surrendered or cuffed.",
@@ -149,10 +150,10 @@ const GUIDE := [
 		"The black market dealer and Lenny are in the old market downstairs. Nothing they sell has a serial.",
 	]],
 	["Licences", [
-		"Six weapon licences. Legal ones from Careers: Pistol, then Shotgun, then Rifle.",
+		"Three weapon licences, bought at the bank: Pistol, then Shotgun, then Rifle.",
 		"The legal line needs a clean record. An arrest, a felony or joining a gang takes every legal licence for good.",
-		"Illegal ones from the Dark web app: Explosives, Terror and Safecracking. Police never see them.",
-		"Each shop asks for the licence that covers what you buy.",
+		"Nothing illegal needs a licence. It costs a lot of cash instead, from the dealer at the old market.",
+		"The legal gun shops ask for the licence that covers what you buy.",
 	]],
 	["Lucky 14", [
 		"The casino downstairs, by the gardener in the sewers. The other side of the city does business there.",

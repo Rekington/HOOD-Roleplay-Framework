@@ -22,7 +22,8 @@ extends Node
 ##   case_deliveries_state courier_hire state answers with the J22 shape: jobs, contracts and lost arrays.
 ## J58 (packed rigs):
 ##   case_rig_engine      the server's scratch checks (cases_selftest): rig_kinds, rig_room, rig_tray, rig_bank,
-##                        rig_seize, rig_search (a search finds every packed machine; the rig pays what loose ones would).
+##                        rig_seize, rig_search (a search finds every packed machine; the rig pays what loose ones would),
+##                        goods_seize (one seizure takes one row of a case, once, its serial and wear with it).
 ##   case_rig_list        the list carries machines per size (rig_slots s, m, l) and pack / unpack seconds.
 ##   case_pack_refused    packing with no case open (cases {op: "pack"}) is refused (cases_result op pack, ok false).
 ## J22 follow-up (owner lock, gifts, chip and pin, coin buy-back, cash in a case):
@@ -32,14 +33,35 @@ extends Node
 ##   case_lock_refused    locking a case that is not ours (cases {op: "lock"}) is refused.
 ##   case_gift_refused    giving a case to a name nobody has is refused.
 ##   case_card_reader_self  holding the chip and pin reader out to ourselves is refused (card_result op hold).
+## J93 (a case is a bag with a code; bags to the bank, with the city's bonus):
+##   case_code_engine     the server's scratch checks: case_code_hidden, case_code_tries, case_code_old_cases,
+##                        case_code_grace, case_lock_rules.
+##   case_code_refused    a code for something that is no case is refused (cases_result op code, ok false).
+##   case_force_refused   forcing something that is no case is refused, and no clock starts.
+##   case_force_engine    the server's scratch check case_force_rules: 10, 20 and 40 s by size; walking off, going down,
+##                        cuffs, hands up or the case moving stops it.
+##   case_force_bar       the bar of a lock being forced is on the screen with a size, moves, and goes away (scratch data).
+##   case_code_window     the window that asks for a code, and the owner's: the hidden field, OPEN, FORGOT IT: NEW CODE,
+##                        LOCK and CHANGE CODE are on the screen with a size (scratch data, nothing is sent).
+##   case_bonus_engine    the server's scratch checks case_bonus_rules (20%, no farming).
+##   case_bond_engine     the server's scratch check case_bond: 10%, who can't cover it, a lost case pays the customer.
+## J100 (how a courier is paid):
+##   case_pay_engine      the server's scratch checks case_booking, case_fee_held, case_cash_dirty, case_cash_offer (a
+##                        refused offer leaves the card) and case_back_with.
+##   case_pay_window      the customer's reader (PIN, PAY, OFFER CASH, DECLINE) and the courier's (ACCEPT CASH, CARD
+##                        ONLY, PUT AWAY) are on the screen with a size (scratch data).
 ##   case_card_pin_short  a 2 digit PIN is refused (card_result op set_pin, ok false; nothing is saved).
+##   case_van_deposit     the server's scratch check van_deposit_rules, and job_depots_state carries van_deposit (J55).
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
 const CHECKS := ["case_bind", "case_items", "case_list", "case_open_refused", "case_hire_self", "case_locks",
 	"case_buy_hardware", "case_store_away", "case_deliver_refused", "case_deliveries_state", "case_rig_engine",
 	"case_rig_list", "case_pack_refused", "case_lock_refused", "case_gift_refused", "case_card_reader_self",
-	"case_card_pin_short"]
+	"case_card_pin_short", "case_code_engine", "case_code_refused", "case_code_window",
+	"case_force_refused", "case_force_engine", "case_force_bar",
+	"case_bonus_engine", "case_bond_engine", "case_pay_engine", "case_pay_window",
+	"case_van_deposit"]
 const LOCK_WORDS := {"s": "a lockpick", "m": "an advanced lockpick", "l": "a drill"}
 const SELFTEST_ARG := "--hood-rp-selftest="
 const CASE_IDS := ["hood_rp_case_s", "hood_rp_case_m", "hood_rp_case_l"]
@@ -54,6 +76,7 @@ var _hires: Array = []
 var _banker: Array = []
 var _engine: Array = []
 var _cards: Array = []
+var _depots: Array = []
 
 
 func setup(api, net_in: Node) -> void:
@@ -78,6 +101,9 @@ func setup(api, net_in: Node) -> void:
 		net.on("card_result", func(d: Variant) -> void:
 			if d is Dictionary:
 				_cards.append((d as Dictionary).duplicate(true)))
+		net.on("job_depots_state", func(d: Variant) -> void:
+			if d is Dictionary:
+				_depots.append((d as Dictionary).duplicate(true)))
 		net.on("cases_selftest_result", func(d: Variant) -> void:
 			if d is Dictionary:
 				_engine.append((d as Dictionary).duplicate(true)))
@@ -128,6 +154,34 @@ func run_check(check: String) -> Dictionary:
 				"the reader was held out to ourselves")
 		"case_card_pin_short":
 			return await _check_card({"op": "set_pin", "pin": "12"}, "set_pin", "a 2 digit PIN was saved")
+		"case_code_engine":
+			return await _check_engine(["case_code_hidden", "case_code_tries", "case_code_old_cases", "case_code_grace",
+				"case_lock_rules"])
+		"case_code_refused":
+			return await _check_refused("cases", {"op": "code", "node": "/root/hood_rp_no_such_case", "code": "0000"},
+				"code", "a code was taken for something that is no case")
+		"case_force_refused":
+			var r: Dictionary = await _check_refused("cases", {"op": "force", "node": "/root/hood_rp_no_such_case"},
+				"force", "something that is no case was forced")
+			if String(r["status"]) == "pass" and (r["data"] as Dictionary).has("seconds"):
+				return _fail("a clock started for something that is no case", r["data"])
+			return r
+		"case_force_engine":
+			return await _check_engine(["case_force_rules"])
+		"case_force_bar":
+			return await _check_force_bar()
+		"case_code_window":
+			return await _check_code_window()
+		"case_bonus_engine":
+			return await _check_engine(["case_bonus_rules"])
+		"case_bond_engine":
+			return await _check_engine(["case_bond"])
+		"case_pay_engine":
+			return await _check_engine(["case_booking", "case_fee_held", "case_cash_dirty", "case_cash_offer", "case_back_with"])
+		"case_pay_window":
+			return await _check_pay_window()
+		"case_van_deposit":
+			return await _check_van_deposit()
 	return _fail("no cases check named " + check)
 
 
@@ -309,13 +363,165 @@ func _check_rig_engine() -> Dictionary:
 					names.append(String((r as Dictionary).get("name", "")))
 					if not bool((r as Dictionary).get("ok", false)):
 						return _fail("%s: %s" % [String(r["name"]), String(r.get("detail", ""))], d)
-			for want: String in ["rig_kinds", "rig_room", "rig_tray", "rig_bank", "rig_seize", "rig_search",
+			for want: String in ["rig_kinds", "rig_room", "rig_tray", "rig_bank", "rig_seize", "rig_search", "goods_seize",
 					"case_cash_bank", "case_lock_rules", "case_card_pin", "case_coin_quote"]:
 				if not names.has(want):
 					return _fail("the server ran no %s check" % want, d)
 			return _pass("%d server checks pass: %s" % [results.size(), ", ".join(names)], d)
 		await get_tree().create_timer(0.2).timeout
 	return _fail("no cases_selftest_result within %d s" % int(WAIT))
+
+
+## Server scratch checks by name, from the last cases_selftest_result (asked for once).
+func _check_engine(wants: Array) -> Dictionary:
+	if _engine.is_empty():
+		net.request("cases_selftest", {})
+		var until := Time.get_ticks_msec() + int(WAIT * 1000.0)
+		while _engine.is_empty() and Time.get_ticks_msec() < until:
+			await get_tree().create_timer(0.2).timeout
+	if _engine.is_empty():
+		return _fail("no cases_selftest_result within %d s" % int(WAIT))
+	var seen := {}
+	for r: Variant in (_engine[_engine.size() - 1] as Dictionary).get("results", []):
+		if r is Dictionary:
+			seen[String((r as Dictionary).get("name", ""))] = r
+	var said := PackedStringArray()
+	for want: String in wants:
+		if not seen.has(want):
+			return _fail("the server ran no %s check" % want)
+		var got: Dictionary = seen[want]
+		if not bool(got.get("ok", false)):
+			return _fail("%s: %s" % [want, String(got.get("detail", ""))])
+		said.append(String(got.get("detail", "")))
+	return _pass("; ".join(said), seen)
+
+
+func _check_code_window() -> Dictionary:
+	var view: Variant = Engine.get_meta(&"hood_rp_cases") if Engine.has_meta(&"hood_rp_cases") else null
+	if not is_instance_valid(view):
+		return _fail("views/cases.gd is not loaded")
+	var problems: Array[String] = []
+	view._on_state({"view": "case", "ok": false, "reason": "Locked. Enter the code.", "ask_code": true, "new_code": true,
+		"uid": "c0-selftest", "node": "/root/hood_rp_no_such_case", "can_force": false})
+	await get_tree().create_timer(0.6).timeout
+	_want_field(view._case_box, problems)
+	for word: String in ["OPEN", "FORGOT IT: NEW CODE"]:
+		_want_button(view._case_box, word, problems)
+	view._on_state({"view": "case", "ok": true, "uid": "c0-selftest", "size": "s", "name": "Duffel bag", "label": "Your duffel bag",
+		"rows": [], "max_rows": 12, "owner_me": true, "access": [], "locked": false, "has_code": true, "can_lock": true,
+		"rigs": [], "max_rigs": 0, "pack": [], "node": ""})
+	await get_tree().create_timer(0.3).timeout
+	_want_field(view._case_box, problems)
+	for word: String in ["LOCK", "CHANGE CODE"]:
+		_want_button(view._case_box, word, problems)
+	hood.ui.close(&"hood_rp_case")
+	if not problems.is_empty():
+		return _fail(", ".join(PackedStringArray(problems)))
+	return _pass("the code field (hidden, 4 digits), OPEN, NEW CODE, LOCK and CHANGE CODE are on the screen")
+
+
+func _check_force_bar() -> Dictionary:
+	var view: Variant = Engine.get_meta(&"hood_rp_cases") if Engine.has_meta(&"hood_rp_cases") else null
+	if not is_instance_valid(view):
+		return _fail("views/cases.gd is not loaded")
+	var problems: Array[String] = []
+	view._on_state({"view": "force", "on": true, "seconds": 10, "name": "Duffel bag"})
+	await get_tree().create_timer(1.5).timeout
+	if not is_instance_valid(view._force_hud):
+		problems.append("there is no bar")
+	else:
+		for part: Control in [view._force_label, view._force_back, view._force_fill]:
+			var why := _hidden_why(part)
+			if why != "":
+				problems.append("a part of the bar " + why)
+	view._on_state({"view": "force", "on": false})
+	await get_tree().create_timer(0.3).timeout
+	if is_instance_valid(view._force_hud) and view._force_hud.visible:
+		problems.append("the bar stays when it is over")
+	if not problems.is_empty():
+		return _fail(", ".join(PackedStringArray(problems)))
+	return _pass("the bar shows, moves and goes away")
+
+
+func _check_pay_window() -> Dictionary:
+	var view: Variant = Engine.get_meta(&"hood_rp_card_reader") if Engine.has_meta(&"hood_rp_card_reader") else null
+	if not is_instance_valid(view):
+		return _fail("views/card_reader.gd is not loaded")
+	var problems: Array[String] = []
+	var base := {"id": "r0-selftest", "amount": 250, "payee": "A courier", "to": "A customer", "reason": "Courier fee",
+		"seconds": 60, "card_why": ""}
+	for want: Array in [["pay", "may", ["PAY", "OFFER CASH", "DECLINE"]], ["pay", "no", ["PAY", "DECLINE"]],
+			["held", "asked", ["ACCEPT CASH", "CARD ONLY", "PUT AWAY"]]]:
+		var d := base.duplicate()
+		d["view"] = want[0]
+		d["cash"] = want[1]
+		view._on_reader(d)
+		await get_tree().create_timer(0.5).timeout
+		if String(want[0]) == "pay":
+			_want_field(view._box, problems)
+		for word: String in want[2]:
+			_want_button(view._box, word, problems)
+	view._on_reader({"view": "closed", "id": "r0-selftest"})
+	if not problems.is_empty():
+		return _fail(", ".join(PackedStringArray(problems)))
+	return _pass("PAY, OFFER CASH, DECLINE, ACCEPT CASH, CARD ONLY and PUT AWAY are on the screen")
+
+
+func _check_van_deposit() -> Dictionary:
+	var engine: Dictionary = await _check_engine(["van_deposit_rules"])
+	if String(engine["status"]) != "pass":
+		return engine
+	var from := _depots.size()
+	await get_tree().create_timer(1.0).timeout   # the server takes one request per 800 ms
+	net.request("job_depots_get", {})
+	var until := Time.get_ticks_msec() + int(WAIT * 1000.0)
+	while _depots.size() <= from and Time.get_ticks_msec() < until:
+		await get_tree().create_timer(0.2).timeout
+	if _depots.size() <= from:
+		return _fail("no job_depots_state within %d s" % int(WAIT))
+	var state: Dictionary = _depots[-1]
+	if not bool(state.get("on", false)):
+		return _pass("%s (feature job_depots is off, no state to read)" % String(engine["detail"]))
+	var dep: Variant = state.get("van_deposit")
+	if not dep is Dictionary or int((dep as Dictionary).get("amount", 0)) != 250 or not (dep as Dictionary).has("held") \
+			or not (dep as Dictionary).has("can_pay"):
+		return _fail("job_depots_state has no van_deposit", dep)
+	return _pass("%s; the Jobs screen is told %s" % [String(engine["detail"]), str(dep)], dep)
+
+
+func _want_field(box: Node, problems: Array[String]) -> void:
+	for c: Node in box.find_children("*", "LineEdit", true, false):
+		var f := c as LineEdit
+		if f.is_queued_for_deletion() or f.max_length != 4:
+			continue
+		if not f.secret:
+			problems.append("the code shows as it is typed")
+		var why := _hidden_why(f)
+		if why != "":
+			problems.append("the code field " + why)
+		return
+	problems.append("there is no code field")
+
+
+func _want_button(box: Node, word: String, problems: Array[String]) -> void:
+	for c: Node in box.find_children("*", "Button", true, false):
+		if c.is_queued_for_deletion() or String((c as Button).text) != word:
+			continue
+		var why := _hidden_why(c as Control)
+		if why != "":
+			problems.append("%s %s" % [word, why])
+		return
+	problems.append("there is no %s button" % word)
+
+
+func _hidden_why(c: Control) -> String:
+	if not c.is_visible_in_tree():
+		return "is hidden"
+	if c.size.x < 1.0 or c.size.y < 1.0:
+		return "has no size"
+	if not c.get_viewport().get_visible_rect().encloses(c.get_global_rect()):
+		return "is off the screen"
+	return ""
 
 
 func _check_rig_list() -> Dictionary:

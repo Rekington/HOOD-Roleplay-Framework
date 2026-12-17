@@ -28,7 +28,7 @@ extends Node
 ##    arriving, the unread count) silently ended typing.
 ## So nothing here depends on focus or on the SubViewport: a small node kept LAST under the root (its `_input` runs
 ## before every other node's) takes every key while someone is typing, hands presses to on_key, and marks all key
-## events handled, so the game's own keys (phone Q, chat, Esc pause, map, interact: UIManager `_unhandled_input`)
+## events handled, so the game's own keys (phone M, chat, Esc pause, map, interact: UIManager `_unhandled_input`)
 ## never fire while typing. F1-F12 pass through. Typing stops by itself when the phone window closes or RP goes off.
 ## While typing, the phone window's `allows_movement` (JuicyWindow, read by UIManager.movement_has_focus) is off,
 ## so W A S D and Space type instead of walking or jumping; it is put back afterwards.

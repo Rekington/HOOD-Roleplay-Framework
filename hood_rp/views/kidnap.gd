@@ -44,12 +44,14 @@ const FROZEN := [&"move_forward", &"move_back", &"move_left", &"move_right", &"j
 	&"build_destroy_mode", &"toggle_map", &"hotbar_1", &"hotbar_2", &"hotbar_3", &"hotbar_4", &"hotbar_5",
 	&"hotbar_6", &"use_item", &"alt_use_item", &"skate_flip", &"ping", &"hotbar_next", &"hotbar_prev",
 	&"car_radio_next", &"car_radio_prev", &"drive_gas", &"drive_brake",
-	&"hood_rp_interact", &"hood_rp_vault", &"hood_rp_id_card", &"hood_rp_door_lock", &"hood_rp_case_open"]
+	&"hood_rp_quick", &"hood_rp_lean_left", &"hood_rp_lean_right", &"hood_rp_id_card", &"hood_rp_door_lock", &"hood_rp_case_open",
+	&"hood_rp_phone_search"]
 ## A captor walks.
 const CAPTOR_WALK := [&"sprint", &"jump", &"crouch", &"drag_body", &"skate_flip", &"toggle_build"]
 ## A captor without the shield has both hands on the captive.
 const CAPTOR_HANDS := [&"use_item", &"alt_use_item", &"reload", &"holster_weapon", &"drop_item", &"hotbar_1",
-	&"hotbar_2", &"hotbar_3", &"hotbar_4", &"hotbar_5", &"hotbar_6", &"hotbar_next", &"hotbar_prev", &"toggle_phone"]
+	&"hotbar_2", &"hotbar_3", &"hotbar_4", &"hotbar_5", &"hotbar_6", &"hotbar_next", &"hotbar_prev", &"toggle_phone",
+	&"hood_rp_phone_search"]
 const RIDING := [&"interact"]
 const CLOSE_WINDOWS := [&"phone", &"inventory"]
 

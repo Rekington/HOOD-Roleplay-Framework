@@ -1,27 +1,30 @@
 extends Node
-## Tester checks for the weapon and tool licences (server modules/careers.gd, data/weapon_licences.gd; design in
-## docs/careers.md "Weapon and tool licences"), run by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Same shape as
+## Tester checks for the weapon licences and the underground dealer (server modules/careers.gd, data/weapon_licences.gd; design in
+## docs/careers.md "Weapon licences"), run by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Same shape as
 ## parts/selftest_jobcore.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
-## run_check(). Skips while `careers` is off (and the Dark web ones while `darkweb` is off).
+## run_check(). Skips while `careers` is off.
 ##
 ## Checks:
 ##   weapons_careers_rows        (normal) careers_state `weapons` holds pistol, shotgun, rifle at levels 1, 2, 3 on
 ##                               the legal line, and nothing of the illegal line shows in Careers.
 ##   weapons_ladder              (normal) a legal level is never `available` while the one before it is not held
 ##                               (setting `ladder`, default on; a staff give can break the order, then it skips).
-##   weapons_illegal_not_city    (normal) licence_buy {licence: "terror"} in Careers is refused ("isn't sold by the
-##                               city"), no money taken.
-##   weapons_darkweb_rows        (normal) weapon_licences_get answers street_pistol, street_shotgun, street_rifle, then
-##                               the specials explosives, terror, safecracking, all on the illegal line.
+##   weapons_illegal_not_city    (normal) licence_buy {licence: "terror"} is refused: there is no such licence any
+##                               more (J35), no money taken.
+##   weapons_street_engine       (normal) J35: the server's own checks (street_selftest, STREET_ENGINE lists them) on
+##                               scratch data: the underground prices and their floor, no resale profit, no licence
+##                               asked there, the legal side as before, and the old street licences paid back once.
+##   weapons_black_prices        (normal) J35: gun_shop_locks `prices` has a price for the whole underground shelf, dearer
+##                               than the game's own, the shop view answers with it, and a dealer in this client's
+##                               world asks exactly that (skipped after the rest when none is near).
 ##   weapons_shop_catalogue      (normal) gun_shop_locks_get: the legal shelf is exactly knife and the Pistol, Shotgun
 ##                               and Rifle goods (no mask, grenade, trap bomb, drill or lockpick); the underground shelf
-##                               is the whole black market list; every locked row names the licence of the G6 layout.
-##   weapons_shop_gating         (normal) both shelves: a row is locked exactly when no held licence covers it (the
-##                               knife never), read against careers_state and weapon_licences.
-##   weapons_specials_need_i1    (normal) without Street pistol no special is buyable and each names Street pistol;
-##                               with it none is locked; no special waits for another.
+##                               is the whole black market list; every locked legal row names the licence of the G6
+##                               layout.
+##   weapons_shop_gating         (normal) a legal row is locked exactly when no held licence covers it (the knife
+##                               never), read against careers_state; no underground row is ever locked (J35).
 ##   weapons_respawn_timer       (both) gun_shops_state: the guards' respawn window (respawn_min..respawn_max, watch
 ##                               range) is sane and every waiting respawn on both shops is within it.
 ##   weapons_legal_crowd         (both) gun_shops_state `legal` (J9): the Security and Customer
@@ -30,9 +33,6 @@ extends Node
 ##                               list of switched off patches has it), and the dealer is not held back by an old
 ##                               "has not left" wait. Reports the dealer, guards and buyers standing now and why any is
 ##                               missing.
-##   weapons_car_pick            (both) car_pick_check: picking a car lock is refused exactly when no Street pistol
-##                               licence (or higher) is held, and an advanced lockpick also passes with Safecracking;
-##                               the refusal names Street pistol. Police hold no street licence, so always refused.
 ##   weapons_dealer_pin          (both) the server shares gun_dealer {on, at, post, door} (gun_markets.gd) and the map
 ##                               and compass list a "Gun Dealer" pin (views/place_readout.gd GUN_ID) within 10 m (flat)
 ##                               of the shop's street door (`at`; the dealer post when the server found no door, said
@@ -40,30 +40,32 @@ extends Node
 ##   weapons_blackmarket_pin     (both) on a police phone no BLACK MARKET pin (the game's blackmarket_vendor pin) is
 ##                               listed, and every black market dealer in this client's world is hidden by us; on a
 ##                               civilian phone none of them is hidden by us (the game's own pin, as before).
-##   weapons_police_refused      (officer) weapon_licences_get is refused for police ("Police can't buy here.").
-##   weapons_radio_perk          (both) the street radio perk of the top illegal level (server modules/radio.gd):
-##                               normal: the Dark web's Safecracking row names the radio perk (skipped with darkweb
-##                               off). Both: radio_state `street` says whether the server lets this character use a
-##                               street radio; police never (officer mode must say false), and no radio that is not
-##                               a street radio ever lists the CREW channel, nor a street radio anything but CREW.
+##   weapons_police_refused      (officer) every underground row is locked for police (NOT FOR POLICE).
+##   weapons_radio_perk          (both) the street radio comes with Engineering level 3, not with a licence any more:
+##                               radio_state `street` (whether the server would issue this character one) is true
+##                               exactly at that level; police never (officer mode must say false), and no radio that is not
+##                               a street radio ever lists the CREW channel, nor a street radio anything else.
 ##   weapons_underground_only    (both) J24: gun_shop_locks `network` (gun_markets.gd): the underground gun store
 ##                               sells only downstairs on the KASTEL Network to a character who met the cashier. The
-##                               refusal is empty exactly when `here` and `unlocked` are both true (police: never
-##                               unlocked, so always refused), it names the reason, and `up_top` (weapon stock the
+##                               refusal is empty exactly when `here` and `unlocked` are both true (police: always
+##                               refused, and told so), it names the reason, and `up_top` (weapon stock the
 ##                               Dark web Black Market's locals offer for a pickup up top) is empty.
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
-const CHECKS := ["weapons_careers_rows", "weapons_ladder", "weapons_illegal_not_city", "weapons_darkweb_rows",
+const CHECKS := ["weapons_careers_rows", "weapons_ladder", "weapons_illegal_not_city", "weapons_street_engine",
 	"weapons_police_refused", "weapons_radio_perk", "weapons_shop_catalogue", "weapons_shop_gating",
-	"weapons_specials_need_i1", "weapons_respawn_timer", "weapons_car_pick", "weapons_dealer_pin",
+	"weapons_black_prices", "weapons_respawn_timer", "weapons_dealer_pin",
 	"weapons_blackmarket_pin", "weapons_legal_crowd", "weapons_underground_only"]
 const MODE_ARG := "--hood-rp-selftest-mode="
 const CREW := "crew"
 const SELFTEST_ARG := "--hood-rp-selftest="
 const LEGAL := ["pistol", "shotgun", "rifle"]
-const ILLEGAL := ["street_pistol", "street_shotgun", "street_rifle", "explosives", "terror", "safecracking"]
-const SPECIALS := ["explosives", "terror", "safecracking"]
+## The illegal licences sold until J35: they must show nowhere.
+const RETIRED := ["street_pistol", "street_shotgun", "street_rifle", "explosives", "terror", "safecracking"]
+## What street_selftest must answer (gun_markets.gd run_street_selftest, careers.gd street_checks).
+const STREET_ENGINE := ["prices_set", "dearer_than_legal", "no_resale_profit", "price_floor", "dealer_asks", "no_licence",
+	"legal_unchanged", "police_refused", "pay_back_amount", "pay_back_once", "pay_back_none", "old_rows_ignored"]
 ## The G6 layout (hood_rp_server data/weapon_licences.gd), written out again here so a server drift shows.
 const LEGAL_SHELF := ["knife", "pistol", "pistol_ammo", "basic_helmet", "shotgun", "shotgun_shell", "body_vest", "rifle",
 	"rifle_ammo", "body_vest_medium"]
@@ -73,15 +75,9 @@ const LEGAL_NEEDS := {"pistol": "pistol", "pistol_ammo": "pistol", "basic_helmet
 const NEVER_LEGAL := ["robber_mask", "ski_mask_camo", "grenade", "trap_bomb", "drill", "lockpick", "advanced_lockpick"]
 const ILLEGAL_SHELF := ["pistol", "pistol_ammo", "shotgun", "shotgun_shell", "rifle", "rifle_ammo", "lockpick",
 	"advanced_lockpick", "robber_mask", "body_vest", "body_vest_medium", "drill", "grenade", "trap_bomb"]
-const ILLEGAL_NEEDS := {"pistol": "street_pistol", "pistol_ammo": "street_pistol", "robber_mask": "street_pistol",
-	"lockpick": "street_pistol", "shotgun": "street_shotgun", "shotgun_shell": "street_shotgun",
-	"body_vest": "street_shotgun", "rifle": "street_rifle", "rifle_ammo": "street_rifle",
-	"body_vest_medium": "street_rifle", "grenade": "explosives", "trap_bomb": "terror", "drill": "safecracking",
-	"advanced_lockpick": "safecracking"}
 ## The legal gun shop's own people (hood_rp mod.json dialogue_bank.gd patch, server modules/gun_markets.gd).
 const CROWD_KINDS := [&"rp_gun_guard", &"rp_gun_buyer"]
-## Ladder ranks; a licence not listed (a special) covers only itself.
-const RANK := {"pistol": 1, "shotgun": 2, "rifle": 3, "street_pistol": 1, "street_shotgun": 2, "street_rifle": 3}
+const RANK := {"pistol": 1, "shotgun": 2, "rifle": 3}
 const WAIT := 10.0
 
 var hood
@@ -89,12 +85,12 @@ var net: Node
 var _on := false
 var _mode := "normal"
 var _radio: Array = []       # every radio_state
+var _skills: Array = []      # the `skills` list of every job_levels
 var _careers: Array = []     # every careers_state
 var _results: Array = []     # every careers_result
-var _dark: Array = []        # every weapon_licences
+var _engine: Array = []      # every street_selftest_result
 var _locks: Array = []       # every gun_shop_locks
 var _shops: Array = []       # every gun_shops_state
-var _picks: Array = []       # every car_pick_state
 
 
 func setup(api, net_in: Node) -> void:
@@ -108,6 +104,9 @@ func setup(api, net_in: Node) -> void:
 			_mode = arg.trim_prefix(MODE_ARG).strip_edges()
 	if not _on:
 		return
+	net.on("job_levels", func(d: Variant) -> void:
+		if d is Dictionary and (d as Dictionary).get("skills") is Array:
+			_skills.append((d as Dictionary)["skills"]))
 	net.on("radio_state", func(d: Variant) -> void:
 		if d is Dictionary:
 			_radio.append((d as Dictionary).duplicate(true)))
@@ -117,18 +116,15 @@ func setup(api, net_in: Node) -> void:
 	net.on("careers_result", func(d: Variant) -> void:
 		if d is Dictionary:
 			_results.append((d as Dictionary).duplicate(true)))
-	net.on("weapon_licences", func(d: Variant) -> void:
+	net.on("street_selftest_result", func(d: Variant) -> void:
 		if d is Dictionary:
-			_dark.append((d as Dictionary).duplicate(true)))
+			_engine.append((d as Dictionary).duplicate(true)))
 	net.on("gun_shop_locks", func(d: Variant) -> void:
 		if d is Dictionary:
 			_locks.append((d as Dictionary).duplicate(true)))
 	net.on("gun_shops_state", func(d: Variant) -> void:
 		if d is Dictionary:
 			_shops.append((d as Dictionary).duplicate(true)))
-	net.on("car_pick_state", func(d: Variant) -> void:
-		if d is Dictionary:
-			_picks.append((d as Dictionary).duplicate(true)))
 
 
 func has_check(check: String) -> bool:
@@ -147,22 +143,20 @@ func run_check(check: String) -> Dictionary:
 			return await _check_ladder()
 		"weapons_illegal_not_city":
 			return await _check_not_city()
-		"weapons_darkweb_rows":
-			return await _check_dark(false)
+		"weapons_street_engine":
+			return await _check_street_engine()
+		"weapons_black_prices":
+			return await _check_black_prices()
 		"weapons_police_refused":
-			return await _check_dark(true)
+			return await _check_police()
 		"weapons_radio_perk":
 			return await _check_radio_perk()
 		"weapons_shop_catalogue":
 			return await _check_catalogue()
 		"weapons_shop_gating":
 			return await _check_gating()
-		"weapons_specials_need_i1":
-			return await _check_specials()
 		"weapons_respawn_timer":
 			return await _check_respawn()
-		"weapons_car_pick":
-			return await _check_car_pick()
 		"weapons_dealer_pin":
 			return await _check_dealer_pin()
 		"weapons_blackmarket_pin":
@@ -190,7 +184,7 @@ func _check_rows() -> Dictionary:
 	if ids != LEGAL:
 		return _fail("weapons rows are %s, expected %s" % [ids, LEGAL], rows)
 	var text := JSON.stringify(state)
-	for id: String in ILLEGAL:
+	for id: String in RETIRED:
 		if text.contains("\"%s\"" % id):
 			return _fail("the illegal %s licence shows in Careers" % id, state)
 	return _pass("Careers lists Pistol, Shotgun, Rifle; no illegal licence", {"weapons": rows})
@@ -223,50 +217,83 @@ func _check_not_city() -> Dictionary:
 		return _fail("no careers_result within %d s" % int(WAIT))
 	var res: Dictionary = _results[-1]
 	if bool(res.get("ok", false)):
-		return _fail("Careers sold the illegal Terror licence", res)
-	if not String(res.get("reason", "")).contains("city"):
-		return _fail("refused, but not as an illegal licence: %s" % res.get("reason"), res)
-	return _pass("Careers refuses the illegal line: %s" % res.get("reason"), res)
+		return _fail("Careers sold the old Terror licence", res)
+	if not String(res.get("reason", "")).contains("no such licence"):
+		return _fail("refused, but the licence still exists: %s" % res.get("reason"), res)
+	return _pass("no illegal licence left to buy: %s" % res.get("reason"), res)
 
 
-func _check_dark(police: bool) -> Dictionary:
-	if not net.feature_on("darkweb"):
-		return _skip("darkweb is off on the server")
-	var state := await _ask(_dark, "weapon_licences_get")
-	if state.is_empty():
-		return _fail("no weapon_licences within %d s" % int(WAIT))
-	if police:
-		if bool(state.get("ok", false)):
-			return _fail("police got the illegal licence list", state)
-		return _pass("refused for police: %s" % state.get("reason"), state)
-	if not bool(state.get("ok", false)):
-		return _fail("refused: %s" % state.get("reason"), state)
-	var ids: Array = []
-	for row: Variant in state.get("rows", []):
-		if row is Dictionary:
-			ids.append(String((row as Dictionary).get("id", "")))
-			if String((row as Dictionary).get("line", "")) != "illegal":
-				return _fail("a non illegal row in the Dark web: %s" % row, state)
-	if ids != ILLEGAL:
-		return _fail("Dark web licences are %s, expected %s" % [ids, ILLEGAL], state)
-	return _pass("Dark web lists the street ladder and the three specials (where: %s)" % state.get("where"), state)
+func _check_street_engine() -> Dictionary:
+	var d := await _ask(_engine, "street_selftest")
+	if d.is_empty():
+		return _fail("no street_selftest_result within %d s (server before J35?)" % int(WAIT))
+	var seen: Array = []
+	var bad := PackedStringArray()
+	for r: Variant in d.get("results", []):
+		if not r is Dictionary:
+			continue
+		var row: Dictionary = r
+		seen.append(String(row.get("name", "")))
+		if seen[-1] == "on" and not net.feature_on("gun_markets"):
+			return _skip("gun markets is off on the server", d)
+		if not bool(row.get("ok", false)):
+			bad.append("%s: %s" % [row.get("name"), row.get("detail")])
+	for want: String in STREET_ENGINE:
+		if not seen.has(want):
+			bad.append("%s did not run" % want)
+	if not bad.is_empty():
+		return _fail("; ".join(bad), d)
+	return _pass("%d server checks: prices, no resale profit, no licence, paid back once" % seen.size(), d)
+
+
+func _check_black_prices() -> Dictionary:
+	var locks := await _ask(_locks, "gun_shop_locks_get")
+	if not bool(locks.get("ok", false)):
+		return _skip("gun markets is off on the server", locks)
+	var prices: Dictionary = locks.get("prices", {}) if locks.get("prices") is Dictionary else {}
+	var view: Variant = Engine.get_meta(&"hood_rp_gun_shops") if Engine.has_meta(&"hood_rp_gun_shops") else null
+	if not view is Object or not (view as Object).has_method(&"black_price"):
+		return _fail("views/gun_shops.gd has no black_price", prices)
+	for id: String in ILLEGAL_SHELF:
+		var item := ItemDB.get_item(StringName(id))
+		var usual: int = Npc.vendor_price(item, &"blackmarket_vendor") if item != null else 0
+		var price := int(prices.get(id, 0))
+		if price <= usual:
+			return _fail("%s costs $%d underground, the game's own price is $%d" % [id, price, usual], prices)
+		if int((view as Object).call(&"black_price", StringName(id))) != price:
+			return _fail("the shop window would show another price for %s" % id, prices)
+	for node: Node in get_tree().get_nodes_in_group(Npc.GROUP):
+		if not node is Npc or (node as Npc).archetype != &"blackmarket_vendor":
+			continue
+		for id: String in ILLEGAL_SHELF:
+			var asks := (node as Npc).price_of(ItemDB.get_item(StringName(id)))
+			if asks != int(prices[id]):
+				return _fail("the dealer shows $%d for %s, the server charges $%d (patches/black_price.gd off?)" % [asks,
+					id, int(prices[id])], prices)
+		return _pass("the dealer here shows the server's price on all %d rows" % ILLEGAL_SHELF.size(), prices)
+	return _skip("prices and shop view are right; no underground dealer in this client's world to read", prices)
+
+
+## An officer sees the whole underground shelf locked.
+func _check_police() -> Dictionary:
+	var locks := await _ask(_locks, "gun_shop_locks_get")
+	if not bool(locks.get("ok", false)):
+		return _skip("gun markets is off on the server", locks)
+	var rows: Dictionary = locks.get("illegal", {})
+	for id: String in ILLEGAL_SHELF:
+		var row: Dictionary = rows.get(id, {})
+		if String(row.get("needs", "")) != "police" or String(row.get("hint", "")) != "NOT FOR POLICE":
+			return _fail("%s is not locked for police: %s" % [id, row], locks)
+	return _pass("all %d underground rows are locked for police" % ILLEGAL_SHELF.size(), rows)
 
 
 func _check_radio_perk() -> Dictionary:
 	var data := {"mode": _mode}
-	if _mode != "officer" and net.feature_on("darkweb"):
-		var dark := await _ask(_dark, "weapon_licences_get")
-		if not bool(dark.get("ok", false)):
-			return _fail("no Dark web licence list: %s" % dark.get("reason", "no answer"), dark)
-		var top := {}
-		for row: Variant in dark.get("rows", []):
-			if row is Dictionary and String((row as Dictionary).get("id", "")) == "safecracking":
-				top = row
-		if not String(top.get("perk", "")).contains("radio") or not String(top.get("reason", "")).contains("radio"):
-			return _fail("the Safecracking row does not name the radio perk", top)
-		data["perk"] = top.get("perk")
 	if not net.feature_on("voice_radio") or not net.feature_on("voice"):
-		return _skip("radios are off on the server (Dark web perk text checked)", data)
+		return _skip("radios are off on the server", data)
+	_skills.clear()
+	net.request("job_levels_get", {})
+	var asked: bool = await _wait(func() -> bool: return not _skills.is_empty())
 	var before := _radio.size()
 	if not net.request("radio", {"op": "state"}):
 		return _fail("not connected")
@@ -279,6 +306,14 @@ func _check_radio_perk() -> Dictionary:
 	var street := bool(st["street"])
 	if _mode == "officer" and street:
 		return _fail("the server lets a police officer use a street radio", data)
+	if _mode != "officer" and asked:
+		var engineering := -1
+		for sk: Variant in _skills[-1]:
+			if sk is Dictionary and String((sk as Dictionary).get("id", "")) == "engineering":
+				engineering = int((sk as Dictionary).get("level", 0))
+		data["engineering"] = engineering
+		if engineering >= 0 and street != (engineering >= 3):
+			return _fail("Engineering level %d, but a street radio allowed: %s" % [engineering, street], data)
 	var ids: Array = []
 	for row: Variant in st.get("channels", []):
 		if row is Dictionary:
@@ -288,8 +323,6 @@ func _check_radio_perk() -> Dictionary:
 		return _fail("a street radio lists %s, expected only %s" % [ids, CREW], data)
 	if kind != "street" and ids.has(CREW):
 		return _fail("a %s radio lists the crew channel" % kind, data)
-	if kind == "street" and not street:
-		return _fail("a working street radio without the Safecracking licence", data)
 	return _pass("street radio perk: allowed %s, radio '%s', channels %s" % [street, kind, ids], data)
 
 
@@ -307,16 +340,14 @@ func _check_catalogue() -> Dictionary:
 			return _fail("street gear %s is on the legal shelf" % item, locks)
 	if locks.get("illegal_stock", []) != ILLEGAL_SHELF:
 		return _fail("the underground shelf is %s, expected %s" % [locks.get("illegal_stock"), ILLEGAL_SHELF], locks)
-	for side: String in ["legal", "illegal"]:
-		var needs: Dictionary = LEGAL_NEEDS if side == "legal" else ILLEGAL_NEEDS
-		var rows: Dictionary = locks.get(side, {})
-		for item: String in rows:
-			var want := String(needs.get(item, ""))
-			var got := String((rows[item] as Dictionary).get("needs", ""))
-			if got != want:
-				return _fail("%s row %s needs %s, expected %s" % [side, item, got, want], rows)
-			if not String((rows[item] as Dictionary).get("reason", "")).begins_with("Needs the "):
-				return _fail("%s row %s says %s" % [side, item, (rows[item] as Dictionary).get("reason")], rows)
+	var rows: Dictionary = locks.get("legal", {})
+	for item: String in rows:
+		var want := String(LEGAL_NEEDS.get(item, ""))
+		var got := String((rows[item] as Dictionary).get("needs", ""))
+		if got != want:
+			return _fail("legal row %s needs %s, expected %s" % [item, got, want], rows)
+		if not String((rows[item] as Dictionary).get("reason", "")).begins_with("Needs the "):
+			return _fail("legal row %s says %s" % [item, (rows[item] as Dictionary).get("reason")], rows)
 	return _pass("both shelves follow the G6 layout (%d legal rows, %d underground rows)" % [legal.size(),
 		ILLEGAL_SHELF.size()], {"legal": locks.get("legal"), "illegal": locks.get("illegal")})
 
@@ -341,7 +372,9 @@ func _check_underground_only() -> Dictionary:
 		return _fail("the dealer's answer '%s' does not fit here %s, unlocked %s" % [why, here, unlocked], n)
 	if not here and not why.to_lower().contains("downstairs"):
 		return _fail("up top the refusal does not say downstairs: '%s'" % why, n)
-	if here and not unlocked and not why.to_lower().contains("cashier"):
+	if here and _mode == "officer" and not why.contains("police"):
+		return _fail("downstairs an officer is refused without the police line: '%s'" % why, n)
+	if here and not unlocked and _mode != "officer" and not why.to_lower().contains("cashier"):
 		return _fail("downstairs but not unlocked, and the refusal does not name the cashier: '%s'" % why, n)
 	var up_top: Array = n.get("up_top", [])
 	if not up_top.is_empty():
@@ -353,51 +386,25 @@ func _check_underground_only() -> Dictionary:
 func _check_gating() -> Dictionary:
 	var owned: Variant = await _owned_ids()
 	if owned == null:
-		return _fail("no careers_state or weapon_licences within %d s" % int(WAIT))
+		return _fail("no careers_state within %d s" % int(WAIT))
 	var locks := await _ask(_locks, "gun_shop_locks_get")
 	if not bool(locks.get("ok", false)):
 		return _skip("gun markets is off on the server", locks)
 	var held: Array = owned
-	for side: String in ["legal", "illegal"]:
-		var needs: Dictionary = LEGAL_NEEDS if side == "legal" else ILLEGAL_NEEDS
-		var rows: Dictionary = locks.get(side, {})
-		for item: Variant in locks.get("%s_stock" % side, []):
-			var need := String(needs.get(String(item), ""))
-			var should: bool = need != "" and not _covered(held, need)
-			if rows.has(String(item)) != should:
-				return _fail("%s row %s is %s, but the held licences %s say %s" % [side, item,
-					"locked" if rows.has(String(item)) else "open", held, "locked" if should else "open"], locks)
-	return _pass("every row is locked exactly when no held licence covers it (held: %s)" % [held],
+	var rows: Dictionary = locks.get("legal", {})
+	for item: Variant in locks.get("legal_stock", []):
+		var need := String(LEGAL_NEEDS.get(String(item), ""))
+		var should: bool = need != "" and not _covered(held, need)
+		if rows.has(String(item)) != should:
+			return _fail("legal row %s is %s, but the held licences %s say %s" % [item,
+				"locked" if rows.has(String(item)) else "open", held, "locked" if should else "open"], locks)
+	for id: Variant in (locks.get("illegal", {}) as Dictionary).keys():
+		if String((locks["illegal"][id] as Dictionary).get("needs", "")) == "trust" and net.feature_on("underground_trust"):
+			(locks["illegal"] as Dictionary).erase(id)   # J35: kept from strangers, no licence
+	if not (locks.get("illegal", {}) as Dictionary).is_empty():
+		return _fail("underground rows are locked for a civilian: %s" % [(locks["illegal"] as Dictionary).keys()], locks)
+	return _pass("legal rows are locked exactly when no held licence covers them, underground none (held: %s)" % [held],
 		{"legal": (locks.get("legal", {}) as Dictionary).keys(), "illegal": (locks.get("illegal", {}) as Dictionary).keys()})
-
-
-func _check_specials() -> Dictionary:
-	if not net.feature_on("darkweb"):
-		return _skip("darkweb is off on the server")
-	var state := await _ask(_dark, "weapon_licences_get")
-	if not bool(state.get("ok", false)):
-		return _fail("no licence list: %s" % state.get("reason", "no answer"), state)
-	var rows := {}
-	for row: Variant in state.get("rows", []):
-		if row is Dictionary:
-			rows[String((row as Dictionary).get("id", ""))] = row
-	if not rows.has("street_pistol"):
-		return _fail("no Street pistol row", state)
-	var i1 := String((rows["street_pistol"] as Dictionary).get("state", "")) == "owned"
-	for id: String in SPECIALS:
-		var row: Dictionary = rows.get(id, {})
-		var st := String(row.get("state", ""))
-		var why := String(row.get("reason", ""))
-		if not i1 and st == "available":
-			return _fail("%s is buyable without Street pistol" % id, row)
-		if not i1 and st == "locked" and not why.contains("Street pistol"):
-			return _fail("%s is locked but does not name Street pistol: %s" % [id, why], row)
-		if i1 and st == "locked":
-			return _fail("%s is still locked with Street pistol held: %s" % [id, why], row)
-		for other: String in SPECIALS:
-			if other != id and st == "locked" and why.to_lower().contains(other):
-				return _fail("%s waits for the special %s" % [id, other], row)
-	return _pass("specials need Street pistol only (held: %s)" % i1, {"rows": rows.keys()})
 
 
 func _check_respawn() -> Dictionary:
@@ -448,37 +455,7 @@ func _check_legal_crowd() -> Dictionary:
 		(" (dealer: %s)" % held) if held != "" else ""], st)
 
 
-func _check_car_pick() -> Dictionary:
-	var st := await _ask(_picks, "car_pick_check")
-	if st.is_empty():
-		return _fail("no car_pick_state within %d s (old server?)" % int(WAIT))
-	if not bool(st.get("ok", false)):
-		return _skip("careers has no weapon licences on the server", st)
-	if not bool(st.get("on", true)):
-		return _skip("setting weapons.car_pick_licence is off", st)
-	var owned: Variant = await _owned_ids()
-	if owned == null:
-		return _fail("no careers_state within %d s" % int(WAIT))
-	var held: Array = owned
-	var basic: bool = _covered(held, "street_pistol")
-	var advanced: bool = basic or held.has("safecracking")
-	var plain := String(st.get("lockpick", ""))
-	var adv := String(st.get("advanced", ""))
-	if _mode == "officer" and (plain == "" or adv == ""):
-		return _fail("an officer may pick a car lock", st)
-	if (plain == "") != basic:
-		return _fail("a lockpick is %s, but the held licences %s say %s" % ["allowed" if plain == "" else "refused",
-			held, "allowed" if basic else "refused"], st)
-	if (adv == "") != advanced:
-		return _fail("an advanced lockpick is %s, but the held licences %s say %s" % ["allowed" if adv == "" else
-			"refused", held, "allowed" if advanced else "refused"], st)
-	if plain != "" and not plain.contains("Street pistol"):
-		return _fail("the refusal does not name Street pistol: %s" % plain, st)
-	return _pass("car lockpick: lockpick %s, advanced %s (held: %s)" % ["ok" if basic else "refused",
-		"ok" if advanced else "refused", held], st)
-
-
-## The weapon licences the character holds now (both lines), or null without an answer.
+## The weapon licences the character holds now, or null without an answer.
 func _owned_ids() -> Variant:
 	var held: Array = []
 	var state := await _ask(_careers, "careers_get")
@@ -487,22 +464,13 @@ func _owned_ids() -> Variant:
 	for row: Variant in state.get("weapons", []):
 		if row is Dictionary and String((row as Dictionary).get("state", "")) == "owned":
 			held.append(String((row as Dictionary).get("id", "")))
-	if net.feature_on("darkweb"):
-		var dark := await _ask(_dark, "weapon_licences_get")
-		for row: Variant in dark.get("rows", []):
-			if row is Dictionary and String((row as Dictionary).get("state", "")) == "owned":
-				held.append(String((row as Dictionary).get("id", "")))
 	return held
 
 
-## Does a held licence cover `need`? On a ladder the same line at that rank or higher; a special only itself.
+## Does a held licence cover `need`: the same rank or higher?
 static func _covered(held: Array, need: String) -> bool:
-	if not RANK.has(need):
-		return held.has(need)
-	var street := need.begins_with("street_")
 	for id: Variant in held:
-		var sid := String(id)
-		if RANK.has(sid) and sid.begins_with("street_") == street and int(RANK[sid]) >= int(RANK[need]):
+		if int(RANK.get(String(id), 0)) >= int(RANK[need]):
 			return true
 	return false
 

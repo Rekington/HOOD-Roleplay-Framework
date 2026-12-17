@@ -1,7 +1,9 @@
 extends Node
 ## Contacts app on the in-game phone. On HOOD RP servers it takes the place of the vanilla Messages app
-## (views/phone_layout.gd) and is drawn the same way: the app name dim, one white line, then rows (views/phone_row.gd).
-## Calling lives here (2026-12-10; Texts keeps only text threads). The home screen, in this order (SECTIONS):
+## (views/phone_layout.gd). Built from the phone kit (views/phone_row.gd, docs/phone_kit.md, J55): one header a screen,
+## tight rows with the number or state on the right, no subtext, one screen back at a time.
+## Calling lives here (2026-12-10; Texts keeps only text threads). The home screen, in this order (SECTIONS after the Snap
+## phone row):
 ##   1. Recent: every call and text of THIS phone, newest first, no grouping (`contacts_recent`). Names as saved on
 ##      this phone, else the number. Kept per phone on the server (the phone's line), so a stolen or handed over phone
 ##      shows its own history. Tap: a number's file (Call, Texts, Save), a gang member (calls them), a Kastel line.
@@ -9,24 +11,24 @@ extends Node
 ##      whoever holds it sees who was on it and the texts with them. Add a number, rename, forget, call, text.
 ##   3. Your Gang: the gang screen (feature `gangs`): members ONLY by gang nickname (phones get stolen), ranks,
 ##      invites, nicknames. A member's file has Call: `call_dial {gang: key}`, the server finds their phone and the
-##      number never reaches this client (views/calls.gd dial_gang). Under it COMING SOON: Territory and the biggest
-##      gang (GANG_SOON, read only).
+##      number never reaches this client (views/calls.gd dial_gang). The boss puts the gang in the gang directory here, or
+##      takes it out. Rivals (pacts) and History are drawn by views/gang_deals.gd on this page. Last, coming soon:
+##      Territory and the biggest gang (GANG_SOON, read only); with the switch `territory` on both are rows of their own.
 ##   4. KASTEL Network: the network's thread (`kastel_thread`), only the messages it really sent, with the open
-##      step's reply options (`kastel_reply {option}`); the starter intro quest runs on it (server
-##      modules/phone_contacts.gd).
+##      step's reply options, questions and tour settings (`kastel_reply {option}`); the starter quest runs on it (server
+##      modules/kastel_guide.gd). With the switch `questlines` (server modules/questlines.gd, docs/questlines.md) it also shows
+##      the open stage of the path (`goals`), and Call while the server says KASTEL picks up (`quest_rows` {desk, call}). After
+##      the firmware come rows of their own for The Guide and, on the Police path, The Desk Sergeant: the same screen on
+##      their threads (`quest_guide`, `quest_desk` {}, and `quest_guide_reply`, `quest_desk_reply` {option}).
 ##   5. KASTEL Detection Firmware: call it (views/calls.gd dial_firmware) and it answers in character with how many
 ##      people are in the city; the last answer stays on its screen.
-##   Then: Dial a number (the dial pad), Messages (Texts) and Police.
+##   Then: Gang directory, Dial a number (the dial pad), Messages (Texts) and My police record.
+##   Gang directory (J55, 2026-12-16): the gangs that chose to be public, by name with the number to call, nothing else
+##   (`gang_directory`, server modules/gangs.gd). Each player turns it on or off for themselves on its screen.
+##   Calling the police is in Services (views/stats.gd). My police record opens the Police app, the only way to it without
+##   an officer's phone: pay tickets, see your record, join the force. An officer has the Police icon and no such row.
 ##   The Players row (how many were online) is gone since v0.2.105: how busy the city is comes from calling the
-##   KASTEL Detection Firmware. The players screen (`contacts_players`, as the server lets you see them) is still
-##   there for a gang's "Invite from Players".
-## The phone's back button steps back through the screens (loader api/phone.gd `on_back`).
-##
-## For other views: `Engine.get_meta(&"hood_rp_contacts")` is this node.
-##   is_kastel_contact(id) -> bool     a Kastel section or line: "kastel", "firmware", "KASTEL", "KDF" (the Lucky 14:
-##                                     downstairs only Kastel contacts work)
-##   set_kastel_only(on)               show only the Kastel sections (and refuse the others) until turned off
-##   home_rows() -> Array[String]      the home screen's row titles, in order (the tester)
+##   firmware. The players list itself is still there for inviting to a gang (gang screen > Invite).
 ##
 ## Gang: ranks are the leader's title (Boss) and up to five ranks below it (top to bottom), each with the nicknames
 ## holding it; the leader renames, moves and deletes them and sets each one's rights (invite, remove lower ranks,
@@ -39,18 +41,18 @@ extends Node
 ## tapped; Enter moves on or saves, Esc stops typing.
 ##
 ## Texts: `Engine.get_meta(&"hood_rp_texts")` (views/texts.gd, the `messages` feature) with `open_thread(phone, who)`,
-## `open_inbox(phone)`, `open_my_phone(phone)` (the THIS PHONE row: your number and snapping the phone, 2026-12-11,
-## so it is one tap from Contacts and not hidden inside Messages) and, if it has gang threads, `open_gang(phone,
-## gang_id)`. Calls:
+## `open_inbox(phone)`, `open_my_phone(phone)` (the Snap phone row: snapping the phone, or getting your own) and, if
+## it has gang threads, `open_gang(phone, gang_id)`. Calls:
 ## `Engine.get_meta(&"hood_rp_calls")` (views/calls.gd), hidden while calls are off.
 ##
-## Requests: `gang` {op, ...}, `contacts_players` {}, `contacts_recent` {}, `text_contacts` {}, `text_contact`
-## {with, name}, `kastel_thread` {}, `kastel_reply` {option}; call_dial through views/calls.gd.
+## Requests: `gang` {op, ...}, `contacts_players` {}, `contacts_recent` {}, `gang_directory` {on?}, `text_contacts` {},
+## `text_contact` {with, name}, `kastel_thread` {}, `kastel_reply` {option}; call_dial through views/calls.gd.
 ## Replies: `gang_state`, `gang_result` {ok, reason}, `contacts_players` {players: [{peer, name, known, gang}]},
 ## `contacts_recent` {ok, line, rows, reason}, `text_contacts` {line, contacts}, `text_result`, `kastel_thread`
-## {ok, msgs, options, owner, done, reason}, `text_new`. The server decides everything.
+## {ok, msgs, options, owner, done, reason}, `text_new`, `gang_directory` {ok, on, gangs: [{name, number}], reason}. The
+## server decides everything.
 ##
-## Game pieces read on the client: GameState.cash_count (gang price screen), GameState.clock, Sfx (dial keys).
+## Game pieces read on the client: GameState.cash_count (gang price screen), GameState.clock.
 
 const APP_ID := "hood_rp_contacts"
 const TEXTS_APP := "hood_rp_texts"
@@ -68,31 +70,36 @@ const META := &"hood_rp_contacts"
 const CALLS_META := &"hood_rp_calls"
 ## The home screen's sections, in this order (docs/contacts.md).
 const SECTIONS := ["recent", "friends", "gang", "kastel", "firmware"]
-const KASTEL_SECTIONS := ["kastel", "firmware"]
+const KASTEL_SECTIONS := ["kastel", "guide", "firmware"]
 const KASTEL_LINE := "KASTEL"            # server modules/texts.gd KASTEL_LINE
 const FIRMWARE_LINE := "KDF"             # server modules/calls.gd FIRMWARE_LINE
 const KASTEL_FEATURE := "kastel_network"
+const GUIDE_LINE := "KASTEL_GUIDE"       # server modules/texts.gd GUIDE_LINE
+const DESK_LINE := "DESK"                # server modules/texts.gd DESK_LINE
+const QUESTS_FEATURE := "questlines"
 const TO_MAX := 41                       # a number, or "First Last" (views/texts.gd TO_MAX)
 const CONTACT_NAME_MAX := 24             # server modules/texts.gd CONTACT_NAME_MAX
 const DIAL_KEYS := ["1", "2", "3", "4", "5", "6", "7", "8", "9", "-", "0", "<"]
 const MISSED_CODES := ["missed", "no_answer", "no_phone", "declined", "busy", "declined_self"]
 const BUBBLE_MINE := Color(0.92, 0.92, 0.86)
 const BUBBLE_THEIRS := Color(0.0, 0.0, 0.0)
-## Chips, as in the Leases app.
+const BUBBLE_W := 220.0                  # the widest a message's text gets
+## The colours of a state, on the right of a row.
 const CHIP_RANGE := Color(0.98, 0.80, 0.16)
 const CHIP_GOOD := Color(0.36, 0.86, 0.46)
 const CHIP_BAD := Color(0.86, 0.33, 0.30)
 const CHIP_WHITE := Color(0.93, 0.92, 0.86)
-const CHIP_GREY := Color(0.45, 0.45, 0.42)
+const CHIP_GREY := Color(0.62, 0.62, 0.58)
+## What else finds a home row in the quick search (views/phone_search.gd).
+const SEARCH_WORDS := {"myphone": "my number break", "directory": "gangs public call", "friends": "saved numbers",
+	"recent": "calls texts missed"}
 
 var _Row: GDScript
 var hood
 var net: Node
-var _pages: Array[Dictionary] = []   # one per built phone: {page, ui, list, status, title}
-var _icons: Array = []               # our icon on built phones
-var _messages_icons: Array = []      # vanilla Messages icons, shown again while gangs are off
-## home, recent, friends, friend_add, number, kastel, firmware, dial, gang, gang_member, gang_create, gang_ranks,
-## gang_rank, rank_name, nick, players, player
+var _pages: Array[Dictionary] = []   # one per built phone: {page, ui, list, status, status_box, head}
+## home, recent, friends, friend_add, number, kastel, guide, desk, firmware, directory, dial, gang, gang_members, gang_member,
+## gang_create, gang_ranks, gang_rank, rank_name, nick, players, player, and the screens of views/gang_deals.gd and territory.gd (MODES)
 var _mode := "home"
 var _status := ""
 var _confirm := ""    # the action waiting for a second tap
@@ -112,12 +119,18 @@ var _recent_asked := false
 var _recent_reason := ""
 var _friends: Array = []       # text_contacts: [{number, name, out}] (this phone's saved numbers)
 var _kastel := {}              # the last kastel_thread
+var _guide := {}               # the last quest_guide, the same shape
+var _desk := {}                # the last quest_desk, the same shape
+var _quest_rows := {}          # the last quest_rows
+var _kastel_menu := ""         # kastel, guide, desk: "" the thread, "ask", "ask:<group>" or "set" (the menus under it)
+var _token := RegEx.create_from_string("[{](key|game):([a-z0-9_]+)[}]")
 var _firmware := {}            # the firmware's last answer: {text, count}
-var _file := {}                # number: {with, name, saved}
+var _file := {}                # number: {with, name, saved, gang (from the gang directory)}
 var _file_from := "recent"     # the screen a number's file was opened from
 var _friend_step := "number"   # friend_add: "number", then "name"
 var _friend_number := ""       # friend_add: the number typed (or the file's)
 var _kastel_only := false      # the Lucky 14 (another view): only the Kastel sections
+var _directory := {}           # the last gang_directory
 var _hooked_calls := false
 
 
@@ -126,8 +139,7 @@ func setup(api, net_in: Node) -> void:
 	net = net_in
 	Engine.set_meta(META, self)
 	_Row = load((get_script() as Script).resource_path.get_base_dir().path_join("phone_row.gd"))
-	# Registered at load, like every phone app: the phone builds its grid once. While `gangs` is off the icon is
-	# hidden and vanilla Messages is shown again (_apply_icons).
+	# Registered at load, like every phone app: the phone builds its grid once. views/phone_layout.gd owns the icons.
 	var added: bool = hood.phone.add_app({
 		"id": APP_ID,
 		"label": "Contacts",
@@ -139,7 +151,6 @@ func setup(api, net_in: Node) -> void:
 	if not added:
 		hood.log_info("the phone can't take apps in this game version: no Contacts app", MOD)
 		return
-	hood.phone.on_built(_on_phone_built)
 	net.active_changed.connect(_on_active_changed)
 	net.shared_changed.connect(_on_shared_changed)
 	net.on("gang_state", _on_gang_state)
@@ -149,17 +160,32 @@ func setup(api, net_in: Node) -> void:
 	net.on("text_contacts", _on_friends)
 	net.on("text_result", _on_text_result)
 	net.on("kastel_thread", _on_kastel)
+	net.on("quest_guide", _on_helper.bind("guide"))
+	net.on("quest_desk", _on_helper.bind("desk"))
+	net.on("quest_rows", _on_quest_rows)
 	net.on("text_new", _on_text_new)
+	net.on("gang_directory", _on_directory)
+	_add_to_search.call_deferred()
 	_hook_layout.call_deferred()   # after every view's setup: phone_layout.gd may load after this one
 
 
 # ------------------------------------------------------------------ police phone
 
 ## A police phone (phone_layout.gd police_phone, asked 2026-12-11): no KASTEL Network row or thread, no Your Gang
-## section and no Kastel rows in Recent, on duty and off. The firmware (a line counter) stays.
-const POLICE_HIDDEN_ROWS := ["kastel", "gang"]
-const POLICE_HIDDEN_MODES := ["kastel", "gang", "gang_member", "gang_create", "gang_ranks", "gang_rank", "rank_name",
-	"nick"]
+## section, no gang directory and no Kastel rows in Recent, on duty and off. The firmware (a line counter) stays.
+## With `questlines` on the Guide is hidden too, and the firmware goes: the Desk Sergeant is there instead.
+const POLICE_HIDDEN_ROWS := ["kastel", "gang", "directory"]
+const POLICE_HIDDEN_MODES := ["kastel", "directory", "gang", "gang_members", "gang_member", "gang_create", "gang_ranks",
+	"gang_rank", "rank_name", "nick", "rivals", "rivals_in", "rival", "rival_ask", "gang_log", "gang_log_in",
+	"turf", "turf_supply", "turf_mine", "turf_claim", "turf_city", "turf_group", "turf_area",
+	"hqs", "hq_site", "hq_lease"]
+
+
+## Rows and screens a police phone hides now.
+func _hidden_for_police(id: String) -> bool:
+	if id in ["guide", "firmware"]:
+		return net.feature_on(QUESTS_FEATURE)
+	return POLICE_HIDDEN_ROWS.has(id) or POLICE_HIDDEN_MODES.has(id)
 
 
 func _hook_layout() -> void:
@@ -188,7 +214,7 @@ func _exit_tree() -> void:
 ## Is this a Kastel contact (a section id or a line)? The Lucky 14 keeps only these working downstairs.
 static func is_kastel_contact(id: String) -> bool:
 	var s := id.strip_edges()
-	return s in KASTEL_SECTIONS or s.to_upper() in [KASTEL_LINE, FIRMWARE_LINE]
+	return s in KASTEL_SECTIONS or s.to_upper() in [KASTEL_LINE, GUIDE_LINE, FIRMWARE_LINE]
 
 
 ## Only the Kastel sections (the Lucky 14 downstairs), or everything again.
@@ -196,7 +222,7 @@ func set_kastel_only(on: bool) -> void:
 	if _kastel_only == on:
 		return
 	_kastel_only = on
-	if on and not _mode in ["home", "kastel", "firmware"]:
+	if on and not _mode in ["home", "kastel", "guide", "firmware"]:
 		_go("home")
 	else:
 		_refresh(true)
@@ -213,15 +239,21 @@ func home_rows() -> Array[String]:
 # ------------------------------------------------------------------ phone hooks
 
 func _build(page: VBoxContainer, ui) -> void:
-	var title: Control = ui.title("CONTACTS")
-	page.add_child(title)
-	var status: Label = ui.phone._mono_label("", 13, PhoneWindow.FG)
-	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	page.add_child(ui.padded(status, 10, 0, 10, 6))
-	var list: VBoxContainer = _Row.list(ui, page)
+	var top: Control = _Row.header(hood.t("Contacts"))
+	page.add_child(top)
+	var status_box := MarginContainer.new()
+	status_box.name = "Status"
+	status_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for side: String in ["margin_left", "margin_right"]:
+		status_box.add_theme_constant_override(side, int(_Row.MARGIN))
+	status_box.add_theme_constant_override("margin_top", int(_Row.ROW_GAP))
+	status_box.visible = false
+	var status: Label = _Row.para("", PhoneWindow.FG, true)
+	status_box.add_child(status)
+	page.add_child(status_box)
+	var list: VBoxContainer = _Row.column(_Row.list(ui, page))
 	page.add_child(_Row.back_hint(ui))
-	var entry := {"page": page, "ui": ui, "list": list, "status": status, "title": title.get_child(0)}
+	var entry := {"page": page, "ui": ui, "list": list, "status": status, "status_box": status_box, "head": top}
 	_pages.append(entry)
 	_fill(entry)
 
@@ -234,8 +266,15 @@ func _on_open(_page: Control, _phone) -> void:
 
 func _on_back(_page: Control, _phone) -> bool:
 	match _mode:
-		"gang", "players", "recent", "friends", "kastel", "firmware", "dial":
+		"kastel", "guide", "desk":
+			if _kastel_menu_rows().is_empty():
+				_go("home")
+			else:   # a question steps back to the groups, a menu to the thread
+				_kastel_open_menu("ask" if _kastel_menu.begins_with("ask:") else "")
+		"gang", "recent", "friends", "firmware", "directory", "dial":
 			_go("home")
+		"citizens":
+			_go("friends")
 		"number":
 			_go(_file_from)
 			_ask_lists()
@@ -245,8 +284,10 @@ func _on_back(_page: Control, _phone) -> bool:
 			else:
 				_go("friends")
 				_ask_lists()
-		"gang_member", "gang_create", "gang_ranks":
+		"gang_members", "gang_create", "gang_ranks", "players":
 			_go("gang")
+		"gang_member":
+			_go("gang_members")
 		"gang_rank":
 			_go("gang_ranks")
 		"rank_name":
@@ -263,47 +304,11 @@ func _on_back(_page: Control, _phone) -> bool:
 		"player":
 			_go("players")
 		_:
-			return false
+			var other = _other_view()
+			if other == null:
+				return false
+			_go(other.back(_mode))
 	return true
-
-
-func _on_phone_built(phone, _root: Control) -> void:
-	if not phone.get(&"_apps_box") is Node:
-		return
-	var icon: Node = _icon_of(phone, APP_ID)
-	if icon is CanvasItem:
-		_icons.append(icon)
-	var messages: Node = _icon_of(phone, "messages")
-	if messages is CanvasItem:
-		_messages_icons.append(messages)
-	_apply_icons.call_deferred()
-
-
-## The live icon on this phone's grid that opens app `id`: by id through phone_layout.gd `icon_of` (right after a
-## rebuild the icons can still carry generated names), else by its "App_<id>" name.
-func _icon_of(phone, id: String) -> Node:
-	var layout: Object = Engine.get_meta(&"hood_rp_phone") if Engine.has_meta(&"hood_rp_phone") else null
-	if layout != null and is_instance_valid(layout) and layout.has_method(&"icon_of"):
-		return layout.call(&"icon_of", phone, id)
-	var grid: Variant = phone.get(&"_apps_box") if phone != null else null
-	return (grid as Node).get_node_or_null(NodePath("App_" + id)) if grid is Node else null
-
-
-## Our icon shows while RP and `gangs` are on. phone_layout.gd hides vanilla Messages whenever Contacts is
-## registered; while `gangs` is off on an RP server, show Messages again (deferred: after phone_layout's _apply).
-func _apply_icons() -> void:
-	return   # phone_layout.gd owns every icon now (nine-icon phone, NESTED apps); kept for the call sites
-	_icons = _icons.filter(func(i) -> bool: return is_instance_valid(i))
-	_messages_icons = _messages_icons.filter(func(i) -> bool: return is_instance_valid(i))
-	var on: bool = net.feature_on(FEATURE)
-	for icon: CanvasItem in _icons:
-		icon.visible = on
-	if net.active and not on:
-		var restricted: bool = Engine.has_meta(&"hood_rp_phone") and \
-			not (Engine.get_meta(&"hood_rp_phone").get(&"_allowed") as Array).is_empty()
-		if not restricted:
-			for icon: CanvasItem in _messages_icons:
-				icon.visible = true
 
 
 func _on_active_changed(_on: bool) -> void:
@@ -313,10 +318,13 @@ func _on_active_changed(_on: bool) -> void:
 	_recent_asked = false
 	_friends = []
 	_kastel = {}
+	_guide = {}
+	_desk = {}
+	_quest_rows = {}
 	_firmware = {}
+	_directory = {}
 	_file = {}
 	_kastel_only = false
-	_apply_icons.call_deferred()
 	_go("home")
 	if net.active:
 		_ask_server()
@@ -324,7 +332,6 @@ func _on_active_changed(_on: bool) -> void:
 
 func _on_shared_changed(key: String, _value: Variant) -> void:
 	if key == "features":
-		_apply_icons.call_deferred()
 		if net.feature_on(FEATURE) and _gang.is_empty():
 			_ask_server()
 	if key in ["features", "gangs"] and not _typing_screen():
@@ -336,7 +343,13 @@ func _on_gang_state(data: Variant) -> void:
 		return
 	var had_invite := not (_gang.get("invite", {}) as Dictionary).is_empty()
 	_gang = data
+	if _deals() != null:
+		_deals().gang_is("" if bool(_gang.get("seized", false)) else _my_gang_id())
+	if _turf() != null:
+		_turf().gang_is("" if bool(_gang.get("seized", false)) else _my_gang_id())
 	if _mode == "gang_member" and _member_row(_member).is_empty():
+		_mode = "gang_members"
+	if _mode == "gang_members" and (_gang.get("gang", {}) as Dictionary).is_empty():
 		_mode = "gang"
 	if _mode == "gang_create" and not (_gang.get("gang", {}) as Dictionary).is_empty():
 		_mode = "gang"
@@ -400,11 +413,20 @@ func _on_players(data: Variant) -> void:
 func _ask_server() -> void:
 	net.request("gang", {"op": "state"})
 	net.request("contacts_players", {})
+	if net.feature_on(QUESTS_FEATURE):
+		net.request("quest_rows", {})
+	if net.feature_on(FEATURE):
+		net.request("gang_directory", {})
+		if _deals() != null:
+			_deals().ask_state()
+		if _turf() != null:
+			_turf().ask_state()
 
 
 # ------------------------------------------------------------------ drawing
 
 func _go(mode: String) -> void:
+	_kastel_menu = ""
 	_mode = mode
 	_status = ""
 	_confirm = ""
@@ -423,187 +445,259 @@ func _refresh(force := false) -> void:
 
 
 func _fill(entry: Dictionary) -> void:
-	if _mode in POLICE_HIDDEN_MODES and police_phone():
+	if _hidden_for_police(_mode) and police_phone():
 		_mode = "home"   # a police phone has no Kastel thread or gang screens
+	if _kastel_only and not _mode in ["home", "kastel", "guide", "firmware"]:
+		_mode = "home"
 	var list: VBoxContainer = entry["list"]
 	for child: Node in list.get_children():
 		list.remove_child(child)
 		child.queue_free()
-	var status: Label = entry["status"]
-	(entry["title"] as Label).text = "CONTACTS"
 	if not net.active:
-		status.text = hood.t("Contacts work on HOOD RP servers only.")
+		_say(entry, hood.t("Contacts work on HOOD RP servers only."))
 		return
-	var lines := {"home": "Pick a section.", "gang": "Your crew.", "gang_member": "File.",
-		"gang_create": "Name your gang.", "gang_ranks": "Ranks, top to bottom.", "gang_rank": "Rank.",
-		"rank_name": "Name the rank.", "nick": "Your gang nickname.",
-		"players": "Pick someone to invite. How many are in town? Call the KASTEL Detection Firmware.",
-		"player": "File.", "recent": "Calls and texts on this phone.", "friends": "Numbers saved on this phone.",
-		"friend_add": "Save a number on this phone.", "number": "File.", "kastel": "The network's line.",
-		"firmware": "Kastel's line counter.", "dial": "Dial a number."}
-	if _kastel_only and not _mode in ["home", "kastel", "firmware"]:
-		_mode = "home"
-	status.text = _status if _status != "" else hood.t(String(lines.get(_mode, "")))
+	if _mode in ["gang", "gang_members", "gang_member", "gang_create", "gang_ranks", "gang_rank", "rank_name", "nick",
+			"directory"] and not net.feature_on(FEATURE):
+		_Row.set_header(entry["head"], _screen_title())
+		_say(entry, hood.t("Gangs are switched off on this server."))
+		return
+	var other = _other_view()
+	if other != null:
+		_mode = other.settle(self, _mode)
 	match _mode:
 		"recent":
-			(entry["title"] as Label).text = "RECENT"
 			_fill_recent(entry)
 		"friends":
-			(entry["title"] as Label).text = "YOUR FRIENDS"
 			_fill_friends(entry)
+		"citizens":
+			_fill_citizens(entry)
 		"friend_add":
-			(entry["title"] as Label).text = "YOUR FRIENDS"
 			_fill_friend_add(entry)
 		"number":
-			(entry["title"] as Label).text = "CONTACT"
 			_fill_number(entry)
-		"kastel":
-			(entry["title"] as Label).text = "KASTEL NETWORK"
+		"kastel", "guide", "desk":
 			_fill_kastel(entry)
 		"firmware":
-			(entry["title"] as Label).text = "KASTEL FIRMWARE"
 			_fill_firmware(entry)
+		"directory":
+			_fill_directory(entry)
 		"dial":
-			(entry["title"] as Label).text = "CALL"
 			_fill_dial(entry)
-		"gang", "gang_member", "gang_create", "gang_ranks", "gang_rank", "rank_name", "nick":
-			(entry["title"] as Label).text = "YOUR GANG"
-			if not net.feature_on(FEATURE):
-				status.text = hood.t("Gangs are switched off on this server.")
-				return
-			match _mode:
-				"nick":
-					_fill_nick(entry)
-				"gang_member":
-					_fill_member(entry)
-				"gang_create":
-					_fill_create(entry)
-				"gang_ranks":
-					_fill_ranks(entry)
-				"gang_rank":
-					_fill_rank(entry)
-				"rank_name":
-					_fill_rank_name(entry)
-				_:
-					_fill_gang(entry)
+		"nick":
+			_fill_nick(entry)
+		"gang":
+			_fill_gang(entry)
+		"gang_members":
+			_fill_members(entry)
+		"gang_member":
+			_fill_member(entry)
+		"gang_create":
+			_fill_create(entry)
+		"gang_ranks":
+			_fill_ranks(entry)
+		"gang_rank":
+			_fill_rank(entry)
+		"rank_name":
+			_fill_rank_name(entry)
 		"players":
-			(entry["title"] as Label).text = "PLAYERS"
 			_fill_players(entry)
 		"player":
-			(entry["title"] as Label).text = "PLAYERS"
 			_fill_player(entry)
 		_:
-			_fill_home(entry)
+			if other != null and other.has_mode(_mode):
+				other.fill(self, entry, _mode)
+			else:
+				_fill_home(entry)
+	# last: a screen whose subject is gone falls back to the one before it
+	_Row.set_header(entry["head"], _screen_title())
+	_say(entry, _status)
 
 
-## The home screen's sections (presentation pass 2026-12-11): row id -> [title, a line of context], put before the
-## first row of each group. Headings only: the rows and their order are _home_entries'.
-const HOME_HEADINGS := {
-	"recent": ["PEOPLE", "Your calls, texts and the numbers you saved."],
-	"gang": ["YOUR GANG", "Your crew, its ranks and its chat."],
-	"kastel": ["KASTEL", "The network that runs every phone line in the city."],
-	"firmware": ["KASTEL", "The network that runs every phone line in the city."],
-	"dial": ["CALL AND TEXT", "Reach anyone in the city by number or by name."],
-	"players": ["CALL AND TEXT", "Reach anyone in the city by number or by name."],
-	"police": ["POLICE", "Tickets, arrests and the force."],
-	"myphone": ["THIS PHONE", "Snap it to break and wipe it, with a confirm tap first."],
-}
+## The header of the screen that shows: what it is, or who or what it is about.
+func _screen_title() -> String:
+	match _mode:
+		"recent":
+			return hood.t("Recent")
+		"friends":
+			return hood.t("Your Friends")
+		"citizens":
+			return hood.t("Citizens")
+		"friend_add":
+			return hood.t("Save a number")
+		"number":
+			return String(_file.get("name", _file.get("with", "")))
+		"kastel", "guide", "desk":
+			if _kastel_menu == "set":
+				return _settings_title()
+			if _kastel_menu != "":
+				return hood.t("Ask a question")
+			if _mode == "desk":
+				return hood.t("The Desk Sergeant")
+			return hood.t("The Guide") if _mode == "guide" else hood.t("KASTEL Network")
+		"firmware":
+			return hood.t("KASTEL Detection Firmware")
+		"directory":
+			return hood.t("Gang directory")
+		"dial":
+			return hood.t("Dial a number")
+		"gang":
+			var gang := String((_gang.get("gang", {}) as Dictionary).get("name", ""))
+			return gang if gang != "" else String(hood.t("Your Gang"))
+		"gang_members":
+			return hood.t("Members")
+		"gang_member":
+			return String(_member_row(_member).get("name", ""))
+		"gang_create":
+			return hood.t("Start a gang")
+		"gang_ranks":
+			return hood.t("Ranks")
+		"gang_rank":
+			return _level_name(0) if _rank == LEADER_RANK else String(_rank_row(_rank).get("name", ""))
+		"rank_name":
+			return hood.t("New rank") if _naming == "" else hood.t("Rename the rank")
+		"nick":
+			return hood.t("Gang nickname")
+		"players":
+			return hood.t("Players")
+		"player":
+			var row := _person(_peer)
+			return String(row.get("name", "")) if bool(row.get("known", false)) else "???"
+	if _other_view() != null:
+		return _other_view().title(_mode)
+	return hood.t("Contacts")
+
+
+## The Rivals and History screens (views/gang_deals.gd), null when that view is missing.
+func _deals():
+	var found: Variant = Engine.get_meta(&"hood_rp_gang_deals") if Engine.has_meta(&"hood_rp_gang_deals") else null
+	return found if found is Object and is_instance_valid(found) else null
+
+
+## The Territory screens (views/territory.gd), null when that view is missing.
+func _turf():
+	var found: Variant = Engine.get_meta(&"hood_rp_territory") if Engine.has_meta(&"hood_rp_territory") else null
+	return found if found is Object and is_instance_valid(found) else null
+
+
+## The view that draws the screen _mode is on, null when it is one of this file's own.
+func _other_view():
+	for view in [_deals(), _turf()]:
+		if view != null and view.has_mode(_mode):
+			return view
+	return null
+
+
+## The line under the header: what just happened, or what went wrong. Not there when there is nothing to say.
+func _say(entry: Dictionary, text: String) -> void:
+	(entry["status"] as Label).text = text
+	(entry["status_box"] as Control).visible = text != ""
+
+
+## One row of the kit on this page.
+func _line(entry: Dictionary, title: String, value := "", colour := CHIP_WHITE, press := Callable(), detail := "") -> Control:
+	var row: Control = _Row.row(title, value, colour, press, detail)
+	(entry["list"] as VBoxContainer).add_child(row)
+	return row
+
+
+## One full width button of the kit on this page.
+func _act(entry: Dictionary, text: String, press: Callable, colour := CHIP_WHITE) -> Button:
+	var btn: Button = _Row.action(text, press, colour)
+	(entry["list"] as VBoxContainer).add_child(btn)
+	return btn
+
+
+## A button that breaks something for good: red, the press last so a lambda fits.
+func _danger(entry: Dictionary, text: String, press: Callable) -> Button:
+	return _act(entry, text, press, CHIP_BAD)
+
+
+## A line of plain dim text on this page: a rule, or why a screen is empty.
+func _note(entry: Dictionary, text: String) -> Label:
+	var l: Label = _Row.para(text, PhoneWindow.DIM)
+	(entry["list"] as VBoxContainer).add_child(l)
+	return l
 
 
 func _fill_home(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var list: VBoxContainer = entry["list"]
-	var headed := {}
 	for row: Dictionary in _home_entries():
-		var heading: Variant = HOME_HEADINGS.get(String(row.get("id", "")))
-		if heading is Array and not headed.has((heading as Array)[0]):
-			headed[(heading as Array)[0]] = true
-			list.add_child(_Row.section(ui, hood.t(String(heading[0])), hood.t(String(heading[1]))))
-		list.add_child(_Row.make(ui, row["glyph"], String(row["title"]), String(row["sub"]), String(row["chip"]),
-			row["colour"], row["press"]))
+		_line(entry, String(row["title"]), String(row["value"]), row["colour"], row["press"])
 	if _kastel_only:
-		list.add_child(_dim(ui, hood.t("No service: only the Kastel network reaches you down here.")))
+		_note(entry, hood.t("No service: only the Kastel network reaches you down here."))
 
 
-## The home rows in order: the five SECTIONS, then the extras. [{id, glyph, title, sub, chip, colour, press}].
+## The home rows in order: the five SECTIONS, then the extras. [{id, title, value, colour, press}]. The ids are the
+## quick search's (_search_rows) and stay as they are.
 func _home_entries() -> Array:
 	var rows: Array = []
-	# 1. Recent
-	var n := _recent.size()
-	rows.append({"id": "recent", "glyph": &"news", "title": hood.t("Recent"),
-		"sub": hood.t("Calls and texts on this phone") if n == 0 else hood.t("%d calls and texts") % n,
-		"chip": hood.t("OPEN"), "colour": CHIP_WHITE, "press": _open_recent})
-	# 2. Your Friends
-	rows.append({"id": "friends", "glyph": &"friends", "title": hood.t("Your Friends"),
-		"sub": hood.t("Numbers saved on this phone"), "chip": "%d" % _friends.size(), "colour": CHIP_WHITE,
+	rows.append({"id": "recent", "title": hood.t("Recent"), "value": "", "colour": CHIP_WHITE, "press": _open_recent})
+	rows.append({"id": "friends", "title": hood.t("Your Friends"), "value": str(_friends.size()), "colour": CHIP_GREY,
 		"press": _open_friends})
-	# 3. Your Gang
 	var gang: Dictionary = _gang.get("gang", {})
 	var invite: Dictionary = _gang.get("invite", {})
-	var sub: String = hood.t("Not in a gang")
-	var chip: String = hood.t("NONE")
+	var value: String = hood.t("None")
 	var colour := CHIP_GREY
 	if not net.feature_on(FEATURE):
-		sub = hood.t("Gangs are off on this server")
-		chip = hood.t("OFF")
+		value = hood.t("Off")
 	elif bool(_gang.get("police", false)):
-		sub = hood.t("Police officers can't join gangs")
-		chip = hood.t("POLICE")
+		value = hood.t("Not for police")
 	elif not gang.is_empty():
-		sub = hood.t("%s, %d online") % [String(gang.get("name", "")), _online_members()]
-		chip = String(_gang.get("rank_name", "")).to_upper()
+		value = String(_gang.get("rank_name", ""))
 		colour = CHIP_GOOD
 	elif not invite.is_empty():
-		sub = hood.t("%s invites you to %s") % [String(invite.get("from", "")), String(invite.get("name", ""))]
-		chip = hood.t("INVITE")
+		value = hood.t("Invite")
 		colour = CHIP_RANGE
-	rows.append({"id": "gang", "glyph": &"crew", "title": hood.t("Your Gang"), "sub": sub, "chip": chip,
-		"colour": colour, "press": _go.bind("gang")})
-	# 4. KASTEL Network
+	rows.append({"id": "gang", "title": hood.t("Your Gang"), "value": value, "colour": colour, "press": _go.bind("gang")})
 	var waiting := int(_kastel.get("unread", 0))
-	rows.append({"id": "kastel", "glyph": &"messages", "title": hood.t("KASTEL Network"),
-		"sub": hood.t("The network's messages") if net.feature_on(KASTEL_FEATURE) else hood.t("Quiet on this server"),
-		"chip": hood.t("%d NEW") % waiting if waiting > 0 else hood.t("OPEN"),
-		"colour": CHIP_GOOD if waiting > 0 else CHIP_WHITE, "press": _open_kastel})
-	# 5. KASTEL Detection Firmware
-	rows.append({"id": "firmware", "glyph": &"lock", "title": hood.t("KASTEL Detection Firmware"),
-		"sub": hood.t("Call it: how busy is the city?"), "chip": hood.t("CALL"), "colour": CHIP_RANGE,
-		"press": _go.bind("firmware")})
+	rows.append({"id": "kastel", "title": hood.t("KASTEL Network"),
+		"value": hood.t("%d new") % waiting if waiting > 0 else "", "colour": CHIP_GOOD, "press": _open_kastel})
+	rows.append({"id": "firmware", "title": hood.t("KASTEL Detection Firmware"), "value": hood.t("Call"),
+		"colour": CHIP_RANGE, "press": _go.bind("firmware")})
+	if net.feature_on(QUESTS_FEATURE):
+		var hints := int(_guide.get("unread", 0))
+		rows.append({"id": "guide", "title": hood.t("The Guide"),
+			"value": hood.t("%d new") % hints if hints > 0 else "", "colour": CHIP_GOOD, "press": _open_helper.bind("guide")})
+		if bool(_quest_rows.get("desk", false)):
+			var notes := int(_desk.get("unread", 0))
+			rows.append({"id": "desk", "title": hood.t("The Desk Sergeant"),
+				"value": hood.t("%d new") % notes if notes > 0 else "", "colour": CHIP_GOOD, "press": _open_helper.bind("desk")})
+	# the rest
+	if net.feature_on(FEATURE):
+		var on := bool(_directory.get("on", true))
+		rows.append({"id": "directory", "title": hood.t("Gang directory"),
+			"value": str(_listed_gangs().size()) if on else String(hood.t("Off")), "colour": CHIP_GREY, "press": _open_directory})
 	if police_phone():
-		rows = rows.filter(func(r: Dictionary) -> bool: return not POLICE_HIDDEN_ROWS.has(String(r["id"])))
+		rows = rows.filter(func(r: Dictionary) -> bool: return not _hidden_for_police(String(r["id"])))
 	var this_phone := _this_phone_row()
 	if _kastel_only:
 		var kept := rows.filter(func(r: Dictionary) -> bool: return KASTEL_SECTIONS.has(String(r["id"])))
 		if not this_phone.is_empty():
 			kept.append(this_phone)   # snapping is your own hands, not the network: it works downstairs too
 		return kept
-	# the rest
 	if _calls() != null:
-		rows.append({"id": "dial", "glyph": &"plus", "title": hood.t("Dial a number"),
-			"sub": hood.t("Type or tap a number"), "chip": hood.t("DIAL"), "colour": CHIP_WHITE, "press": _open_dial})
+		rows.append({"id": "dial", "title": hood.t("Dial a number"), "value": "", "colour": CHIP_WHITE, "press": _open_dial})
 	var texts = _texts()
-	if texts != null and texts.has_method(&"open_inbox") and net.feature_on(TEXTS_FEATURE):
-		rows.append({"id": "messages", "glyph": &"messages", "title": hood.t("Messages"),
-			"sub": hood.t("Your text messages"), "chip": hood.t("OPEN"), "colour": CHIP_WHITE,
-			"press": _open_messages})
+	if texts != null and texts.has_method(&"open_inbox"):
+		var unread := int(texts.unread()) if texts.has_method(&"unread") else 0
+		rows.append({"id": "messages", "title": hood.t("Messages"), "value": hood.t("%d new") % unread if unread > 0 else "",
+			"colour": CHIP_GOOD, "press": _open_messages})
+	# The Police app without an officer's phone: tickets, your record, joining. Nothing else on the phone leads there.
 	var layout: Object = Engine.get_meta(&"hood_rp_phone") if Engine.has_meta(&"hood_rp_phone") else null
-	if layout != null and layout.app_ready("hood_rp_police"):
-		rows.append({"id": "police", "glyph": &"vest", "title": hood.t("Police"),
-			"sub": hood.t("Tickets, arrests, the force"), "chip": hood.t("OPEN"), "colour": CHIP_WHITE,
+	if layout != null and not police_phone() and layout.app_ready("hood_rp_police"):
+		rows.append({"id": "police", "title": hood.t("My police record"), "value": "", "colour": CHIP_WHITE,
 			"press": func() -> void: layout.open_from(_phone_of_pages(), APP_ID, "hood_rp_police")})
 	if not this_phone.is_empty():
 		rows.push_front(this_phone)   # at the top, where a player looks for it (G9)
 	return rows
 
 
-## The THIS PHONE row: My phone in views/texts.gd (your number, Snap with a confirm tap). {} while phones or texts
+## The Snap phone row: My phone in views/texts.gd (Snap with a confirm tap, or getting your own). {} while phones or texts
 ## are off, or the texts view has no open_my_phone.
 func _this_phone_row() -> Dictionary:
 	var texts = _texts()
 	if texts == null or not texts.has_method(&"open_my_phone") or not net.feature_on(PHONES_FEATURE):
 		return {}
-	return {"id": "myphone", "glyph": &"contact", "title": hood.t("SNAP PHONE"),
-		"sub": hood.t("Break and wipe this phone. Your number stays shown"), "chip": hood.t("SNAP"), "colour": CHIP_BAD,
+	return {"id": "myphone", "title": hood.t("Snap phone"), "value": "", "chip": hood.t("SNAP"), "colour": CHIP_BAD,
 		"press": _open_my_phone}
 
 
@@ -619,6 +713,37 @@ func _open_messages() -> void:
 	if texts != null and texts.has_method(&"open_inbox"):
 		_came_from(false)
 		texts.open_inbox(_phone_of_pages())
+
+
+# ------------------------------------------------------------------ quick search (views/phone_search.gd)
+
+func _add_to_search() -> void:
+	var search: Variant = Engine.get_meta(&"hood_rp_phone_search") if Engine.has_meta(&"hood_rp_phone_search") else null
+	if search is Object and is_instance_valid(search):
+		(search as Object).call(&"add_source", "contacts", _search_rows)
+
+
+## The home rows for the quick search. Police and Messages are apps of their own there.
+func _search_rows() -> Array:
+	var out: Array = []
+	for row: Dictionary in _home_entries():
+		var id := String(row["id"])
+		if id != "police" and id != "messages":
+			out.append({"id": "contacts_" + id, "title": row["title"], "app": APP_ID,
+				"words": String(SEARCH_WORDS.get(id, "")), "go": _open_entry.bind(id)})
+	return out
+
+
+## Opens the app, then the home row with this id.
+func _open_entry(phone, id: String) -> void:
+	var layout: Object = Engine.get_meta(&"hood_rp_phone") if Engine.has_meta(&"hood_rp_phone") else null
+	if layout == null:
+		return
+	layout.call(&"open_app", phone, APP_ID)
+	for row: Dictionary in _home_entries():
+		if String(row["id"]) == id:
+			(row["press"] as Callable).call()
+			return
 
 
 ## The phone window of a built page (the game has one), or null.
@@ -656,7 +781,7 @@ func _on_recent(data: Variant) -> void:
 	_recent = []
 	if rows is Array:
 		for r: Variant in rows:
-			if r is Dictionary and not (police and String((r as Dictionary).get("with", "")) == KASTEL_LINE):
+			if r is Dictionary and not (police and _police_line(String((r as Dictionary).get("with", "")))):
 				_recent.append(r)
 	_recent_reason = "" if bool((data as Dictionary).get("ok", false)) else String((data as Dictionary).get("reason", ""))
 	if _mode in ["home", "recent"]:
@@ -664,35 +789,28 @@ func _on_recent(data: Variant) -> void:
 
 
 func _fill_recent(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var list: VBoxContainer = entry["list"]
 	if _recent_reason != "":
-		list.add_child(_dim(ui, _recent_reason))
+		_note(entry, _recent_reason)
 		return
 	if _recent.is_empty():
-		list.add_child(_dim(ui, hood.t("No calls or texts on this phone yet.") if _recent_asked \
-			else hood.t("Asking the server...")))
+		_note(entry, hood.t("No calls or texts on this phone yet.") if _recent_asked else hood.t("Asking the server..."))
 		return
 	var police := police_phone()
 	for row: Dictionary in _recent:
-		if police and String(row.get("with", "")) == KASTEL_LINE:
+		if police and _police_line(String(row.get("with", ""))):
 			continue   # a police phone has no Kastel line
 		var is_call := String(row.get("kind", "")) == "call"
 		var out := String(row.get("dir", "")) == "out"
 		var missed := is_call and MISSED_CODES.has(String(row.get("code", "")))
 		var what: String
-		if is_call and missed:
+		if missed:
 			what = hood.t("No answer") if out else hood.t("Missed call")
 		elif is_call:
 			what = hood.t("Call out") if out else hood.t("Call in")
 		else:
 			what = hood.t("Text sent") if out else hood.t("Text received")
-		var when := _clock(int(row.get("gt", 0)))
-		if when == "":
-			when = hood.t("CALL") if is_call else hood.t("TEXT")
-		var colour := CHIP_BAD if missed else (CHIP_WHITE if out else CHIP_GOOD)
-		list.add_child(_Row.make(ui, &"contact" if is_call else &"messages", String(row.get("name", "?")), what, when,
-			colour, _open_recent_row.bind(row)))
+		_line(entry, String(row.get("name", "?")), _clock(int(row.get("gt", 0))), CHIP_BAD if missed else CHIP_GREY,
+			_open_recent_row.bind(row), what)
 
 
 ## A Recent row tapped: a gang member is called back (by key), a Kastel line opens its screen, a number its file.
@@ -723,33 +841,49 @@ func _on_friends(data: Variant) -> void:
 	var rows: Variant = (data as Dictionary).get("contacts", [])
 	_friends = (rows as Array).filter(func(r) -> bool:
 		return r is Dictionary and String((r as Dictionary).get("number", "")) != KASTEL_LINE) if rows is Array else []
-	if _mode in ["home", "friends", "dial"] and not _typing_screen():
+	if _mode in ["home", "friends", "citizens", "dial"] and not _typing_screen():
 		_refresh()
 
 
 func _fill_friends(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var list: VBoxContainer = entry["list"]
 	if not net.feature_on(TEXTS_FEATURE):
-		list.add_child(_dim(ui, hood.t("Saving numbers needs text messages on this server.")))
+		_note(entry, hood.t("Saving numbers needs text messages on this server."))
 		return
-	list.add_child(_Row.make(ui, &"plus", hood.t("Add a number"), hood.t("Save someone on this phone"), "+",
-		CHIP_RANGE, _open_friend_add.bind("")))
+	_act(entry, hood.t("Add a number"), _open_friend_add.bind(""))
 	if _friends.is_empty():
-		list.add_child(_dim(ui, hood.t("Nobody saved on this phone yet.")))
-	for row: Dictionary in _friends:
+		_note(entry, hood.t("Nobody saved on this phone yet."))
+	var citizens := _saved_people(true)
+	if not citizens.is_empty():   # J70: the city's people, a list of their own
+		_line(entry, hood.t("Citizens"), str(citizens.size()), CHIP_GREY, _go.bind("citizens"))
+	_saved_rows(entry, _saved_people(false), "friends")
+
+
+## J70: citizens whose number is saved on this phone (server modules/npc_identities.gd). They answer texts, not calls.
+func _fill_citizens(entry: Dictionary) -> void:
+	var citizens := _saved_people(true)
+	if citizens.is_empty():
+		_note(entry, hood.t("Nobody saved on this phone yet."))
+	_saved_rows(entry, citizens, "citizens")
+
+
+func _saved_people(citizens: bool) -> Array:
+	return _friends.filter(func(r: Dictionary) -> bool: return bool(r.get("citizen", false)) == citizens)
+
+
+func _saved_rows(entry: Dictionary, rows: Array, from: String) -> void:
+	for row: Dictionary in rows:
 		var number := String(row.get("number", ""))
 		var out := bool(row.get("out", false))
-		list.add_child(_Row.make(ui, &"person", String(row.get("name", "")), number,
-			hood.t("OFF") if out else hood.t("OPEN"), CHIP_BAD if out else CHIP_WHITE,
-			_open_file.bind(number, String(row.get("name", "")), true, "friends")))
+		_line(entry, String(row.get("name", "")), hood.t("Out of service") if out else number, CHIP_BAD if out else CHIP_GREY,
+			_open_file.bind(number, String(row.get("name", "")), true, from))
 
 
 ## Save a number: type it (unless `number` is given: a file's Save / Rename), then a name.
 func _open_friend_add(number: String) -> void:
 	_friend_number = number
 	_friend_step = "name" if number != "" else "number"
-	_draft = String(_file.get("name", "")) if number != "" and bool(_file.get("saved", false)) else ""
+	var named: bool = bool(_file.get("saved", false)) or bool(_file.get("gang", false))   # a public gang: its name is offered
+	_draft = String(_file.get("name", "")).left(CONTACT_NAME_MAX) if number != "" and named else ""
 	if number == "":
 		_file = {}
 		_file_from = "friends"
@@ -758,20 +892,13 @@ func _open_friend_add(number: String) -> void:
 
 
 func _fill_friend_add(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var phone = ui.phone
-	var list: VBoxContainer = entry["list"]
-	if _friend_step == "name":
-		_file_head(phone, list, _friend_number)
+	var numbering := _friend_step == "number"
+	if not numbering:
+		_line(entry, hood.t("Number"), _friend_number)
 	_name_box(entry)
-	var rules: Label = phone._mono_label(hood.t("A number: 555-0142, 5550142 or 0142\nEnter: next, Esc: stop typing")
-		if _friend_step == "number" else hood.t("A name, 1 to 24 characters\nEnter: save, Esc: stop typing"), 11,
-		PhoneWindow.DIM)
-	rules.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	rules.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	list.add_child(rules)
-	list.add_child(ui.button(hood.t("Next: a name") if _friend_step == "number" else hood.t("Save on this phone"),
-		_friend_enter))
+	_note(entry, hood.t("555-0142, 5550142 or 0142. Esc stops typing.") if numbering \
+		else hood.t("1 to 24 characters. Esc stops typing."))
+	_act(entry, hood.t("Next: a name") if numbering else hood.t("Save on this phone"), _friend_enter)
 	_show_name()
 
 
@@ -830,34 +957,107 @@ func _open_file(with: String, name: String, saved: bool, from: String) -> void:
 
 
 func _fill_number(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var phone = ui.phone
-	var list: VBoxContainer = entry["list"]
 	if _file.is_empty():
 		_mode = "home"
 		_fill_home(entry)
 		return
+	var phone = entry["ui"].phone
 	var with := String(_file.get("with", ""))
 	var saved := bool(_file.get("saved", false))
-	_file_head(phone, list, String(_file.get("name", with)))
-	list.add_child(phone._make_id_line(hood.t("Number"), with))
-	list.add_child(phone._make_id_line(hood.t("On this phone"), hood.t("Saved") if saved else hood.t("Not saved")))
-	if _calls() != null:
-		list.add_child(ui.button(hood.t("Call"), func() -> void: _call_number(with)))
+	if String(_file.get("name", with)) != with:
+		_line(entry, hood.t("Number"), with)
+	var citizen := _saved_people(true).any(func(r: Dictionary) -> bool: return String(r.get("number", "")) == with)
+	_reach(entry, Callable() if citizen else _call_number.bind(with), func(texts) -> void: texts.open_thread(phone, with))
+	if _deals() != null:
+		_deals().number_rows(self, entry, with)
+	if net.feature_on(TEXTS_FEATURE):
+		_act(entry, hood.t("Rename") if saved else hood.t("Save as a friend"), _open_friend_add.bind(with))
+		if saved:
+			_danger(entry, _confirm_label("forget", hood.t("Forget this number")), func() -> void:
+				if _confirmed("forget"):
+					net.request("text_contact", {"with": with, "name": ""}))
+
+
+## Call and Text, side by side; each only while it works on this server (no on_call: no Call). on_text gets the texts view.
+func _reach(entry: Dictionary, on_call: Callable, on_text: Callable) -> void:
+	var both: Array = []
+	if _calls() != null and on_call.is_valid():
+		both.append({"id": "Call", "title": hood.t("Call"), "press": on_call})
 	var texts = _texts()
 	if texts != null and texts.has_method(&"open_thread"):
-		list.add_child(ui.button(hood.t("Texts"), func() -> void:
+		var write := func() -> void:
 			_came_from(true)
-			texts.open_thread(ui.phone, with)))
-	if net.feature_on(TEXTS_FEATURE):
-		list.add_child(ui.button(hood.t("Rename") if saved else hood.t("Save as a friend"), _open_friend_add.bind(with)))
-		if saved:
-			list.add_child(ui.button(_confirm_label("forget", hood.t("Forget this number")), func() -> void:
-				if _confirmed("forget"):
-					net.request("text_contact", {"with": with, "name": ""})))
+			on_text.call(texts)
+		both.append({"id": "Text", "title": hood.t("Text"), "press": write})
+	if not both.is_empty():
+		(entry["list"] as VBoxContainer).add_child(_Row.grid(both, {"columns": 2}))
+
+
+# ------------------------------------------------------------------ the gang directory (J55)
+
+func _open_directory() -> void:
+	_go("directory")
+	net.request("gang_directory", {})
+
+
+func _on_directory(data: Variant) -> void:
+	if not data is Dictionary:
+		return
+	if bool((data as Dictionary).get("ok", false)) or _directory.is_empty():
+		_directory = data
+	elif _mode == "directory":
+		_status = String((data as Dictionary).get("reason", ""))
+	if _mode in ["home", "directory"]:
+		_refresh()
+
+
+## The public gangs as the server last sent them: [{name, number}].
+func _listed_gangs() -> Array:
+	var rows: Variant = _directory.get("gangs", [])
+	return (rows as Array).filter(func(r: Variant) -> bool: return r is Dictionary) if rows is Array else []
+
+
+func _fill_directory(entry: Dictionary) -> void:
+	if not bool(_directory.get("ok", false)):
+		var why := String(_directory.get("reason", ""))
+		_note(entry, why if why != "" else String(hood.t("Asking the server...")))
+		return
+	var on := bool(_directory.get("on", false))
+	_line(entry, hood.t("Show public gangs"), hood.t("On") if on else hood.t("Off"), CHIP_GOOD if on else CHIP_GREY,
+		_switch_directory.bind(not on))
+	if not on:
+		return
+	var rows := _listed_gangs()
+	if rows.is_empty():
+		_note(entry, hood.t("No gang is public right now."))
+	for row: Dictionary in rows:
+		_line(entry, String(row.get("name", "")), String(row.get("number", "")), CHIP_GREY, _open_listed.bind(row))
+
+
+func _switch_directory(on: bool) -> void:
+	_status = ""
+	if not net.request("gang_directory", {"on": on}):
+		_status = hood.t("Not connected to an RP server.")
+		_refresh(true)
+
+
+## A public gang's file: the same as any number's, under the gang's name until you save your own.
+func _open_listed(row: Dictionary) -> void:
+	var number := String(row.get("number", ""))
+	for friend: Dictionary in _friends:
+		if String(friend.get("number", "")) == number:
+			_open_file(number, String(friend.get("name", "")), true, "directory")
+			return
+	_open_file(number, String(row.get("name", number)), false, "directory")
+	_file["gang"] = true
 
 
 # ------------------------------------------------------------------ KASTEL Network
+
+## A line with no row on a police phone.
+func _police_line(line: String) -> bool:
+	return line == KASTEL_LINE or (line == FIRMWARE_LINE and _hidden_for_police("firmware"))
+
 
 func _open_kastel() -> void:
 	if police_phone():
@@ -866,8 +1066,55 @@ func _open_kastel() -> void:
 	_ask_kastel()
 
 
+## which: "guide" or "desk".
+func _open_helper(which: String) -> void:
+	if police_phone() and _hidden_for_police(which):
+		return
+	_go(which)
+	_ask_kastel()
+
+
+## The thread on screen: KASTEL's, or the Guide's or the Desk Sergeant's on their own.
+func _thread() -> Dictionary:
+	if _mode == "desk":
+		return _desk
+	return _guide if _mode == "guide" else _kastel
+
+
 func _ask_kastel() -> void:
-	net.request("kastel_thread", {})
+	net.request({"guide": "quest_guide", "desk": "quest_desk"}.get(_mode, "kastel_thread"), {})
+	if _mode == "kastel" and net.feature_on(QUESTS_FEATURE):
+		net.request("quest_rows", {})
+
+
+func _on_helper(data: Variant, which: String) -> void:
+	if not data is Dictionary:
+		return
+	var d: Dictionary = data
+	var has_thread := d.get("msgs") is Array
+	if which == "desk" and (has_thread or _desk.is_empty()):
+		_desk = d
+	elif which == "guide" and (has_thread or _guide.is_empty()):
+		_guide = d
+	if _mode == which:
+		_status = "" if has_thread else String(d.get("reason", ""))
+	if _mode in ["home", which]:
+		_refresh()
+
+
+func _on_quest_rows(data: Variant) -> void:
+	if not data is Dictionary or data == _quest_rows:
+		return
+	_quest_rows = data
+	if _mode in ["home", "kastel"]:
+		_refresh()
+
+
+## KASTEL Network is called back (server modules/kastel_guide.gd called): it picks up and says what is open now.
+func _call_kastel() -> void:
+	var calls = _calls()
+	if calls != null:
+		calls.call(&"dial", KASTEL_LINE)
 
 
 func _on_kastel(data: Variant) -> void:
@@ -876,9 +1123,11 @@ func _on_kastel(data: Variant) -> void:
 	var d: Dictionary = data
 	if d.get("msgs") is Array:
 		_kastel = d
-		_status = ""
+		if not _mode in ["guide", "desk"]:
+			_status = ""
 	else:   # a refused reply: keep the thread on screen, say why
-		_status = String(d.get("reason", ""))
+		if not _mode in ["guide", "desk"]:
+			_status = String(d.get("reason", ""))
 		if _kastel.is_empty():
 			_kastel = d
 	if _mode in ["home", "kastel"]:
@@ -887,81 +1136,166 @@ func _on_kastel(data: Variant) -> void:
 
 ## A new network text: ask for the thread again while its screen is up (marks it read, brings the options).
 func _on_text_new(data: Variant) -> void:
-	if not data is Dictionary or String((data as Dictionary).get("with", "")) != KASTEL_LINE:
+	if not data is Dictionary:
 		return
-	if _mode == "kastel" and _page_visible():
+	var with := String((data as Dictionary).get("with", ""))
+	if not with in [KASTEL_LINE, GUIDE_LINE, DESK_LINE]:
+		if _mode == "home":
+			_refresh.call_deferred()   # Messages' count, once views/texts.gd has it
+		return
+	var which := String({GUIDE_LINE: "guide", DESK_LINE: "desk"}.get(with, "kastel"))
+	if _mode == which and _page_visible():
 		_ask_kastel()
 		return
-	_kastel["unread"] = int(_kastel.get("unread", 0)) + 1
+	var thread: Dictionary = _kastel
+	if which != "kastel":
+		thread = _desk if which == "desk" else _guide
+	thread["unread"] = int(thread.get("unread", 0)) + 1
 	if _mode == "home":
 		_refresh()
 
 
 func _fill_kastel(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var phone = ui.phone
-	var list: VBoxContainer = entry["list"]
 	if not net.feature_on(KASTEL_FEATURE):
-		list.add_child(_dim(ui, hood.t("The Kastel network is quiet on this server.")))
+		_note(entry, hood.t("The Kastel network is quiet on this server."))
 		return
-	if _kastel.is_empty():
-		list.add_child(_dim(ui, hood.t("Asking the network...")))
+	var thread := _thread()
+	if not thread.get("msgs") is Array:
+		var why := String(thread.get("reason", ""))
+		_note(entry, why if why != "" else String(hood.t("One moment...") if _mode == "desk" else hood.t("Asking the network...")))
 		return
-	if not _kastel.get("msgs") is Array:
-		list.add_child(_dim(ui, String(_kastel.get("reason", ""))))
+	var menu := _kastel_menu_rows()
+	if not menu.is_empty():
+		_fill_kastel_menu(entry, menu)
 		return
-	var msgs: Array = _kastel["msgs"]
+	var list: VBoxContainer = entry["list"]
+	var msgs: Array = thread["msgs"]
 	if msgs.is_empty():
-		list.add_child(_dim(ui, hood.t("Nothing from the network yet.")))
+		var none := String(thread.get("reason", ""))
+		_note(entry, none if none != "" else String(hood.t("Nothing yet.") if _mode == "desk" else hood.t("Nothing from the network yet.")))
 	for msg: Variant in msgs:
 		if msg is Dictionary:
-			list.add_child(_bubble(phone, msg))
-	var options: Array = _kastel.get("options", []) if _kastel.get("options") is Array else []
+			list.add_child(bubble(_Row, with_keys(String((msg as Dictionary).get("body", ""))),
+				bool((msg as Dictionary).get("mine", false)), _clock(int((msg as Dictionary).get("gt", 0)))))
+	var options: Array = _kastel_list("options")
 	for o: Variant in options:
 		if o is Dictionary:
-			var id := String((o as Dictionary).get("id", ""))
-			list.add_child(ui.button(String((o as Dictionary).get("label", "")), _kastel_reply.bind(id)))
-	if options.is_empty() and not msgs.is_empty():
-		var why := ""
-		if not bool(_kastel.get("owner", true)):
-			why = hood.t("Not your phone: the network won't talk to you.")
-		elif bool(_kastel.get("done", false)):
-			why = hood.t("The network has nothing more for you.")
-		if why != "":
-			list.add_child(_dim(ui, why))
+			_act(entry, String((o as Dictionary).get("label", "")), _kastel_reply.bind(String((o as Dictionary).get("id", ""))))
+	var goal: Dictionary = thread.get("goal", {}) if thread.get("goal") is Dictionary else {}
+	if not goal.is_empty():   # the server ticks it off by itself: nothing to press
+		var now_text: String = hood.t("Now: %s (%d of %d)") % [hood.t(String(goal.get("label", ""))),
+			int(goal.get("n", 0)), int(goal.get("of", 0))]
+		if int(goal.get("pay", 0)) > 0:
+			now_text += hood.t(", pays $%d") % int(goal["pay"])
+		_note(entry, now_text).name = "KastelGoal"
+	for path: Variant in _kastel_list("goals"):   # the open stage of the path, ticked off the same way
+		if path is Dictionary:
+			var stage: Dictionary = path
+			var stage_text: String = "%s: %s (%d of %d)" % [hood.t(String(stage.get("title", ""))),
+				hood.t(String(stage.get("label", ""))), int(stage.get("n", 0)), int(stage.get("of", 0))]
+			if int(stage.get("pay", 0)) > 0:
+				stage_text += hood.t(", pays $%d") % int(stage["pay"])
+			_note(entry, stage_text).name = "QuestGoal_" + String(stage.get("path", ""))
+	if String(thread.get("first", "")) != "":   # the other paths wait
+		_note(entry, hood.t(String(thread["first"]))).name = "QuestFirst"
+	if _mode == "kastel" and bool(_quest_rows.get("call", false)) and not police_phone() and _calls() != null:
+		_act(entry, hood.t("Call"), _call_kastel, CHIP_RANGE).name = "KastelCall"
+	for row: Array in [["topics", "KastelAsk", hood.t("Ask a question"), "ask"], ["settings", "KastelSettings", _settings_title(), "set"]]:
+		if not _kastel_list(String(row[0])).is_empty():
+			_act(entry, String(row[2]), _kastel_open_menu.bind(String(row[3]))).name = String(row[1])
+	if not bool(thread.get("owner", true)) and options.is_empty() and not msgs.is_empty():
+		_note(entry, hood.t("Not your phone: he won't talk to you.") if _mode in ["guide", "desk"] else hood.t("Not your phone: the network won't talk to you."))
 	_scroll_to_end(entry)
 
 
+func _kastel_list(key: String) -> Array:
+	var rows: Variant = _thread().get(key)
+	return rows if rows is Array else []
+
+
+## The menu with the calls setting: during the tour it has the tour's too.
+func _settings_title() -> String:
+	return hood.t("Calls") if bool(_thread().get("done", false)) else hood.t("Calls and the tour")
+
+
+func _kastel_open_menu(menu: String) -> void:
+	_kastel_menu = menu
+	_status = ""
+	_refresh(true)
+
+
+## What the menu now open offers: [{id, label}]. "ask": the question groups; "ask:<group>": its questions; "set":
+## calls and the tour. Empty: the thread shows instead.
+func _kastel_menu_rows() -> Array:
+	match _kastel_menu:
+		"":
+			return []
+		"ask":
+			return _kastel_list("topics")
+		"set":
+			return _kastel_list("settings")
+	for group: Variant in _kastel_list("topics"):
+		if group is Dictionary and _kastel_menu == "ask:" + String((group as Dictionary).get("id", "")):
+			return (group as Dictionary).get("asks", [])
+	return []
+
+
+func _fill_kastel_menu(entry: Dictionary, rows: Array) -> void:
+	for row: Variant in rows:
+		if not row is Dictionary:
+			continue
+		var id := String((row as Dictionary).get("id", ""))
+		var press: Callable = _kastel_open_menu.bind("ask:" + id) if _kastel_menu == "ask" else _kastel_reply.bind(id)
+		_act(entry, hood.t(String((row as Dictionary).get("label", ""))), press)
+
+
+## The network's words with the player's own keys in place of the tokens {key:<binds.gd id>} and {game:<game action>}
+## (server modules/kastel_guide.gd). Also used by views/calls.gd.
+func with_keys(text: String) -> String:
+	if not text.contains("{"):
+		return text
+	var binds: Object = Engine.get_meta(&"hood_rp_binds") if Engine.has_meta(&"hood_rp_binds") else null
+	var out := text
+	for found: RegExMatch in _token.search_all(text):
+		var id := found.get_string(2)
+		var key := ""
+		if binds != null and is_instance_valid(binds):
+			key = String(binds.call(&"key_text", id)) if found.get_string(1) == "key" \
+				else String(binds.call(&"guide_key", {"game": id}))
+		out = out.replace(found.get_string(0), key if key != "" and key != "?" else hood.t("its key"))
+	return out
+
+
 func _kastel_reply(id: String) -> void:
+	_kastel_menu = ""
 	_status = hood.t("Sending...")
-	if not net.request("kastel_reply", {"option": id}):
+	if not net.request({"guide": "quest_guide_reply", "desk": "quest_desk_reply"}.get(_mode, "kastel_reply"), {"option": id}):
 		_status = hood.t("Not connected to an RP server.")
 	_refresh(true)
 
 
-## One message, as in Texts: the phone's own on the right in the light fill, the network's on the left outlined.
-func _bubble(phone, msg: Dictionary) -> Control:
-	var mine := bool(msg.get("mine", false))
+## One message, here and in Texts (views/texts.gd): the phone's own on the right in the light fill, the other side's on
+## the left outlined. kit: views/phone_row.gd.
+static func bubble(kit: GDScript, text: String, mine: bool, when_text: String) -> Control:
 	var box := PanelContainer.new()
-	var sb: StyleBoxFlat = phone._phone_box(BUBBLE_MINE if mine else BUBBLE_THEIRS, PhoneWindow.OUTLINE)
-	sb.set_border_width_all(1 if not mine else 0)
-	sb.content_margin_left = 8
-	sb.content_margin_right = 8
+	box.name = "Bubble"
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb: StyleBoxFlat = kit.frame_box(BUBBLE_MINE if mine else BUBBLE_THEIRS, PhoneWindow.OUTLINE, 0 if mine else 1)
 	sb.content_margin_top = 4
 	sb.content_margin_bottom = 4
 	box.add_theme_stylebox_override("panel", sb)
 	box.size_flags_horizontal = Control.SIZE_SHRINK_END if mine else Control.SIZE_SHRINK_BEGIN
 	var col := VBoxContainer.new()
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_theme_constant_override("separation", 0)
 	box.add_child(col)
-	var text := String(msg.get("body", ""))
-	var body: Label = phone._mono_label(text, 13, Color.BLACK if mine else PhoneWindow.FG)
-	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	body.custom_minimum_size = Vector2(minf(13.0 * 0.62 * text.length() + 4.0, 220.0), 0)
+	var body: Label = kit.label(text, kit.TEXT, Color.BLACK if mine else PhoneWindow.FG)
+	body.name = "Body"
+	# as wide as its longest line, up to BUBBLE_W; a long text wraps there and is never cut
+	body.custom_minimum_size = Vector2(minf(kit.text_width(text, kit.TEXT) + 2.0, BUBBLE_W), 0)
 	col.add_child(body)
-	var when: Label = phone._mono_label(_clock(int(msg.get("gt", 0))), 10,
-		Color(0.25, 0.25, 0.22) if mine else PhoneWindow.DIM)
+	var when: Label = kit.number_label(when_text, kit.META, Color(0.25, 0.25, 0.22) if mine else PhoneWindow.DIM)
+	when.name = "When"
 	when.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	col.add_child(when)
 	return box
@@ -980,24 +1314,13 @@ func _scroll_to_end(entry: Dictionary) -> void:
 # ------------------------------------------------------------------ KASTEL Detection Firmware
 
 func _fill_firmware(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var phone = ui.phone
-	var list: VBoxContainer = entry["list"]
-	_file_head(phone, list, hood.t("KASTEL Detection Firmware"))
-	var about: Label = phone._mono_label(hood.t("The Kastel count every phone on their lines. Call, and they tell you how busy the city is."), 12, PhoneWindow.DIM)
-	about.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	list.add_child(about)
+	_note(entry, hood.t("They count every phone on their lines. Call to hear how busy the city is."))
 	if not _firmware.is_empty():
-		var said: Label = phone._mono_label(String(_firmware.get("text", "")), 14, PhoneWindow.FG)
-		said.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		said.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		said.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-		list.add_child(phone._padded(said, 4, 8, 4, 4))
+		(entry["list"] as VBoxContainer).add_child(_Row.para(String(_firmware.get("text", ""))))
 	if _calls() != null:
-		list.add_child(ui.button(hood.t("Call"), _call_firmware))
+		_act(entry, hood.t("Call"), _call_firmware)
 	else:
-		list.add_child(_dim(ui, hood.t("Phone calls are off on this server.")))
+		_note(entry, hood.t("Phone calls are off on this server."))
 
 
 func _call_firmware() -> void:
@@ -1040,26 +1363,17 @@ func _open_dial() -> void:
 
 
 func _fill_dial(entry: Dictionary) -> void:
-	var ui = entry["ui"]
 	var list: VBoxContainer = entry["list"]
 	_name_box(entry)
-	var row: HBoxContainer = null
-	for i in DIAL_KEYS.size():
-		if i % 3 == 0:
-			row = HBoxContainer.new()
-			row.alignment = BoxContainer.ALIGNMENT_CENTER
-			row.add_theme_constant_override("separation", 12)
-			list.add_child(row)
-		var key: String = DIAL_KEYS[i]
-		var btn: Button = ui.button(key, _dial_key.bind(key))
-		btn.custom_minimum_size = Vector2(64, 0)
-		row.add_child(btn)
-	list.add_child(ui.button(hood.t("Call"), func() -> void: _call_number(_draft)))
+	var keys: Array = []
+	for key: String in DIAL_KEYS:
+		keys.append({"id": "Key" + key, "title": key, "press": _dial_key.bind(key)})
+	list.add_child(_Row.grid(keys, {"columns": 3}))
+	_act(entry, hood.t("Call"), func() -> void: _call_number(_draft))
 	for c: Dictionary in _friends:
-		if bool(c.get("out", false)):
-			continue
-		list.add_child(_Row.make(ui, &"person", String(c.get("name", "")), String(c.get("number", "")), hood.t("CALL"),
-			CHIP_RANGE, _call_number.bind(String(c.get("number", "")))))
+		if not bool(c.get("out", false)):
+			_line(entry, String(c.get("name", "")), String(c.get("number", "")), CHIP_GREY,
+				_call_number.bind(String(c.get("number", ""))))
 	_show_name()
 
 
@@ -1069,8 +1383,6 @@ func _dial_key(key: String) -> void:
 		_draft = _draft.left(-1)
 	elif _draft.length() < TO_MAX:
 		_draft += key
-	if Sfx != null and Sfx.has_sound(&"ui_phone_click"):
-		Sfx.play_ui(&"ui_phone_click", -14.0)
 	_show_name()
 
 
@@ -1133,137 +1445,158 @@ func _clock(game_seconds: int) -> String:
 # ------------------------------------------------------------------ gang
 
 func _fill_gang(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var phone = ui.phone
-	var list: VBoxContainer = entry["list"]
 	if _gang.is_empty():
-		list.add_child(_dim(ui, hood.t("Asking the server...")))
+		_note(entry, hood.t("Asking the server..."))
 		return
 	if bool(_gang.get("police", false)):
-		list.add_child(_dim(ui, hood.t("Police officers can't be in a gang.")))
+		_note(entry, hood.t("Police officers can't be in a gang."))
 		return
 	var invite: Dictionary = _gang.get("invite", {})
 	if not invite.is_empty():
-		list.add_child(_Row.make(ui, &"crew", String(invite.get("name", "")),
-			hood.t("%s invites you to join") % String(invite.get("from", "")), hood.t("INVITE"), CHIP_RANGE, Callable()))
-		list.add_child(ui.button(hood.t("Join %s") % String(invite.get("name", "")), _open_nick.bind("accept",
-			String(invite.get("gang", "")))))
-		list.add_child(ui.button(hood.t("Say no"), _ask.bind({"op": "decline"})))
+		_line(entry, hood.t("%s invites you to join") % String(invite.get("from", "")), String(invite.get("name", "")), CHIP_RANGE)
+		_act(entry, hood.t("Join %s") % String(invite.get("name", "")), _open_nick.bind("accept",
+			String(invite.get("gang", ""))))
+		_act(entry, hood.t("Say no"), _ask.bind({"op": "decline"}))
 	var gang: Dictionary = _gang.get("gang", {})
+	var seized := bool(_gang.get("seized", false))   # someone else's phone (docs/phones.md): read only
 	if gang.is_empty():
 		if invite.is_empty():
-			list.add_child(_dim(ui, hood.t("You're not in a gang.")))
-		var price := int(_gang.get("price", 0))
-		if not bool(_gang.get("seized", false)):   # someone else's phone (docs/phones.md): read only
-			list.add_child(ui.button(hood.t("Start a gang ($%d)") % price, _open_create))
-		_gang_soon(ui, list)
+			_note(entry, hood.t("You're not in a gang."))
+		_marked_lines(entry, 0)
+		if not seized:
+			_act(entry, hood.t("Start a gang ($%d)") % int(_gang.get("price", 0)), _open_create)
+		_gang_soon(entry)
 		return
-	var leader := int(_gang.get("level", -1)) == 0
 	var size := int(gang.get("size", 0))
 	var cap := int(gang.get("max", 0))
-	_file_head(phone, list, String(gang.get("name", "")))
-	list.add_child(phone._make_id_line(hood.t("Members"), "%d of %d" % [size, cap] if cap > 0 else str(size)))
-	list.add_child(phone._make_id_line(hood.t("Online"), str(_online_members())))
-	list.add_child(phone._make_id_line(hood.t("Your rank"), String(_gang.get("rank_name", ""))))
-	list.add_child(phone._make_id_line(hood.t("You go by"), String(_gang.get("nick", ""))))
+	var many: String = hood.t("%d of %d") % [size, cap] if cap > 0 else str(size)
+	_line(entry, hood.t("Members"), hood.t("%s, %d online") % [many, _online_members()], CHIP_WHITE, _go.bind("gang_members"))
+	_line(entry, hood.t("Ranks"), str(_rank_rows().size() + 1), CHIP_WHITE, _go.bind("gang_ranks"))
+	if _deals() != null:
+		_deals().gang_rows(self, entry)
+	if _turf() != null:
+		_turf().gang_rows(self, entry)
+	_line(entry, hood.t("You go by"), String(_gang.get("nick", "")), CHIP_WHITE,
+		Callable() if seized else _open_nick.bind("own", ""))
 	if bool(_gang.get("nick_auto", false)):
-		list.add_child(_dim(ui, hood.t("Pick your own gang nickname: the gang only ever sees you by it.")))
-	for row: Dictionary in _gang.get("members", []):
-		var me := bool(row.get("me", false))
-		var online := bool(row.get("online", false))
-		var rank := String(row.get("rank_name", ""))
-		var name := String(row.get("name", ""))
-		list.add_child(_Row.make(ui, &"star" if int(row.get("level", -1)) == 0 else &"person",
-			name + (hood.t(" (you)") if me else ""), "%s, %s" % [rank, hood.t("online") if online else hood.t("offline")],
-			hood.t("ONLINE") if online else hood.t("OFFLINE"), CHIP_GOOD if online else CHIP_GREY,
-			Callable() if me else _open_member.bind(String(row.get("key", "")))))
+		_note(entry, hood.t("Pick your own nickname: the gang only sees that."))
+	_line(entry, hood.t("Your rank"), String(_gang.get("rank_name", "")))
+	_marked_lines(entry, int(gang.get("traitor_left", 0)))
+	if gang.has("public"):
+		var listed := bool(gang["public"])
+		_line(entry, _confirm_label("public", hood.t("Gang directory")), hood.t("Public") if listed else hood.t("Private"),
+			CHIP_GOOD if listed else CHIP_GREY, _switch_public if _can("directory") else Callable())
 	var texts = _texts()
 	if texts != null and texts.has_method(&"open_gang"):
 		var id := String(gang.get("id", ""))
-		list.add_child(ui.button(hood.t("Gang chat"), func() -> void:
+		var phone = entry["ui"].phone
+		_act(entry, hood.t("Gang chat"), func() -> void:
 			_came_from(true)
-			texts.open_gang(ui.phone, id)))
-	list.add_child(ui.button(hood.t("Ranks (%d)") % _rank_rows().size(), _go.bind("gang_ranks")))
-	list.add_child(ui.button(hood.t("Change your nickname"), _open_nick.bind("own", "")))
+			texts.open_gang(phone, id))
 	if _can("invite"):
-		list.add_child(ui.button(hood.t("Invite from Players"), _open_players))
-	if bool(_gang.get("seized", false)):
-		list.add_child(_dim(ui, hood.t("Not your phone: read only.")))
-	elif leader:
-		list.add_child(ui.button(_confirm_label("disband", hood.t("Disband the gang")), func() -> void:
+		_act(entry, hood.t("Invite someone"), _open_players)
+	if _can("radio"):
+		_act(entry, _confirm_label("radio_freq", hood.t("New radio frequency")), func() -> void:
+			if _confirmed("radio_freq"):
+				_ask({"op": "radio_freq"}))
+	if seized:
+		_note(entry, hood.t("Not your phone: read only."))
+	elif int(_gang.get("level", -1)) == 0:
+		_danger(entry, _confirm_label("disband", hood.t("Disband the gang")), func() -> void:
 			if _confirmed("disband"):
-				_ask({"op": "disband"})))
+				_ask({"op": "disband"}))
 	else:
-		list.add_child(ui.button(_confirm_label("leave", hood.t("Leave the gang")), func() -> void:
+		_danger(entry, _confirm_label("leave", hood.t("Leave the gang")), func() -> void:
 			if _confirmed("leave"):
-				_ask({"op": "leave"})))
-	_gang_soon(ui, list)
+				_ask({"op": "leave"}))
+	_gang_soon(entry)
 
 
-## COMING SOON on the gang screen (J3, 2026-12-14): Territory left the phone's grid for the Vehicles app and waits
-## here, next to the biggest gang at the Lucky 14, which waits on it (roadmap.gd "Territory"). Nothing asks the server.
-const GANG_SOON := [
-	["pin", "Territory", "Gangs hold districts of the city, and what they pay"],
-	["crew", "The biggest gang", "Shown at the Lucky 14 once Territory is in"],
-]
+## Who in the gang is marked traitorous and for how long: the gang, and you when your own mark is the longer one (you were
+## in a gang when it was marked; it stays with you when you leave).
+func _marked_lines(entry: Dictionary, gang_left: int) -> void:
+	var own := int(_gang.get("marked_left", 0))
+	if gang_left > 0:
+		_line(entry, hood.t("Gang marked traitorous"), _left_text(gang_left), CHIP_BAD)
+	if own > gang_left:
+		_line(entry, hood.t("You are marked traitorous"), _left_text(own), CHIP_BAD)
 
 
-func _gang_soon(ui, list: VBoxContainer) -> void:
-	list.add_child(_Row.section(ui, hood.t("COMING SOON"), hood.t("For gangs, later.")))
-	for row: Array in GANG_SOON:
-		var what: String = hood.t(row[1])
-		list.add_child(_Row.make(ui, StringName(row[0]), what, hood.t(row[2]), hood.t("COMING SOON"), CHIP_GREY,
-			func() -> void: hood.ui.toast(hood.t("%s is coming soon.") % what, 0)))
+func _left_text(seconds: int) -> String:
+	var hours := ceili(seconds / 3600.0)
+	return hood.t("%d h left") % hours if hours < 24 else hood.t("%d d %d h left") % [hours / 24, hours % 24]
+
+
+## The boss: private at once, public after a second tap (everyone gets the number).
+func _switch_public() -> void:
+	if bool((_gang.get("gang", {}) as Dictionary).get("public", false)):
+		_ask({"op": "public", "on": false})
+	elif _confirmed("public", hood.t("Everyone will see your gang's name and your number. Tap again to go public.")):
+		_ask({"op": "public", "on": true})
+
+
+func _fill_members(entry: Dictionary) -> void:
+	for row: Dictionary in _gang.get("members", []):
+		var me := bool(row.get("me", false))
+		var online := bool(row.get("online", false))
+		var name := String(row.get("name", ""))
+		_line(entry, hood.t("%s (you)") % name if me else name, hood.t("Online") if online else hood.t("Offline"),
+			CHIP_GOOD if online else CHIP_GREY, Callable() if me else _open_member.bind(String(row.get("key", ""))),
+			String(row.get("rank_name", "")))
+
+
+## Coming soon on the gang screen (J3, 2026-12-14): Territory left the phone's grid for the Vehicles app and waits
+## here, next to the biggest gang, which waits on it (roadmap.gd "Territory"). Plain lines, no buttons. With the switch
+## `territory` on both are built: rows of views/territory.gd, for members only, and nothing waits here.
+const GANG_SOON := ["Territory", "The biggest gang"]
+
+
+func _gang_soon(entry: Dictionary) -> void:
+	if net.feature_on("territory"):
+		return
+	(entry["list"] as VBoxContainer).add_child(_Row.head(hood.t("Coming soon")))
+	for what: String in GANG_SOON:
+		_line(entry, hood.t(what))
 
 
 func _fill_member(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var phone = ui.phone
-	var list: VBoxContainer = entry["list"]
 	var row := _member_row(_member)
 	if row.is_empty():
-		_mode = "gang"
-		_fill_gang(entry)
+		_mode = "gang_members"
+		_fill_members(entry)
 		return
-	var name := String(row.get("name", ""))
-	_file_head(phone, list, name)
 	var level := int(row.get("level", -1))
-	list.add_child(phone._make_id_line(hood.t("Rank"), String(row.get("rank_name", ""))))
-	if level > 0:
-		list.add_child(phone._make_id_line(hood.t("Level"), "%d of %d" % [level, _rank_rows().size()]))
-	list.add_child(phone._make_id_line(hood.t("Status"), hood.t("Online") if bool(row.get("online", false)) \
-		else hood.t("Offline")))
+	var online := bool(row.get("online", false))
+	_line(entry, hood.t("Rank"), String(row.get("rank_name", "")))
+	_line(entry, hood.t("Status"), hood.t("Online") if online else hood.t("Offline"), CHIP_GOOD if online else CHIP_GREY)
 	# no Text button: that needs their real name, and the gang file never shows it. Call goes by key: the server
 	# finds their phone and never sends the number.
 	var key := _member
 	if _calls() != null and not bool(row.get("me", false)):
-		list.add_child(ui.button(hood.t("Call %s") % name, _call_gang.bind(key)))
+		_act(entry, hood.t("Call"), _call_gang.bind(key))
 	if bool(row.get("nick", false)):
-		list.add_child(ui.button(hood.t("Change their nickname"), _open_nick.bind(key, "")))
+		_act(entry, hood.t("Change their nickname"), _open_nick.bind(key, ""))
 	if bool(row.get("promote", false)):
-		list.add_child(ui.button(hood.t("Promote to %s") % _level_name(level - 1), _ask.bind({"op": "promote",
-			"key": key})))
+		_act(entry, hood.t("Promote to %s") % _level_name(level - 1), _ask.bind({"op": "promote", "key": key}))
 	if bool(row.get("demote", false)):
-		list.add_child(ui.button(hood.t("Demote to %s") % _level_name(level + 1), _ask.bind({"op": "demote",
-			"key": key})))
+		_act(entry, hood.t("Demote to %s") % _level_name(level + 1), _ask.bind({"op": "demote", "key": key}))
 	if int(_gang.get("level", -1)) == 0:
-		list.add_child(ui.button(_confirm_label("leader", hood.t("Make %s") % _level_name(0)), func() -> void:
+		_act(entry, _confirm_label("leader", hood.t("Make %s") % _level_name(0)), func() -> void:
 			if _confirmed("leader"):
-				_ask({"op": "leader", "key": key})))
+				_ask({"op": "leader", "key": key}))
 	if bool(row.get("kick", false)):
-		list.add_child(ui.button(_confirm_label("kick", hood.t("Remove from the gang")), func() -> void:
+		_danger(entry, _confirm_label("kick", hood.t("Remove from the gang")), func() -> void:
 			if _confirmed("kick"):
-				_ask({"op": "kick", "key": key})))
+				_ask({"op": "kick", "key": key}))
 
 
 ## The name box, styled like the game's chat box (ui/hud_chat.gd `_field`): flat, the phone's font and colours. A
 ## LineEdit only for its look: not editable and never focused; _show_name writes the name into it (with a "_" caret
 ## while typing), and a tap on it starts typing.
 func _name_box(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var phone = ui.phone
 	var list: VBoxContainer = entry["list"]
 	var field := LineEdit.new()
+	field.name = "NameBox"
 	field.editable = false
 	field.focus_mode = Control.FOCUS_NONE
 	field.selecting_enabled = false
@@ -1271,9 +1604,9 @@ func _name_box(entry: Dictionary) -> void:
 	field.mouse_default_cursor_shape = Control.CURSOR_IBEAM
 	field.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	field.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	field.custom_minimum_size = Vector2(0, 40)
-	field.add_theme_font_override("font", UIThemeClassic.font_body())
-	field.add_theme_font_size_override("font_size", 18)
+	field.custom_minimum_size = Vector2(0, _Row.BUTTON_H)
+	field.add_theme_font_override("font", _Row.font())
+	field.add_theme_font_size_override("font_size", _Row.TEXT)
 	field.add_theme_color_override("font_color", PhoneWindow.FG)
 	field.add_theme_color_override("font_uneditable_color", PhoneWindow.FG)
 	field.add_theme_color_override("font_placeholder_color", PhoneWindow.DIM)
@@ -1284,28 +1617,16 @@ func _name_box(entry: Dictionary) -> void:
 			_start_name_typing(page)
 			field.accept_event())
 	entry["name_field"] = field
-	list.add_child(phone._padded(field, 4, 6, 4, 4))
+	list.add_child(field)
 
 
 func _fill_create(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var phone = ui.phone
-	var list: VBoxContainer = entry["list"]
-	var price := int(_gang.get("price", 0))
 	_name_box(entry)
-	var rules: Label = phone._mono_label(hood.t("3 to 24 letters, numbers, spaces and - ' & .\nEnter: start it, Esc: stop typing"), 11, PhoneWindow.DIM)
-	rules.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	rules.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	list.add_child(rules)
-	var cash := GameState.cash_count()
-	list.add_child(phone._make_id_line(hood.t("Costs"), "$%d" % price))
-	list.add_child(phone._make_id_line(hood.t("Your cash"), "$%d" % cash))
-	list.add_child(ui.button(hood.t("Next: your nickname"), _create))
-	var note: Label = phone._mono_label(hood.t("The money is gone for good. You lead the gang as its Boss."), 11,
-		PhoneWindow.DIM)
-	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	list.add_child(note)
+	_note(entry, hood.t("3 to 24 characters. Esc stops typing."))
+	_line(entry, hood.t("Costs"), "$%d" % int(_gang.get("price", 0)))
+	_line(entry, hood.t("Your cash"), "$%d" % GameState.cash_count())
+	_act(entry, hood.t("Next: your nickname"), _create)
+	_note(entry, hood.t("The money is gone for good. You lead the gang as its Boss."))
 	_show_name()
 
 
@@ -1336,30 +1657,21 @@ func _open_nick(purpose: String, gang: String) -> void:
 
 
 func _fill_nick(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var phone = ui.phone
-	var list: VBoxContainer = entry["list"]
 	if _nick_for != "create" and _nick_for != "accept" and _nick_for != "own":
-		_file_head(phone, list, String(_member_row(_nick_for).get("name", "")))
+		_line(entry, hood.t("Member"), String(_member_row(_nick_for).get("name", "")))
 	_name_box(entry)
-	var rules: Label = phone._mono_label(hood.t("2 to 20 letters, numbers, spaces and - ' & .\nEnter: save, Esc: stop typing"), 11, PhoneWindow.DIM)
-	rules.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	rules.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	list.add_child(rules)
+	_note(entry, hood.t("2 to 20 characters. Esc stops typing."))
 	var label: String = hood.t("Save the nickname")
 	if _nick_for == "create":
 		var price := int(_gang.get("price", 0))
-		list.add_child(phone._make_id_line(hood.t("Gang"), _gang_draft))
-		list.add_child(phone._make_id_line(hood.t("Costs"), "$%d" % price))
+		_line(entry, hood.t("Gang"), _gang_draft)
+		_line(entry, hood.t("Costs"), "$%d" % price)
 		label = hood.t("Start it ($%d)") % price
 	elif _nick_for == "accept":
-		list.add_child(phone._make_id_line(hood.t("Gang"), String((_gang.get("invite", {}) as Dictionary).get("name", ""))))
+		_line(entry, hood.t("Gang"), String((_gang.get("invite", {}) as Dictionary).get("name", "")))
 		label = hood.t("Join")
-	list.add_child(ui.button(label, _send_nick))
-	var note: Label = phone._mono_label(hood.t("The gang knows you only by this, never by your name. No two members share one."), 11, PhoneWindow.DIM)
-	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	list.add_child(note)
+	_act(entry, label, _send_nick)
+	_note(entry, hood.t("The gang knows you only by this, never by your name."))
 	_show_name()
 
 
@@ -1380,30 +1692,17 @@ func _send_nick() -> void:
 
 ## Every rank, the leader first: who holds it, and its rights. Members open a rank to read it; the leader edits.
 func _fill_ranks(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var phone = ui.phone
-	var list: VBoxContainer = entry["list"]
-	var edits := _can("ranks")
-	list.add_child(_Row.make(ui, &"star", _level_name(0), hood.t("Always the top. Every right."), "1", CHIP_GOOD,
-		_open_rank.bind(LEADER_RANK)))
+	_line(entry, _level_name(0), "1", CHIP_WHITE, _open_rank.bind(LEADER_RANK), hood.t("Every right"))
 	for rank: Dictionary in _rank_rows():
-		list.add_child(_Row.make(ui, &"person", String(rank.get("name", "")), _rights_text(rank),
-			"%d" % int(rank.get("size", 0)), CHIP_WHITE, _open_rank.bind(String(rank.get("id", "")))))
-	var most := int(_gang.get("ranks_max", 5))
-	if edits and _rank_rows().size() < most:
-		list.add_child(ui.button(hood.t("Add a rank"), _open_rank_name.bind("")))
-	var note: Label = phone._mono_label(hood.t("Top to bottom. New members get the lowest rank.") + (
-		"\n" + hood.t("Up to %d ranks below the %s.") % [most, _level_name(0)] if edits else ""), 11, PhoneWindow.DIM)
-	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	list.add_child(note)
+		_line(entry, String(rank.get("name", "")), str(int(rank.get("size", 0))), CHIP_WHITE,
+			_open_rank.bind(String(rank.get("id", ""))), _rights_text(rank))
+	if _can("ranks") and _rank_rows().size() < int(_gang.get("ranks_max", 5)):
+		_act(entry, hood.t("Add a rank"), _open_rank_name.bind(""))
+	_note(entry, hood.t("New members get the lowest rank."))
 
 
 ## One rank's file: its place, members and rights; for the leader, the switches, rename, move and delete.
 func _fill_rank(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var phone = ui.phone
-	var list: VBoxContainer = entry["list"]
 	if _rank == LEADER_RANK:
 		_fill_leader_rank(entry)
 		return
@@ -1415,76 +1714,53 @@ func _fill_rank(entry: Dictionary) -> void:
 	var count := _rank_rows().size()
 	var level := int(rank.get("level", 0))
 	var id := String(rank.get("id", ""))
-	_file_head(phone, list, String(rank.get("name", "")))
-	list.add_child(phone._make_id_line(hood.t("Level"), "%d of %d" % [level, count]))
-	list.add_child(phone._make_id_line(hood.t("Members"), str(int(rank.get("size", 0)))))
-	_people_lines(phone, list, rank.get("people", []))
-	if not _can("ranks"):
-		list.add_child(phone._make_id_line(hood.t("Invite"), _yes(bool(rank.get("invite", false)))))
-		list.add_child(phone._make_id_line(hood.t("Remove lower"), _yes(bool(rank.get("kick", false)))))
-		list.add_child(phone._make_id_line(hood.t("Promote lower"), _yes(bool(rank.get("promote", false)))))
-		return
+	_line(entry, hood.t("Level"), hood.t("%d of %d") % [level, count])
+	var edits := _can("ranks")
 	for perm: String in ["invite", "kick", "promote"]:
 		var on := bool(rank.get(perm, false))
-		list.add_child(_Row.make(ui, &"person", _perm_title(perm), hood.t("Tap to turn it off") if on \
-			else hood.t("Tap to turn it on"), hood.t("ON") if on else hood.t("OFF"), CHIP_GOOD if on else CHIP_GREY,
-			_ask.bind({"op": "rank_perm", "rank": id, "perm": perm, "on": not on})))
-	list.add_child(ui.button(hood.t("Rename"), _open_rank_name.bind(id)))
-	if level > 1:
-		list.add_child(ui.button(hood.t("Move up"), _ask.bind({"op": "rank_move", "rank": id, "dir": -1})))
-	if level < count:
-		list.add_child(ui.button(hood.t("Move down"), _ask.bind({"op": "rank_move", "rank": id, "dir": 1})))
-	if count > 1:
-		list.add_child(ui.button(_confirm_label("rank_delete", hood.t("Delete the rank")), func() -> void:
-			if _confirmed("rank_delete"):
-				_ask({"op": "rank_delete", "rank": id})))
-		var note: Label = phone._mono_label(hood.t("Its members move one rank down (up, if it is the lowest)."), 11,
-			PhoneWindow.DIM)
-		note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		list.add_child(note)
+		_line(entry, _perm_title(perm), hood.t("On") if on else hood.t("Off"), CHIP_GOOD if on else CHIP_GREY,
+			_ask.bind({"op": "rank_perm", "rank": id, "perm": perm, "on": not on}) if edits else Callable())
+	if edits:
+		_act(entry, hood.t("Rename"), _open_rank_name.bind(id))
+		if level > 1:
+			_act(entry, hood.t("Move up"), _ask.bind({"op": "rank_move", "rank": id, "dir": -1}))
+		if level < count:
+			_act(entry, hood.t("Move down"), _ask.bind({"op": "rank_move", "rank": id, "dir": 1}))
+		if count > 1:
+			_danger(entry, _confirm_label("rank_delete", hood.t("Delete the rank")), func() -> void:
+				if _confirmed("rank_delete"):
+					_ask({"op": "rank_delete", "rank": id}))
+			_note(entry, hood.t("Its members move one rank down (up, if it is the lowest)."))
+	_people_lines(entry, rank.get("people", []))
 
 
 ## The leader's title as a rank file: who holds it (by nickname); the leader renames it.
 func _fill_leader_rank(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var phone = ui.phone
-	var list: VBoxContainer = entry["list"]
 	var top: Variant = _gang.get("leader", {})
-	var people: Variant = (top as Dictionary).get("people", []) if top is Dictionary else []
-	_file_head(phone, list, _level_name(0))
-	list.add_child(phone._make_id_line(hood.t("Level"), hood.t("The top")))
-	list.add_child(phone._make_id_line(hood.t("Rights"), hood.t("Every right")))
-	_people_lines(phone, list, people)
+	_line(entry, hood.t("Level"), hood.t("The top"))
+	_line(entry, hood.t("Rights"), hood.t("Every right"))
 	if _can("ranks"):
-		list.add_child(ui.button(hood.t("Rename"), _open_rank_name.bind(LEADER_RANK)))
+		_act(entry, hood.t("Rename"), _open_rank_name.bind(LEADER_RANK))
+	_people_lines(entry, (top as Dictionary).get("people", []) if top is Dictionary else [])
 
 
 ## Who holds a rank, one line each, by gang nickname (all the server sends).
-func _people_lines(phone, list: VBoxContainer, people: Variant) -> void:
+func _people_lines(entry: Dictionary, people: Variant) -> void:
+	(entry["list"] as VBoxContainer).add_child(_Row.head(hood.t("Held by")))
 	if not people is Array or (people as Array).is_empty():
-		list.add_child(phone._make_id_line(hood.t("Held by"), hood.t("Nobody")))
+		_note(entry, hood.t("Nobody"))
 		return
 	for nick: Variant in people:
-		list.add_child(phone._make_id_line(hood.t("Held by"), String(nick)))
+		_line(entry, String(nick))
 
 
 ## The rank name screen: a new rank (_naming "") or a new name for one.
 func _fill_rank_name(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var phone = ui.phone
-	var list: VBoxContainer = entry["list"]
 	_name_box(entry)
-	var rules: Label = phone._mono_label(hood.t("2 to 16 letters, numbers, spaces and - ' & .\nEnter: save, Esc: stop typing"), 11, PhoneWindow.DIM)
-	rules.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	rules.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	list.add_child(rules)
-	list.add_child(ui.button(hood.t("Add the rank") if _naming == "" else hood.t("Save the name"), _send_rank_name))
+	_note(entry, hood.t("2 to 16 characters. Esc stops typing."))
+	_act(entry, hood.t("Add the rank") if _naming == "" else hood.t("Save the name"), _send_rank_name)
 	if _naming == "":
-		var note: Label = phone._mono_label(hood.t("It goes at the bottom: new members get it."), 11, PhoneWindow.DIM)
-		note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		list.add_child(note)
+		_note(entry, hood.t("It goes at the bottom: new members get it."))
 	_show_name()
 
 
@@ -1568,10 +1844,6 @@ func _perm_title(perm: String) -> String:
 			return hood.t("Can remove lower ranks")
 		_:
 			return hood.t("Can promote lower ranks")
-
-
-func _yes(on: bool) -> String:
-	return hood.t("Yes") if on else hood.t("No")
 
 
 func _typing_screen() -> bool:
@@ -1665,8 +1937,8 @@ func _show_name() -> void:
 	var typing := _name_typing()
 	var box := StyleBoxFlat.new()
 	box.bg_color = Color(0, 0, 0, 0)
-	box.border_color = PhoneWindow.OUTLINE if typing else PhoneWindow.DIM
-	box.set_border_width_all(1)
+	box.border_color = PhoneWindow.FG if typing else PhoneWindow.OUTLINE
+	box.set_border_width_all(int(_Row.BORDER))
 	box.content_margin_left = 8
 	box.content_margin_right = 8
 	for entry: Dictionary in _pages:
@@ -1675,20 +1947,23 @@ func _show_name() -> void:
 			continue
 		var field: LineEdit = found
 		field.text = _draft + ("_" if typing else "")
-		if _mode == "dial":
-			field.placeholder_text = hood.t("A number or a name") if typing else hood.t("Tap here or use the keys")
-		elif _mode == "friend_add" and _friend_step == "number":
-			field.placeholder_text = hood.t("555-0142") if typing else hood.t("Tap here to type a number")
-		elif _mode == "friend_add":
-			field.placeholder_text = hood.t("Their name") if typing else hood.t("Tap here to type a name")
-		elif _mode == "rank_name":
-			field.placeholder_text = hood.t("Rank name") if typing else hood.t("Tap here to type a rank name")
-		elif _mode == "nick":
-			field.placeholder_text = hood.t("Gang nickname") if typing else hood.t("Tap here to type a nickname")
-		else:
-			field.placeholder_text = hood.t("Gang name") if typing else hood.t("Tap here to type a gang name")
+		field.caret_column = field.text.length()   # a long text shows its end
+		field.placeholder_text = _placeholder() if typing else String(hood.t("Tap to type"))
 		for state: String in ["normal", "read_only", "focus"]:
 			field.add_theme_stylebox_override(state, box)
+
+
+func _placeholder() -> String:
+	match _mode:
+		"dial":
+			return hood.t("A number or a name")
+		"friend_add":
+			return "555-0142" if _friend_step == "number" else String(hood.t("Their name"))
+		"rank_name":
+			return hood.t("Rank name")
+		"nick":
+			return hood.t("Gang nickname")
+	return hood.t("Gang name")
 
 
 ## The gang name is typed: on to the nickname screen (the server starts the gang from there, with both).
@@ -1721,59 +1996,46 @@ func _online_members() -> int:
 # ------------------------------------------------------------------ players
 
 func _fill_players(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var list: VBoxContainer = entry["list"]
 	if _people.is_empty():
-		list.add_child(_dim(ui, hood.t("Nobody else is in town.")))
+		_note(entry, hood.t("Nobody else is in town."))
 		return
 	var mine := _my_gang_id()
 	for row: Dictionary in _people:
-		var peer := int(row.get("peer", 0))
+		var open := _open_player.bind(int(row.get("peer", 0)))
 		if not bool(row.get("known", false)):
-			list.add_child(_Row.make(ui, &"person", "???", hood.t("You have not met yet"), hood.t("STRANGER"),
-				CHIP_GREY, _open_player.bind(peer)))
+			_line(entry, "???", hood.t("Stranger"), CHIP_GREY, open)
 			continue
 		var gang_id := String(row.get("gang", ""))
-		var chip: String = hood.t("ONLINE")
-		var colour := CHIP_WHITE
+		var value: String = hood.t("No gang")
+		var colour := CHIP_GREY
 		if gang_id != "" and gang_id == mine:
-			chip = hood.t("YOUR GANG")
+			value = hood.t("Your gang")
 			colour = CHIP_GOOD
 		elif gang_id != "":
-			chip = hood.t("GANG")
+			value = _gang_name(gang_id)
 			colour = CHIP_RANGE
-		list.add_child(_Row.make(ui, &"person", String(row.get("name", "")),
-			_gang_name(gang_id) if gang_id != "" else hood.t("No gang"), chip, colour, _open_player.bind(peer)))
+		_line(entry, String(row.get("name", "")), value, colour, open)
 
 
 func _fill_player(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var phone = ui.phone
-	var list: VBoxContainer = entry["list"]
 	var row := _person(_peer)
 	if row.is_empty():
 		_status = hood.t("They left town.")
 		_mode = "players"
 		_fill_players(entry)
 		return
-	var known := bool(row.get("known", false))
-	var name := String(row.get("name", "")) if known else "???"
 	var gang_id := String(row.get("gang", ""))
-	_file_head(phone, list, name)
-	if known:
-		list.add_child(phone._make_id_line(hood.t("Gang"), _gang_name(gang_id) if gang_id != "" else hood.t("None")))
-		_text_button(ui, list, name)
-		_call_button(ui, list, name)
+	if bool(row.get("known", false)):
+		var name := String(row.get("name", ""))
+		var phone = entry["ui"].phone
+		_line(entry, hood.t("Gang"), _gang_name(gang_id) if gang_id != "" else hood.t("None"))
+		# the server resolves the name like a text (people you know)
+		_reach(entry, func() -> void: _call_number(name), func(texts) -> void: texts.open_thread(phone, name))
 	else:
-		list.add_child(phone._make_id_line(hood.t("Met"), hood.t("Not yet")))
-		var note: Label = phone._mono_label(hood.t("Shake hands to learn their name."), 11, PhoneWindow.DIM)
-		note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		list.add_child(note)
+		_note(entry, hood.t("Shake hands to learn their name."))
 	if _can("invite") and gang_id == "" and not (_gang.get("gang", {}) as Dictionary).is_empty():
-		var peer := _peer
-		list.add_child(ui.button(hood.t("Invite to %s") % String((_gang.get("gang", {}) as Dictionary).get("name", "")),
-			_ask.bind({"op": "invite", "peer": peer})))
+		_act(entry, hood.t("Invite to %s") % String((_gang.get("gang", {}) as Dictionary).get("name", "")),
+			_ask.bind({"op": "invite", "peer": _peer}))
 
 
 func _open_players() -> void:
@@ -1831,57 +2093,16 @@ func _texts():
 	return texts if is_instance_valid(texts) else null
 
 
-func _text_button(ui, list: VBoxContainer, name: String) -> void:
-	if name == "???":
-		return   # a stranger: no name to text
-	var texts = _texts()
-	if texts != null and texts.has_method(&"open_thread"):
-		list.add_child(ui.button(hood.t("Text %s") % name.get_slice(" ", 0), func() -> void:
-			_came_from(true)
-			texts.open_thread(ui.phone, name)))
-
-
-## CALL in a player's file: views/calls.gd (`Engine.get_meta(&"hood_rp_calls")`), only while calls are on. The server
-## resolves the name like a text (people you know).
-func _call_button(ui, list: VBoxContainer, name: String) -> void:
-	if name == "???" or not Engine.has_meta(&"hood_rp_calls"):
-		return
-	var calls = Engine.get_meta(&"hood_rp_calls")
-	if not is_instance_valid(calls) or not calls.has_method(&"dial") or not bool(calls.call(&"available")):
-		return
-	list.add_child(ui.button(hood.t("Call %s") % name.get_slice(" ", 0), func() -> void: calls.dial(name)))
-
-
 ## Destructive actions take two taps.
-func _confirmed(action: String) -> bool:
+func _confirmed(action: String, text := "") -> bool:
 	if _confirm == action:
 		_confirm = ""
 		return true
 	_confirm = action
-	_status = hood.t("Tap again to confirm.")
+	_status = text if text != "" else String(hood.t("Tap again to confirm."))
 	_refresh(true)
 	return false
 
 
 func _confirm_label(action: String, text: String) -> String:
 	return hood.t("Tap again: %s") % text if _confirm == action else text
-
-
-## A contact file's head, as phone_window.gd `_make_dossier`: the name in capitals, then a rule.
-func _file_head(phone, list: VBoxContainer, text: String) -> void:
-	var name_l: Label = phone._mono_label(text.to_upper(), 16, PhoneWindow.FG)
-	name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	name_l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	list.add_child(name_l)
-	var rule := ColorRect.new()
-	rule.color = PhoneWindow.OUTLINE
-	rule.custom_minimum_size = Vector2(0, 1)
-	list.add_child(rule)
-
-
-func _dim(ui, text: String) -> Control:
-	var l: Label = ui.phone._mono_label(text, 14, PhoneWindow.DIM)
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	return ui.phone._padded(l, 4, 8, 4, 4)

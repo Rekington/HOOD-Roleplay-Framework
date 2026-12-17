@@ -1,7 +1,7 @@
 {
 	"id": "hood_rp",
 	"name": "HOOD RP",
-	"version": "0.2.108",
+	"version": "0.2.109",
 	"author": "Rekington",
 	"description": "Client side of the HOOD RP framework. Works only on dedicated servers running HOOD RP Server: your RP character and ID card, leased flats and garages, your vault.",
 	"entry": "main.gd",
@@ -167,6 +167,12 @@
 			"desc": "HOOD RP car keys: a plated car's plate in the look prompt's detail line, and [L] Lock / Unlock car for a key holder"
 		},
 		{
+			"script": "res://scripts/ui/compass_catalog.gd",
+			"func": "owned_car_marks",
+			"prepend_file": "patches/car_pins.gd",
+			"desc": "HOOD RP car pins: the map and compass pin only the cars you bought, at their last known place (parts/car_pins.gd); no pin or buyer's name for anyone else's car"
+		},
+		{
 			"script": "res://scripts/autoload/ui_manager.gd",
 			"func": "toggle_phone",
 			"prepend_file": "patches/phones_toggle_gate.gd",
@@ -193,8 +199,21 @@
 		{
 			"script": "res://scripts/autoload/ui_manager.gd",
 			"func": "toast",
+			"prepend_file": "patches/chat_notes.gd",
+			"desc": "HOOD RP notifications in the chat: every pop up is also a quiet line in this player's own chat (parts/alerts.gd); nothing is sent"
+		},
+		{
+			"script": "res://scripts/ui/hud_chat.gd",
+			"find": "const MAX_LINES := 48",
+			"replace": "const MAX_LINES := 78",
+			"optional": true,
+			"desc": "HOOD RP notifications in the chat: room for 30 notification lines on top of the game's 48, so they never push talk out"
+		},
+		{
+			"script": "res://scripts/autoload/ui_manager.gd",
+			"func": "toast",
 			"prepend_file": "patches/build_prompt_lease.gd",
-			"desc": "HOOD RP leases: pressing B outside your own place says Rent a place in the Leases app (Q) instead of the vanilla build mode refusal"
+			"desc": "HOOD RP leases: pressing B outside your own place says Rent a place in the Leases app (the phone key, M by default) instead of the vanilla build mode refusal"
 		},
 		{
 			"script": "res://scripts/autoload/ui_manager.gd",
@@ -347,6 +366,19 @@
 			"desc": "HOOD RP printers: no green dollar pop up and no printing sound from money printers on an RP server"
 		},
 		{
+			"script": "res://scripts/props/crafting_table.gd",
+			"append_file": "patches/blueprints_bench_list.gd",
+			"optional": true,
+			"desc": "HOOD RP blueprints: helper that takes blueprint goods off a recipe list (views/blueprints.gd)"
+		},
+		{
+			"script": "res://scripts/props/crafting_table.gd",
+			"find": "var all := ItemDB.recipes_for_station(station_id, tier)",
+			"replace": "var all := __hood_rp_blueprint_list(ItemDB.recipes_for_station(station_id, tier))",
+			"optional": true,
+			"desc": "HOOD RP blueprints: the bench's own list goes through the helper above"
+		},
+		{
 			"script": "res://scripts/props/money_printer_catalog.gd",
 			"func": "is_printer",
 			"prepend_file": "patches/miners_is_printer.gd",
@@ -366,6 +398,62 @@
 			"prepend_file": "patches/miners_cash_total.gd",
 			"optional": true,
 			"desc": "HOOD RP crypto: a crypto miner's coins never show as rack cash"
+		},
+		{
+			"script": "res://scripts/autoload/game_state.gd",
+			"func": "funds_for",
+			"prepend_file": "patches/wallet_funds.gd",
+			"optional": true,
+			"desc": "HOOD RP crypto: the shop windows count a switched on crypto wallet (parts/crypto_wallets.gd)"
+		},
+		{
+			"script": "res://scripts/autoload/game_state.gd",
+			"func": "pay_split",
+			"prepend_file": "patches/wallet_split.gd",
+			"optional": true,
+			"desc": "HOOD RP crypto: the shop windows check the price against the wallet (parts/crypto_wallets.gd)"
+		},
+		{
+			"script": "res://scripts/autoload/game_state.gd",
+			"func": "pay_refusal",
+			"prepend_file": "patches/wallet_refusal.gd",
+			"optional": true,
+			"desc": "HOOD RP crypto: a short wallet says so (parts/crypto_wallets.gd)"
+		},
+		{
+			"script": "res://scripts/autoload/game_state.gd",
+			"func": "cash_only_short",
+			"prepend_file": "patches/wallet_cash_only.gd",
+			"optional": true,
+			"desc": "HOOD RP crypto: a wallet is never Cash only (parts/crypto_wallets.gd)"
+		},
+		{
+			"script": "res://scripts/autoload/game_state.gd",
+			"func": "pay_split_text",
+			"prepend_file": "patches/wallet_split_text.gd",
+			"optional": true,
+			"desc": "HOOD RP crypto: the price reads as coins, not card (parts/crypto_wallets.gd)"
+		},
+		{
+			"script": "res://scripts/ui/pay_line.gd",
+			"func": "show_for",
+			"prepend_file": "patches/wallet_pay_line.gd",
+			"optional": true,
+			"desc": "HOOD RP crypto: the pay line names the wallet that pays (parts/crypto_wallets.gd)"
+		},
+		{
+			"script": "res://scripts/ui/inventory_window.gd",
+			"func": "_on_slot_double_clicked",
+			"prepend_file": "patches/wallet_double_click.gd",
+			"optional": true,
+			"desc": "HOOD RP crypto: double-clicking a wallet opens it (parts/crypto_wallets.gd)"
+		},
+		{
+			"script": "res://scripts/ui/inventory_window.gd",
+			"func": "_on_slot_double_clicked",
+			"prepend_file": "patches/newspaper_double_click.gd",
+			"optional": true,
+			"desc": "HOOD RP newspaper: double-clicking a Herald opens it (views/newspaper.gd)"
 		},
 		{
 			"script": "res://scripts/props/money_printer.gd",
@@ -414,7 +502,7 @@
 			"func": "prompt_text",
 			"prepend_file": "patches/miners_prompt.gd",
 			"optional": true,
-			"desc": "HOOD RP crypto: a crypto miner's look prompt names the coin key (Press [C] to change coin mining) with the game's keycap"
+			"desc": "HOOD RP crypto: a crypto miner's look prompt names the coin key ([alt_use_item] Change coin) with the game's keycap"
 		},
 		{
 			"script": "res://scripts/npc/npc.gd",
@@ -461,9 +549,37 @@
 		{
 			"script": "res://scripts/npc/npc.gd",
 			"func": "price_of",
+			"prepend_file": "patches/black_price.gd",
+			"optional": true,
+			"desc": "HOOD RP: the underground dealer charges and shows the RP street prices (hood_rp_server modules/gun_markets.gd hook black_price on the server, views/gun_shops.gd on a client); this prepend runs on the server too. Missing, he sells nothing"
+		},
+		{
+			"script": "res://scripts/npc/npc.gd",
+			"func": "price_of",
 			"prepend_file": "patches/clothing_price.gd",
 			"optional": true,
 			"desc": "HOOD RP: the clothing and pawn shops charge and show the RP clothing price (hood_rp_server modules/clothing_prices.gd hook clothing_price on the server, shared clothing_prices on a client); this prepend runs on the server too"
+		},
+		{
+			"script": "res://scripts/npc/npc.gd",
+			"func": "shop_stock",
+			"prepend_file": "patches/clothing_stock.gd",
+			"optional": true,
+			"desc": "HOOD RP: the clothing shop does not sell masks (hook clothing_not_sold on the server, shared clothing_prices on a client); this prepend runs on the server too"
+		},
+		{
+			"script": "res://scripts/npc/npc.gd",
+			"func": "shop_stock",
+			"prepend_file": "patches/furniture_stock.gd",
+			"optional": true,
+			"desc": "HOOD RP: the furniture store also sells the Hearth home computer (hook furniture_stock on the server, shared furniture_stock on a client); this prepend runs on the server too. Missing, nobody sells it"
+		},
+		{
+			"script": "res://scripts/stores/store_shelf.gd",
+			"func": "_tier_locked",
+			"prepend_file": "patches/clothing_shelf.gd",
+			"optional": true,
+			"desc": "HOOD RP: a store shelf gives no robber mask, its spot stays empty; this prepend runs on the server too"
 		},
 		{
 			"script": "res://scripts/gameplay/skate_controller.gd",
@@ -514,6 +630,102 @@
 			"replace": "_box.setup(get_meta(&\"hood_rp_sheet_px0\", sheet_pixel_size),",
 			"optional": true,
 			"desc": "HOOD RP sixth column: the storage sheet beside the pockets keeps the game's own size"
+		},
+		{
+			"script": "res://scripts/autoload/stores.gd",
+			"append_file": "patches/business_stores_helpers.gd",
+			"optional": true,
+			"desc": "HOOD RP businesses: what a unit costs in a shop a player runs; this runs on the server too"
+		},
+		{
+			"script": "res://scripts/autoload/stores.gd",
+			"func": "checkout_total",
+			"prepend_file": "patches/business_total.gd",
+			"optional": true,
+			"desc": "HOOD RP businesses: Buy Items shows the owner's prices; this runs on the server too"
+		},
+		{
+			"script": "res://scripts/stores/store_shelf.gd",
+			"func": "unpaid_tag",
+			"prepend_file": "patches/business_shelf_tag.gd",
+			"optional": true,
+			"desc": "HOOD RP businesses: everybody pays in a shop a player owns; this runs on the server too (missing there, modules/businesses.gd stays closed)"
+		},
+		{
+			"script": "res://scripts/stores/store_shelf.gd",
+			"func": "price_of",
+			"prepend_file": "patches/business_shelf_price.gd",
+			"optional": true,
+			"desc": "HOOD RP businesses: a shelf shows the owner's price"
+		},
+		{
+			"script": "res://scripts/world/apartment_zone.gd",
+			"func": "allows_player",
+			"prepend_file": "patches/business_no_rebuild.gd",
+			"optional": true,
+			"desc": "HOOD RP businesses: nobody builds in or takes down a shop; this runs on the server too (missing there, modules/businesses.gd stays closed)"
+		},
+		{
+			"script": "res://scripts/stores/store_build_controller.gd",
+			"func": "_resolve_shop",
+			"prepend_file": "patches/business_no_customize.gd",
+			"optional": true,
+			"desc": "HOOD RP businesses: B does not open Customize store"
+		},
+		{
+			"script": "res://scripts/props/store_computer.gd",
+			"func": "activate_local",
+			"prepend_file": "patches/business_computer.gd",
+			"optional": true,
+			"desc": "HOOD RP businesses: the shop's computer opens the phone on that shop"
+		},
+		{
+			"script": "res://scripts/props/store_computer.gd",
+			"func": "_prompt",
+			"prepend_file": "patches/business_computer_prompt.gd",
+			"optional": true,
+			"desc": "HOOD RP businesses: the shop computer's prompt"
+		},
+		{
+			"script": "res://scripts/props/item_pickup.gd",
+			"find": "GameState.format_money(StoreCatalog.unit_price(item_id) * count)",
+			"replace": "GameState.format_money((int(Stores.call(&\"__hood_rp_unit_price\", StringName(unpaid), item_id)) if Stores.has_method(&\"__hood_rp_unit_price\") else StoreCatalog.unit_price(item_id)) * count)",
+			"optional": true,
+			"desc": "HOOD RP businesses: goods in the hands show the owner's price"
+		},
+		{
+			"script": "res://scripts/props/casino/roulette_table.gd",
+			"append_file": "patches/roulette_lines.gd",
+			"optional": true,
+			"desc": "HOOD RP roulette: room for bets on the felt's lines (splits, streets, corners, six lines and the zero bets, by SirWiseKnight); empty until a server with the switch on fills it; it runs on the server too"
+		},
+		{
+			"script": "res://scripts/props/casino/roulette_table.gd",
+			"func": "zone_at_local",
+			"prepend_file": "patches/roulette_at.gd",
+			"optional": true,
+			"desc": "HOOD RP roulette: a line under the cursor comes before the numbers it lies on"
+		},
+		{
+			"script": "res://scripts/props/casino/roulette_table.gd",
+			"func": "zone_name",
+			"prepend_file": "patches/roulette_name.gd",
+			"optional": true,
+			"desc": "HOOD RP roulette: line bets have names"
+		},
+		{
+			"script": "res://scripts/props/casino/roulette_table.gd",
+			"func": "zone_pays",
+			"prepend_file": "patches/roulette_pays.gd",
+			"optional": true,
+			"desc": "HOOD RP roulette: what a line bet pays"
+		},
+		{
+			"script": "res://scripts/props/casino/roulette_table.gd",
+			"func": "zone_wins",
+			"prepend_file": "patches/roulette_wins.gd",
+			"optional": true,
+			"desc": "HOOD RP roulette: which numbers a line bet wins on"
 		}
 	]
 }

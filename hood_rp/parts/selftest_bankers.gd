@@ -50,17 +50,17 @@ var _before_vault := Vector3.INF
 ## J22: rpb_case (STORE A CASE) after the vault, shown always (with cargo_cases off it says so).
 const BANK_ROOT := ["rpb_withdraw", "rpb_deposit", "rpb_vault", "rpb_case", "rpb_licences", "rpb_shares", "rpb_phones", "rpb_cards",
 	"leave"]
-const LUCKY_ROOT := ["rpl_stash_info", "rpl_show_vault", "rpl_crypto", "rpl_investments", "leave"]
+const LUCKY_ROOT := ["rpl_stash_info", "rpl_show_vault", "rpl_crypto", "rpl_investments", "rpl_plates", "rpl_blueprints", "leave"]
 ## J62 command words: the first buttons' labels, in order (Leave is the game's own).
 const BANK_LABELS := ["WITHDRAW", "DEPOSIT", "VAULT INFORMATION", "STORE A CASE", "LICENCES", "STOCKS AND SHARES", "PHONE SERVICES",
 	"BANK CARD", "Leave"]
-const LUCKY_LABELS := ["INFO: STASH", "OPEN THE STASH", "CRYPTO", "INVESTMENTS", "Leave"]
+const LUCKY_LABELS := ["INFO: STASH", "OPEN THE STASH", "CRYPTO", "INVESTMENTS", "FAKE PLATES", "BLUEPRINTS", "Leave"]
 ## Words that send the player to the phone instead of the banker doing it (J62: never in a line or a label).
 const PHONE_WORDS := ["on your phone", "open the app", "app on your"]
 ## hood_rp_server data/banker_lines.gd ILLEGAL_WORDS: never in a bank line.
 const ILLEGAL_WORDS := ["stash", "crypto", "coin", "kastel", "gang", "illegal", "lucky", "downstairs", "bet "]
-const BANK_ACTIONS := ["vault", "deposit", "withdraw", "shares", "licences", "phone_buy", "case_store", "card_pin"]
-const LUCKY_ACTIONS := ["stash", "kastel_crypto", "kastel_stocks"]
+const BANK_ACTIONS := ["vault", "deposit", "withdraw", "shares", "licences", "phone_buy", "case_store", "card_pin", "loan"]
+const LUCKY_ACTIONS := ["stash", "kastel_crypto", "kastel_stocks", "wallets", "fake_plate", "blueprints", "usb_look", "usb_sell"]
 ## J64: the cashier's coin talk: option id, the coin's name, and what a line must never say.
 const COIN_ASKS := {"rpl_ask_kastelkoin": "KastelKoin", "rpl_ask_harbourium": "Harbourium", "rpl_ask_chromecoin": "ChromeCoin"}
 const CERTAIN_WORDS := ["guarantee", "sure thing", "can't lose", "cannot lose", "for certain", "definitely will"]
@@ -138,9 +138,12 @@ func _check_options() -> Dictionary:
 	if _police():
 		want_lucky.erase("rpl_crypto")
 		want_lucky.erase("rpl_investments")
+		want_lucky.erase("rpl_plates")
+		want_lucky.erase("rpl_blueprints")
 	var problems: Array[String] = []
-	if _root_ids(bank) != BANK_ROOT:
-		problems.append("bank buttons %s, expected %s" % [_root_ids(bank), BANK_ROOT])
+	var want_bank := _with_loan(BANK_ROOT, "rpb_loan")
+	if _root_ids(bank) != want_bank:
+		problems.append("bank buttons %s, expected %s" % [_root_ids(bank), want_bank])
 	if _root_ids(lucky) != want_lucky:
 		problems.append("Lucky 14 buttons %s, expected %s" % [_root_ids(lucky), want_lucky])
 	for t: Dictionary in [bank, lucky]:
@@ -151,8 +154,16 @@ func _check_options() -> Dictionary:
 					problems.append("%s offers %s, which is not in its tree" % [id, next])
 	if not problems.is_empty():
 		return _fail("; ".join(problems), data)
-	return _pass("bank: %d buttons, Lucky 14: %d buttons; every next option exists" % [BANK_ROOT.size(),
+	return _pass("bank: %d buttons, Lucky 14: %d buttons; every next option exists" % [want_bank.size(),
 		want_lucky.size()], data)
+
+
+## J52: BANK LOAN stands after STOCKS AND SHARES while `credit` is on.
+func _with_loan(root: Array, loan: String) -> Array:
+	var out := root.duplicate()
+	if net.feature_on("credit"):
+		out.insert(6, loan)
+	return out
 
 
 func _check_legal_clean() -> Dictionary:
@@ -201,10 +212,13 @@ func _check_command_words() -> Dictionary:
 	if police:
 		want_lucky.erase("CRYPTO")
 		want_lucky.erase("INVESTMENTS")
+		want_lucky.erase("FAKE PLATES")
+		want_lucky.erase("BLUEPRINTS")
 	var data := {"bank": _root_labels(bank), "lucky14": _root_labels(lucky)}
 	var problems: Array[String] = []
-	if _root_labels(bank) != BANK_LABELS:
-		problems.append("bank buttons read %s, expected %s" % [_root_labels(bank), BANK_LABELS])
+	var want_bank := _with_loan(BANK_LABELS, "BANK LOAN")
+	if _root_labels(bank) != want_bank:
+		problems.append("bank buttons read %s, expected %s" % [_root_labels(bank), want_bank])
 	if _root_labels(lucky) != want_lucky:
 		problems.append("Lucky 14 buttons read %s, expected %s" % [_root_labels(lucky), want_lucky])
 	for t: Dictionary in [bank, lucky]:
@@ -247,7 +261,7 @@ func _check_command_words() -> Dictionary:
 	if not problems.is_empty():
 		data["problems"] = problems
 		return _fail("; ".join(problems), data)
-	return _pass("bank: %s; Lucky 14: %s; no line sends you to the phone" % [", ".join(BANK_LABELS),
+	return _pass("bank: %s; Lucky 14: %s; no line sends you to the phone" % [", ".join(want_bank),
 		", ".join(want_lucky)], data)
 
 
@@ -283,7 +297,8 @@ func _check_crypto_talk() -> Dictionary:
 			for other: String in COIN_ASKS.values():
 				if other != name and line.contains(other):
 					problems.append("%s: the line names %s: %s" % [id, other, line.left(70)])
-			if not line.contains("$"):
+			var crashed := line.contains("crash") or line.contains("went under")   # those lines carry no price
+			if not line.contains("$") and not crashed:
 				problems.append("%s: no live price in the line: %s" % [id, line.left(70)])
 			for w: String in CERTAIN_WORDS:
 				if line.to_lower().contains(w):

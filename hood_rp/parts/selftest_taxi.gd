@@ -8,8 +8,8 @@ extends Node
 ## (a listing, a call) is undone at once.
 ##
 ## What a headless tester can't do, so it isn't checked here:
-## - Going on duty for real: the server wants the driver's seat of a taxi (or their own car for ride-share), and the
-##   tester has no car. So the listing itself, its price level once listed (x1 / x1.5 / x2 on the meter), a price
+## - Going on duty for real: the server wants the driver's seat of a taxi (or of their own car with the tick box on),
+##   and the tester has no car. So the listing itself, its price level once listed (x1 / x1.5 / x2 on the meter), a price
 ##   above the Cabbie level ("You can list at ... up to level n", checked after the car), the NPC duty fares and the
 ##   out-of-car grace are not reached. cabbie_duty_refused checks them only if the tester does sit in a taxi.
 ## - Anything with a second player: rows in the caller's driver list, ringing a named driver, and that driver's call
@@ -25,8 +25,12 @@ extends Node
 ##                              missing (careers), 3 with job_levels off.
 ##   cabbie_free_rides          free_rides is true exactly when the character has under 2 hours of playtime
 ##                              (statistics; false with statistics off).
-##   cabbie_duty_refused        duty {mode: duty, price: 3} and ride-share without a car are refused with a reason
-##                              (taxi.refused alert = duty_why / share_why) and leave the tester unlisted.
+##   cabbie_duty_refused        duty {mode: duty, price: 3} without a car is refused with a reason (taxi.refused alert
+##                              = duty_why) and leaves the tester unlisted.
+##   cabbie_own_box             the tick box "use my own vehicle": taxi_state own {on, can, why, line}; under Cabbie
+##                              level 2 a tick is refused with the reason, from level 2 it is kept, then put back.
+##   cabbie_own_rule            the server's own scratch checks of the rule at Cabbie levels 1, 2 and 3, of the kept
+##                              tick and of the vans (taxi_selftest -> taxi_selftest_result).
 ##   cabbie_driver_list         the caller's list: rows have peer, name, level, price, metres, busy; never ourselves;
 ##                              drivers (free) = the rows that are not busy.
 ##   cabbie_direct_call_refused a call to a named driver who isn't listed (our own peer) is refused with "isn't taking
@@ -37,19 +41,21 @@ extends Node
 ##                              with no car is refused with a taxi.refused alert (or lists, then is switched off).
 ##   cabbie_per_fare            J5b: taxi_state per_fare matches one_duty (duty fares pay on the spot, no end of shift
 ##                              collect); earned_shift is never negative.
-##   cabbie_officer_refused     officer mode: on police duty, taxi duty and ride-share are refused for the duty.
+##   cabbie_officer_refused     officer mode: on police duty, taxi duty is refused for the duty.
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
 const CHECKS := ["cabbie_state", "cabbie_max_price", "cabbie_free_rides", "cabbie_duty_refused",
-	"cabbie_driver_list", "cabbie_direct_call_refused", "cabbie_no_wage", "cabbie_officer_refused", "cabbie_one_duty", "cabbie_per_fare"]
+	"cabbie_driver_list", "cabbie_direct_call_refused", "cabbie_no_wage", "cabbie_officer_refused", "cabbie_one_duty", "cabbie_per_fare",
+	"cabbie_own_box", "cabbie_own_rule"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const FEATURE := "taxi"
 const GAP := 0.6                      # between requests (the server takes one of each op per 300 ms)
 const WAIT := 8.0
 const DEFAULT_PRICE_MULT := [1.0, 1.5, 2.0]
 const NEW_PLAYER_SECONDS := 2.0 * 3600.0   # taxi.gd DUTY_DEFAULTS new_player_hours
-const STATE_KEYS := ["on", "drivers", "duty", "duty_why", "share_why", "price", "max_price", "price_mult",
+const OWN_RESULTS := ["own_level_1", "own_level_2", "own_level_3", "own_kept", "own_vans"]   # taxi.gd run_selftest
+const STATE_KEYS := ["on", "drivers", "duty", "duty_why", "own", "price", "max_price", "price_mult",
 	"free_rides", "away_left", "list", "duty_job", "call", "ride", "offers"]
 const ROW_KEYS := ["peer", "name", "level", "price", "metres", "busy"]
 const POLICE_DUTY_TEXT := "Police on duty can't drive a taxi."
@@ -62,6 +68,7 @@ var _alerts: Array = []               # every taxi.* alert, in order
 var _levels: Array = []               # every job_levels answer
 var _stats: Array = []                # every stats answer
 var _police_states: Array = []        # every police_state
+var _rules: Array = []                # every taxi_selftest_result
 
 
 func setup(api, net_in: Node) -> void:
@@ -84,6 +91,9 @@ func setup(api, net_in: Node) -> void:
 	net.on("stats", func(d: Variant) -> void:
 		if d is Dictionary:
 			_stats.append((d as Dictionary).duplicate(true)))
+	net.on("taxi_selftest_result", func(d: Variant) -> void:
+		if d is Dictionary:
+			_rules.append((d as Dictionary).duplicate(true)))
 	net.on("police_state", func(d: Variant) -> void:
 		if d is Dictionary:
 			_police_states.append((d as Dictionary).duplicate(true)))
@@ -121,6 +131,10 @@ func run_check(check: String) -> Dictionary:
 			return await _check_officer()
 		"cabbie_per_fare":
 			return await _check_per_fare()
+		"cabbie_own_box":
+			return await _check_own_box()
+		"cabbie_own_rule":
+			return await _check_own_rule()
 	return _fail("unknown check " + check)
 
 
@@ -225,7 +239,7 @@ func _check_free_rides() -> Dictionary:
 	return _pass("%.1f h of playtime: free rides %s" % [playtime / 3600.0, "yes" if free else "no"], data)
 
 
-## Duty and ride-share asked for without a car. If the tester does sit in a taxi (never in a normal run), the listing
+## Duty asked for without a car. If the tester does sit in a taxi (never in a normal run), the listing
 ## is checked instead (price level kept within max_price) and switched off again.
 func _check_duty_refused() -> Dictionary:
 	var first: Dictionary = await _state()
@@ -265,21 +279,72 @@ func _check_duty_refused() -> Dictionary:
 		problems.append("price %s after a refused listing, expected 0" % st.get("price"))
 	if top < 3 and why.contains("up to level"):
 		return _pass("price level 3 refused above max_price %d: %s" % [top, why], data)
-	await _wait(GAP)
-	alerts_from = _alerts.size()
-	var share: Dictionary = await _ask({"op": "duty", "mode": "rideshare"})
-	data["rideshare"] = _brief(share)
-	var share_why := String(_alert_since(alerts_from, "taxi.refused").get("text", ""))
-	if String(share.get("duty", "")) == "rideshare":
-		await _wait(GAP)
-		await _ask({"op": "duty", "mode": ""})
-		problems.append("ride-share went on with no car of our own")
-	elif share_why == "":
-		problems.append("ride-share was not taken and no taxi.refused alert said why")
 	if not problems.is_empty():
 		return _fail("; ".join(problems), data)
-	return _pass("not in a car, so not listed (the price level is only checked once in a taxi). Duty: %s Ride-share: %s"
-		% [why, share_why], data)
+	return _pass("not in a car, so not listed (the price level is only checked once in a taxi): %s" % why, data)
+
+
+## The tick box: what taxi_state says about it, and what the server does with a tick. Put back after.
+func _check_own_box() -> Dictionary:
+	var first: Dictionary = await _state()
+	var own: Dictionary = first.get("own", {}) if first.get("own") is Dictionary else {}
+	for key: String in ["on", "can", "why", "line"]:
+		if not own.has(key):
+			return _fail("taxi_state own has no %s" % key, _brief(first))
+	if String(first.get("duty", "")) != "":
+		return _skip("the tester is on taxi duty, the box is fixed then")
+	var was := bool(own["on"])
+	var can := bool(own["can"])
+	var data := {"before": own}
+	if can != (String(own["why"]) == ""):
+		return _fail("the box can%s be ticked, but why is \"%s\"" % ["" if can else "'t", own["why"]], data)
+	await _wait(GAP)
+	var alerts_from := _alerts.size()
+	var want: bool = not was if can else true
+	var st: Dictionary = await _ask({"op": "duty", "own": want})
+	var now: Dictionary = st.get("own", {}) if st.get("own") is Dictionary else {}
+	data["after"] = now
+	var why := String(_alert_since(alerts_from, "taxi.refused").get("text", ""))
+	if not can:
+		if bool(now.get("on", true)):
+			return _fail("the box can't be ticked, but the server ticked it", data)
+		if why != String(own["why"]):
+			return _fail("a refused tick said \"%s\", expected \"%s\"" % [why, own["why"]], data)
+		return _pass("the tick is refused: %s" % why, data)
+	await _wait(GAP)
+	var back: Dictionary = await _ask({"op": "duty", "own": was})
+	var end: Dictionary = back.get("own", {}) if back.get("own") is Dictionary else {}
+	data["back"] = end
+	if now.is_empty() or bool(now.get("on", was)) != want:
+		return _fail("the server did not keep the tick", data)
+	if end.is_empty() or bool(end.get("on", want)) != was:
+		return _fail("the tick could not be put back", data)
+	return _pass("the server keeps the tick (%s), put back" % own["line"], data)
+
+
+## The rule itself at each level, on the server's scratch cars.
+func _check_own_rule() -> Dictionary:
+	var from := _rules.size()
+	net.request("taxi_selftest", {})
+	if not await _wait_for(func() -> bool: return _rules.size() > from, WAIT):
+		return _fail("no taxi_selftest_result within %d s" % int(WAIT))
+	var answer: Dictionary = _rules.back()
+	var rows: Array = answer.get("results", []) if answer.get("results") is Array else []
+	var problems: Array[String] = []
+	var seen: Array = []
+	for row: Variant in rows:
+		if not row is Dictionary:
+			continue
+		var row_name := String((row as Dictionary).get("name", ""))
+		seen.append(row_name)
+		if not bool((row as Dictionary).get("ok", false)):
+			problems.append("%s: %s" % [row_name, (row as Dictionary).get("detail", "")])
+	for want: String in OWN_RESULTS:
+		if not seen.has(want):
+			problems.append("no result %s" % want)
+	if not problems.is_empty():
+		return _fail("; ".join(problems), answer)
+	return _pass("own vehicle rule right at levels 1, 2 and 3, tick kept, vans refused", answer)
 
 
 ## J5: one GO ON DUTY. State says one_duty and a sane NPC pay ladder; "auto" with no car is refused like duty.
@@ -441,11 +506,9 @@ func _check_officer() -> Dictionary:
 		problems.append("taxi duty refused with \"%s\", expected \"%s\"" % [why, POLICE_DUTY_TEXT])
 	if String(st.get("duty_why", "")) != POLICE_DUTY_TEXT:
 		problems.append("duty_why \"%s\"" % st.get("duty_why", ""))
-	if String(st.get("share_why", "")) != POLICE_DUTY_TEXT:
-		problems.append("share_why \"%s\"" % st.get("share_why", ""))
 	if not problems.is_empty():
 		return _fail("on police duty: " + "; ".join(problems), data)
-	return _pass("on police duty, taxi duty and ride-share refused: " + why, data)
+	return _pass("on police duty, taxi duty refused: " + why, data)
 
 
 # ------------------------------------------------------------------ helpers
@@ -496,7 +559,7 @@ func _find_wage(value: Variant, path: String, found: Array) -> void:
 ## The listing fields of a taxi_state, for the report.
 func _brief(st: Dictionary) -> Dictionary:
 	var out := {}
-	for key: String in ["on", "drivers", "duty", "duty_why", "share_why", "price", "max_price", "price_mult",
+	for key: String in ["on", "drivers", "duty", "duty_why", "own", "price", "max_price", "price_mult",
 			"free_rides", "away_left", "list", "call"]:
 		if st.has(key):
 			out[key] = st[key]

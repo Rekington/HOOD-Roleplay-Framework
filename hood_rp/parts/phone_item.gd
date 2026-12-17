@@ -6,12 +6,12 @@ extends Node
 ##   the game knows them in your pockets, on the ground and in storage. Keep the fields equal to the server's.
 ## - The phone gate: while RP and `phones` are on, the phone menu opens only if you carry a phone. Two patches ask
 ##   this node through `Engine.get_meta(&"hood_rp_phone_item")`:
-##     patches/phones_toggle_gate.gd  UIManager.toggle_phone (the phone key, Q): no phone -> the Phone counter
+##     patches/phones_toggle_gate.gd  UIManager.toggle_phone (the phone key, M): no phone -> the Phone counter
 ##                                    window below instead (phone_key() returns false)
 ##     patches/phones_open_gate.gd    JuicyWindow.open for window_id "phone" (every other way in: the inventory
 ##                                    sheet, a ring, another app's hood.phone.open): refused quietly
 ##   If the phone leaves your pockets while the menu is open (dropped, stolen, snapped), the menu closes.
-## - Which phone opens (phone_pick): Q opens your own phone (the server's default). Double-clicking a phone in the
+## - Which phone opens (phone_pick): M opens your own phone (the server's default). Double-clicking a phone in the
 ##   inventory (patches/phones_double_click.gd, InventoryWindow._on_slot_double_clicked) opens that phone. A phone
 ##   that belongs to someone else (seized) opens as theirs: the server serves its texts, contacts and gang screen as
 ##   its owner's, and this node writes the owner's name top left over the game's own name labels while it is open.
@@ -143,7 +143,7 @@ func may_open_phone() -> bool:
 ## The phone key (UIManager.toggle_phone): true lets the game toggle the phone. Without a phone the Phone counter
 ## opens (or closes, on a second press) instead.
 func phone_key() -> bool:
-	# One Q press reaches toggle_phone twice in the same frame (UIManager and Player both listen); the game's own
+	# One phone key press reaches toggle_phone twice in the same frame (UIManager and Player both listen); the game's own
 	# frame check comes after this gate, so give the second call the first call's answer instead of toggling again.
 	var frame := Engine.get_process_frames()
 	if frame == _key_frame:
@@ -160,7 +160,7 @@ func _phone_key() -> bool:
 	var phone_open := phone != null and bool(phone.get(&"is_open"))
 	if carries_phone():
 		if not phone_open:
-			_pick(-1)   # Q opens your own phone; sent before the apps ask for their data, so they get its view
+			_pick(-1)   # M opens your own phone; sent before the apps ask for their data, so they get its view
 		return true
 	if phone_open:
 		return true   # let the key close it
@@ -296,7 +296,7 @@ func _on_pick(data: Variant) -> void:
 			phone.call(&"close")
 		hood.ui.toast(_fried_text(String(d.get("reason", "")), fried), 0, 8.0)
 		return
-	# Q on a phone that just lost its signal (now fried), or nothing working left: close the menu
+	# M on a phone that just lost its signal (now fried), or nothing working left: close the menu
 	if int(d.get("slot", -1)) < 0 and phone != null and bool(phone.get(&"is_open")):
 		phone.call(&"close")
 	hood.ui.toast(String(d.get("reason", "")), 2)

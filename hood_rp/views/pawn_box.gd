@@ -108,7 +108,7 @@ func _refresh() -> void:
 			rows.append(row)
 	var slots := int(_data.get("slots", COLUMNS))
 	var intro: Label = hood.ui.text(("Leave things here and I'll sell them, a few at a time, second hand. "
-		+ "The money goes to your bank. %d of %d slots in use.") % [rows.size(), slots], true)
+		+ "Collect the cash here. %d of %d slots in use.") % [rows.size(), slots], true)
 	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_box.add_child(intro)
 	var status := "Sold so far: $%d." % int(_data.get("sold_total", 0))

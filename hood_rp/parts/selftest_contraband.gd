@@ -13,8 +13,12 @@ extends Node
 ##   contraband_server       contraband_selftest: the server's own checks all pass: black_market_only (classify),
 ##                           legal_refused, kept_listings (a printer and, with crypto on, a miner always on the Black
 ##                           Market), kept_never_expires, found_kinds (a search finds printers, miners, guns and drugs
-##                           with their reward kind, and not legal goods), reward_rules (no reward for your own goods,
-##                           from police, the same goods twice, a gun serial twice or past the hourly cap).
+##                           with their reward kind, and not legal goods), whole_kit_listed (a search lists every Kit and
+##                           Disguise piece, the legal ones marked and not for seizing), reward_rules (no reward for your own goods,
+##                           from police, the same goods twice, a gun serial twice or past the hourly cap),
+##                           case_goods_found (guns, ammo and drugs in a case are finds one by one, in the hands, a trunk
+##                           and a cargo bay), case_goods_once (each is seized once, only that one), case_goods_moved
+##                           (moved or swapped between search and SEIZE).
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
@@ -23,7 +27,7 @@ const SELFTEST_ARG := "--hood-rp-selftest="
 const WAIT := 8.0
 const SIZES := ["small", "medium", "large"]
 const SERVER_CHECKS := ["black_market_only", "legal_refused", "kept_listings", "kept_never_expires", "found_kinds",
-	"reward_rules"]
+	"whole_kit_listed", "reward_rules", "case_goods_found", "case_goods_once", "case_goods_moved"]
 
 var hood
 var net: Node

@@ -3,12 +3,13 @@ extends Node
 ## Server: hood_rp_server modules/gun_markets.gd (gun_shop_locks), modules/careers.gd (shop_lock); layout in
 ## hood_rp_server data/weapon_licences.gd. The client only shows: the server refuses a sale by itself.
 ##
-## Keeps the server's last `gun_shop_locks` {ok, legal_stock, illegal_stock, legal: {item: lock}, illegal: {item: lock}}
-## (lock {reason, hint, needs}) and answers our game patches through Engine meta `hood_rp_gun_shops`:
+## Keeps the server's last `gun_shop_locks` {ok, legal_stock, illegal_stock, legal: {item: lock}, illegal: {item: lock},
+## prices: {item: dollars}} (lock {reason, hint, needs}; prices: the underground dealer's, J35) and answers our game patches through Engine meta `hood_rp_gun_shops`:
 ##   legal_stock() -> Array                 patches/gun_shop_stock.gd (npc.gd shop_stock, gun_vendor): the legal shelf
 ##   is_locked(archetype, item) -> bool     patches/gun_shop_locked.gd (npc.gd shop_locked)
 ##   lock_hint(archetype, item, fallback)   mod.json shop_window.gd: the locked row's button ("NEEDS PISTOL LICENCE")
 ##   lock_line(archetype, item) -> String   mod.json shop_window.gd: added to the row's tooltip
+##   black_price(item) -> int               patches/black_price.gd (npc.gd price_of): the RP price, 0 = the game's
 ## Asks `gun_shop_locks_get` when RP turns on and each time the game's shop window opens on a gun dealer; the server
 ## also pushes it when this player's licences change. A new answer while that window is open redraws it.
 ##
@@ -77,6 +78,14 @@ func lock_hint(archetype: StringName, item_id: StringName, fallback: String) -> 
 func lock_line(archetype: StringName, item_id: StringName) -> String:
 	var reason := String(_lock(archetype, item_id).get("reason", ""))
 	return "\n\n" + hood.t(reason) if reason != "" else ""
+
+
+## The underground dealer's price the server sent (also while gun_markets is off and careers keeps the prices).
+func black_price(item_id: StringName) -> int:
+	if net == null or not net.active:
+		return 0
+	var prices: Variant = _locks.get("prices", {})
+	return int((prices as Dictionary).get(String(item_id), 0)) if prices is Dictionary else 0
 
 
 func skate_price(item_id: StringName) -> int:

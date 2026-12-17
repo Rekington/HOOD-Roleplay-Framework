@@ -17,7 +17,8 @@ extends Node
 ##                     stay on the fried phone).
 ##   phoneitem_escape_order  after a phone is opened from the inventory the inventory is the topmost window, so the first
 ##                     Escape closes it and leaves the phone (phone_item.gd inventory_on_top). Checked on a fake stack.
-##   phoneitem_build_prompt  the build mode refusal toast (B outside your own place) is "Rent a place in the Leases app (Q)"
+##   phoneitem_build_prompt  the build mode refusal toast (B outside your own place) is "Rent a place in the Leases app (M)",
+##                           with the player's real phone key (M since 2026-12-14, was Q)
 ##                     (patches/build_prompt_lease.gd on UIManager.toast): the check sends the game's refusal text with a
 ##                     short toast and reads back what the patch showed.
 ##
@@ -185,9 +186,12 @@ func _check_build_prompt() -> Dictionary:
 	UIManager.toast("Build mode works in your own place: your flat, the garage, the crew HQ or a shop the crew owns.",
 		UIManager.ToastKind.WARN, 0.2)
 	var shown := String(Engine.get_meta(&"hood_rp_build_prompt", ""))
-	if shown != "Rent a place in the Leases app (Q)":
-		return _fail("the build mode refusal was not swapped (patches/build_prompt_lease.gd not live?): '%s'" % shown)
-	return _pass("the build mode refusal says to rent a place in the Leases app (Q)")
+	var key: InputEvent = GameConfig.action_event("toggle_phone")
+	var want := "Rent a place in the Leases app (%s)" % (GameConfig.format_event(key) if key != null else "phone")
+	if shown != want:
+		return _fail("the build mode refusal was not swapped (patches/build_prompt_lease.gd not live?): '%s', want '%s'"
+			% [shown, want])
+	return _pass("the build mode refusal says: %s" % want)
 
 
 func _pass(detail: String, data: Variant = {}) -> Dictionary:

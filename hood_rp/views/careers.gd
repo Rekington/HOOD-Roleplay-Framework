@@ -1,23 +1,24 @@
 extends Node
-## Careers and Records on the in-game phone (feature switch `careers`). Drawn like the Leases app, with the phone's
-## own list rows (phone_row.gd) and contact-file lines (phone_window.gd `_make_id_line`). The server checks
+## Careers and Records on the in-game phone (feature switch `careers`). Built from the phone kit (phone_row.gd,
+## docs/phone_kit.md): a row's state is on its right, a long licence name wraps and is never cut. The server checks
 ## everything (hood_rp_server modules/careers.gd); this only asks and shows.
 ##
 ## Careers (everyone): since v0.2.104 a section of the Services app (views/stats.gd), not an app of its own. Services
 ## gives it a box with `embed(box, ui)`, opens it with `open_careers()` and steps Back through `careers_back()`.
 ##   1. Your career: your record in one row, your free licence point (a new character's first level 1 licence costs
-##      nothing: FREE chips), then one row per legal job with the licence you hold and the next one.
-##   2. One job: its three licences: HELD, SUSPENDED (a felony), the price (green if your cash covers it), LOCKED or
-##      BLOCKED, each with why.
+##      nothing), then one row per legal job with the licence you hold and the next one's state.
+##   2. One job: its three licences by their full name: Held, Suspended (a felony), the price (green if your cash covers
+##      it), Locked or Blocked, each with why.
 ##   3. One licence: what it is, the price, your cash, and Buy.
 ## Records (`hood_rp_records`, police only; the server says who with `records_access`):
 ##   1. Search: a text box (a LineEdit styled like the phone, for its look only) with live suggestions from the
 ##      server: players near you first, then online, then everyone. Empty: the players around you.
-##   2. A record: ID card fields, licences, felonies, warrants, tickets, arrests, and the latest entries.
-##   3. Revoke (2026-12-09, switch `licence_revoke`): when the server's `revoke` block says this officer may, a REVOKE
-##      button under the licences; then a reason (presets, or typed in the same box as the search), then a confirm.
-## Licence pricing per job (switch `licence_scaling`): a job row says "2nd job x2", a licence file shows the base
-## price and what your Nth job pays. A revoked licence shows REVOKED with the date it ends.
+##   2. A record: open warrants and the ID card, then a button per part of the file (PARTS: felonies, licences,
+##      registered guns, latest entries), each a screen of its own.
+##   3. Revoke (2026-12-09, switch `licence_revoke`): when the server's `revoke` block says this officer may, a Revoke
+##      button per job under the licences; then a reason (presets, or typed in the same box as the search), then a confirm.
+## Licence pricing per job (switch `licence_scaling`): a job row says "2nd job x2", a licence's page shows the base
+## price and what your Nth job pays. A revoked licence shows Revoked with the date it ends.
 ## Back steps out one screen (loader api/phone.gd `on_back`).
 ##
 ## Typing: tap the search box. Keys come from parts/phone_keys.gd (see why there), the real keyboard, and go to
@@ -32,25 +33,23 @@ const MOD := "hood_rp"
 const CAREERS_ID := "hood_rp_careers"
 const RECORDS_ID := "hood_rp_records"
 const FEATURE := "careers"
-## Job names and glyphs (phone GlyphIcon names). A job not listed shows its id and JOB_FALLBACK_GLYPH.
+## Job names. A job not listed shows its id.
 const JOBS := {
-	"courier": {"name": "Courier", "glyph": &"truck"},
-	"scrap": {"name": "Maintenance", "glyph": &"wrench"},
-	"trash": {"name": "Trash Collector", "glyph": &"trash"},
-	"locksmith": {"name": "Locksmith", "glyph": &"lock"},
-	"taxi": {"name": "Cabbie", "glyph": &"taxi"},
+	"courier": "Courier",
+	"scrap": "Maintenance",
+	"trash": "Trash Collector",
+	"locksmith": "Locksmith",
+	"taxi": "Cabbie",
 }
-const JOB_FALLBACK_GLYPH := &"jobs"
 ## The legal weapon licences (careers_state `weapons`: Pistol, Shotgun, Rifle, 2026-12-11), shown like a job of their
-## own under the jobs. The illegal ones (Explosives, Terror, Safecracking) are in the Dark web, never here.
+## own under the jobs. There are no illegal ones (J35).
 const WEAPONS := "weapons"
-const GUN_GLYPH := &"pistol"
-## Chips, as in the Leases app.
-const CHIP_HELD := Color(0.93, 0.92, 0.86)
-const CHIP_AFFORD := Color(0.36, 0.86, 0.46)
-const CHIP_SHORT := Color(0.86, 0.33, 0.30)
-const CHIP_PRICE := Color(0.98, 0.80, 0.16)
-const CHIP_GREY := Color(0.45, 0.45, 0.42)
+## State colours, as in the Jobs app.
+const WHITE := Color(0.93, 0.92, 0.86)
+const GREEN := Color(0.36, 0.86, 0.46)
+const RED := Color(0.86, 0.33, 0.30)
+## The parts of a record with a screen of their own: the record's key -> name.
+const PARTS := {"felonies": "Felonies", "licences": "Licences", "guns": "Registered guns", "history": "Latest"}
 ## Seconds after the last key before the search is sent, and between refreshes of the open search (distances).
 const TYPE_PAUSE := 0.25
 const SEARCH_REFRESH := 3.0
@@ -65,8 +64,8 @@ const MONTHS := ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", 
 var hood
 var net: Node
 var _Row: GDScript
-var _careers_pages: Array[Dictionary] = []   # {page, ui, list, status, title}
-var _records_pages: Array[Dictionary] = []   # {page, ui, list, status, title, field, field_box}
+var _careers_pages: Array[Dictionary] = []   # {page, ui, list, status, pad, head}
+var _records_pages: Array[Dictionary] = []   # {page, ui, list, status, pad, head, field, field_box}
 var _icons := {}                             # app id -> [icon buttons on built phones]
 
 # careers
@@ -79,7 +78,8 @@ var _licence := ""
 # records
 var _records_on := false        # the server says this player is police
 var _r_status := ""
-var _r_mode := "search"         # "search", "record", "revoke" (picking a reason) or "confirm"
+var _r_mode := "search"         # "search", "record", "part", "revoke" (picking a reason) or "confirm"
+var _part := ""                 # the part of the record that shows, or is under the revoke (PARTS)
 var _query := ""
 var _search_in := -1.0          # seconds until the pending search is sent, < 0 = none
 var _refresh_in := SEARCH_REFRESH
@@ -122,10 +122,10 @@ func _exit_tree() -> void:
 
 # ------------------------------------------------------------------ for the Services app (views/stats.gd)
 
-## Draw the Careers screens into `box` (a column of the Services page): title, status line and list, no back hint.
+## Draw the Careers screens into `box` (a column of the Services page): header, status line and list, no back hint.
 func embed(box: VBoxContainer, ui) -> void:
-	var entry := _head(box, ui, "CAREERS")
-	entry["list"] = _Row.list(ui, box)
+	var entry := _head(box, ui, hood.t("Careers"))
+	entry["list"] = _Row.column(_Row.list(ui, box))
 	_careers_pages.append(entry)
 	_fill_careers(entry)
 
@@ -219,15 +219,21 @@ func _refresh() -> void:
 		_fill_records(entry)
 
 
-## The header every page gets: the app's title, then the white status line under it.
+## The header every page gets, and a line under it that shows only when there is something to say (_top).
 func _head(page: VBoxContainer, ui, text: String) -> Dictionary:
-	var title: Control = ui.title(text)
-	page.add_child(title)
-	var status: Label = ui.phone._mono_label("", 13, PhoneWindow.FG)
-	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	page.add_child(ui.padded(status, 10, 0, 10, 6))
-	return {"page": page, "ui": ui, "status": status, "title": title.get_child(0)}
+	var head: Control = _Row.header(text)
+	page.add_child(head)
+	var status: Label = _Row.para("", WHITE, true)
+	var pad: Control = ui.padded(status, _Row.MARGIN, 4, _Row.MARGIN, 4)
+	pad.visible = false
+	page.add_child(pad)
+	return {"page": page, "ui": ui, "status": status, "pad": pad, "head": head}
+
+
+func _top(entry: Dictionary, title: String, say: String) -> void:
+	_Row.set_header(entry["head"], title)
+	(entry["status"] as Label).text = say
+	(entry["pad"] as Control).visible = say != ""
 
 
 func _clear(list: VBoxContainer) -> void:
@@ -283,48 +289,45 @@ func _on_careers_result(data: Variant) -> void:
 func _fill_careers(entry: Dictionary) -> void:
 	var list: VBoxContainer = entry["list"]
 	_clear(list)
-	var status: Label = entry["status"]
-	(entry["title"] as Label).text = "CAREERS"
+	var title: String = hood.t("Careers")
+	var say := _c_status
 	if not net.active:
-		status.text = hood.t("Careers work on HOOD RP servers only.")
-		return
-	if not net.feature_on(FEATURE):
-		status.text = hood.t("Careers are switched off on this server.")
-		return
-	if _state.is_empty():
-		status.text = _c_status if _c_status != "" else hood.t("Asking the licence office...")
-		return
-	match _c_mode:
-		"job":
-			(entry["title"] as Label).text = _job_name(_job).to_upper()
-			status.text = _c_status if _c_status != "" else hood.t("Pick a licence.")
-			_fill_job(entry)
-		"licence":
-			status.text = _c_status if _c_status != "" else hood.t("File.")
-			_fill_licence(entry)
-		_:
-			status.text = _c_status if _c_status != "" else hood.t("Your career. Pick a job.")
-			_fill_jobs(entry)
+		say = hood.t("Careers work on HOOD RP servers only.")
+	elif not net.feature_on(FEATURE):
+		say = hood.t("Careers are switched off on this server.")
+	elif _state.is_empty():
+		if say == "":
+			say = hood.t("Asking the licence office...")
+	else:
+		if _c_mode == "licence" and _licence_info(_licence).is_empty():
+			_c_mode = "job"   # the server no longer lists it
+		match _c_mode:
+			"job":
+				title = _job_name(_job)
+				_fill_job(list)
+			"licence":
+				title = hood.t(String(_licence_info(_licence).get("title", "")))
+				_fill_licence(list)
+			_:
+				_fill_jobs(list)
+	_top(entry, title, say)
 
 
-## Screen 1: the record in one row, then one row per job.
-func _fill_jobs(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var list: VBoxContainer = entry["list"]
+## Screen 1: the record in one row, then one row per job and the weapon licences.
+func _fill_jobs(list: VBoxContainer) -> void:
 	var rec: Dictionary = _state.get("record", {})
 	var felony := bool(_state.get("felony", false))
 	var bits: PackedStringArray = []
 	for key: String in ["felonies", "warrants", "arrests", "tickets"]:
 		if int(rec.get(key, 0)) > 0:
 			bits.append("%d %s" % [int(rec[key]), hood.t(key)])
-	list.add_child(_Row.make(ui, &"person", hood.t("Your record"),
-		", ".join(bits) if not bits.is_empty() else hood.t("Nothing on file."),
-		hood.t("FELONY") if felony else hood.t("CLEAN"), CHIP_SHORT if felony else CHIP_AFFORD, Callable()))
+	list.add_child(_Row.row(hood.t("Your record"), hood.t("Felony") if felony else hood.t("Clean"),
+		RED if felony else GREEN, Callable(), ", ".join(bits)))
 	var points := int(_state.get("points", 0))
 	if points > 0:
-		list.add_child(_Row.make(ui, &"star", hood.t("Free licence point"),
-			hood.t("Your first job is on us: any level 1 licence"), "%d %s" % [points, hood.t("FREE")], CHIP_AFFORD,
-			Callable()))
+		list.add_child(_Row.row(hood.t("Free licence point"), str(points), GREEN, Callable(),
+			hood.t("Pays for any level 1 licence")))
+	list.add_child(_Row.head(hood.t("Pick a job")))
 	for job: String in _jobs():
 		var rows := _licences_of(job)
 		var held := 0
@@ -335,171 +338,126 @@ func _fill_jobs(entry: Dictionary) -> void:
 			elif next.is_empty():
 				next = info
 		var level := int(rows[0].get("job_level", 0)) if not rows.is_empty() else 0
-		var sub: String = hood.t("Licence %d of 3, job level %d") % [held, level]
+		var detail: String = hood.t("No licence yet") if held == 0 else hood.t("%s, licence %d of 3") \
+			% [String(rows[held - 1]["title"]), held]
+		detail += "\n" + hood.t("Job level %d") % level
 		var order_line := _order_line(rows)
 		if order_line != "":
-			sub += ", " + order_line
-		var chip: String = hood.t("ALL")
-		var colour := CHIP_HELD
-		if not next.is_empty():
-			match String(next["state"]):
-				"available":
-					chip = hood.t("FREE") if bool(next.get("free", false)) else _money(int(next["price"]))
-					colour = CHIP_AFFORD if bool(next.get("free", false)) or _cash() >= int(next["price"]) 							else CHIP_SHORT
-				"blocked":
-					chip = hood.t("BLOCKED")
-					colour = CHIP_SHORT
-				_:
-					chip = hood.t("LOCKED")
-					colour = CHIP_GREY
+			detail += ", " + order_line
+		var state: Array = [hood.t("All held"), WHITE] if next.is_empty() else _state_of(next)
 		if not rows.is_empty() and int(rows[0].get("until", 0)) != 0:
-			chip = hood.t("REVOKED")
-			colour = CHIP_SHORT
-			sub = hood.t("Revoked %s") % _until_text(int(rows[0]["until"]))
-		var title := _job_name(job) if held == 0 else String(rows[held - 1]["title"])
-		list.add_child(_Row.make(ui, _job_glyph(job), title, sub, chip, colour, _open_job.bind(job)))
-	_gun_row(ui, list)
+			state = [hood.t("Revoked"), RED]
+			detail = hood.t("Revoked %s") % _until_text(int(rows[0]["until"]))
+		list.add_child(_Row.row(_job_name(job), state[0], state[1], _open_job.bind(job), detail))
+	_gun_row(list)
 
 
-## The weapon licences row under the jobs: the highest held, and the next one's price (or HELD, REVOKED, BLOCKED,
-## LOCKED); it opens the three legal levels.
-func _gun_row(ui, list: VBoxContainer) -> void:
+## The weapon licences row under the jobs: the highest held, and the next one's price (or Revoked, Blocked, Locked); it
+## opens the three legal levels.
+func _gun_row(list: VBoxContainer) -> void:
 	var rows := _licences_of(WEAPONS)
 	if rows.is_empty():
 		return
 	var held := 0
-	var title: String = hood.t("Weapon licences")
+	var detail: String = hood.t("No licence yet")
 	var next := {}
 	var revoked := false
 	for info: Dictionary in rows:
 		match String(info.get("state", "")):
 			"owned":
-				held = maxi(held, int(info.get("level", 0)))
-				title = String(info.get("title", title))
+				if int(info.get("level", 0)) >= held:
+					held = int(info.get("level", 0))
+					detail = hood.t("%s, licence %d of 3") % [hood.t(String(info.get("title", ""))), held]
 			"revoked":
 				revoked = true
 			_:
 				if next.is_empty():
 					next = info
-	var sub: String = hood.t("Level %d of 3") % held
-	var chip: String = hood.t("ALL")
-	var colour := CHIP_HELD
+	var state: Array = [hood.t("All held"), WHITE]
 	if revoked:
-		chip = hood.t("REVOKED")
-		colour = CHIP_SHORT
-		sub = hood.t(String(rows[0].get("reason", "")))
+		state = [hood.t("Revoked"), RED]
+		detail = hood.t(String(rows[0].get("reason", "")))
 	elif not next.is_empty():
-		match String(next.get("state", "")):
-			"available":
-				chip = _money(int(next.get("price", 0)))
-				colour = CHIP_AFFORD if _cash() >= int(next.get("price", 0)) else CHIP_SHORT
-			"blocked":
-				chip = hood.t("BLOCKED")
-				colour = CHIP_SHORT
-				sub = hood.t(String(next.get("reason", "")))
-			_:
-				chip = hood.t("LOCKED")
-				colour = CHIP_GREY
-	list.add_child(_Row.make(ui, GUN_GLYPH, title, sub, chip, colour, _open_job.bind(WEAPONS)))
+		state = _state_of(next)
+		if String(next.get("state", "")) == "blocked":
+			detail = hood.t(String(next.get("reason", "")))
+	list.add_child(_Row.row(_job_name(WEAPONS), state[0], state[1], _open_job.bind(WEAPONS), detail))
 
 
-## Screen 2: the three licences of one job.
-func _fill_job(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var list: VBoxContainer = entry["list"]
+## What the right side of a licence's row says, and its colour: [text, colour].
+func _state_of(info: Dictionary) -> Array:
+	match String(info.get("state", "")):
+		"owned":
+			return [hood.t("Held"), WHITE]
+		"suspended":
+			return [hood.t("Suspended"), RED]
+		"revoked":
+			return [hood.t("Revoked"), RED]
+		"blocked":
+			return [hood.t("Blocked"), RED]
+		"available":
+			if bool(info.get("free", false)):
+				return [hood.t("Free"), GREEN]
+			var price := int(info.get("price", 0))
+			return [_money(price), GREEN if _cash() >= price else RED]
+	return [hood.t("Locked"), PhoneWindow.DIM]
+
+
+## Screen 2: the three licences of one job, each with its full name.
+func _fill_job(list: VBoxContainer) -> void:
 	for info: Dictionary in _licences_of(_job):
-		var chip := ""
-		var colour := CHIP_GREY
 		var press := Callable()
-		var sub := String(info.get("reason", ""))
-		match String(info["state"]):
-			"owned":
-				chip = hood.t("HELD")
-				colour = CHIP_HELD
-			"suspended":
-				chip = hood.t("SUSPENDED")
-				colour = CHIP_SHORT
-			"revoked":
-				chip = hood.t("REVOKED")
-				colour = CHIP_SHORT
-			"available":
-				var free := bool(info.get("free", false))
-				chip = hood.t("FREE") if free else _money(int(info["price"]))
-				colour = CHIP_AFFORD if free or _cash() >= int(info["price"]) else CHIP_SHORT
-				sub = hood.t("Free with your licence point") if free else _price_line(info) if _scaled(info) 						else hood.t("Licence for level %d") % int(info["level"])
-				if info.has("line"):   # a weapon licence: what it lets you buy
-					sub = String(info.get("reason", ""))
-				press = _open_licence.bind(String(info["id"]))
-			"blocked":
-				chip = hood.t("BLOCKED")
-				colour = CHIP_SHORT
-			_:
-				chip = hood.t("LOCKED")
-		list.add_child(_Row.make(ui, _job_glyph(_job), String(info["title"]), hood.t(sub), chip, colour, press))
+		var detail := String(info.get("reason", ""))
+		if String(info["state"]) == "available":
+			press = _open_licence.bind(String(info["id"]))
+			if not info.has("line"):   # a weapon licence's reason says what it lets you buy
+				detail = hood.t("Free with your licence point") if bool(info.get("free", false)) else _price_line(info) \
+					if _scaled(info) else hood.t("Licence for level %d") % int(info["level"])
+		var state: Array = _state_of(info)
+		list.add_child(_Row.row(hood.t(String(info["title"])), state[0], state[1], press, hood.t(detail)))
 
 
-## Screen 3: one licence, laid out like the phone's contact file, with Buy.
-func _fill_licence(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var phone = ui.phone
-	var list: VBoxContainer = entry["list"]
+## Screen 3: one licence, with Buy. Its name is the header.
+func _fill_licence(list: VBoxContainer) -> void:
 	var info := _licence_info(_licence)
-	if info.is_empty():
-		_c_mode = "job"
-		_fill_job(entry)
-		return
 	if info.has("line"):
-		_fill_gun(entry, info)
+		_fill_gun(list, info)
 		return
-	_file_title(phone, list, String(info["title"]))
-	list.add_child(phone._make_id_line(hood.t("Job"), _job_name(String(info["job"]))))
-	list.add_child(phone._make_id_line(hood.t("Level"), "%d / 3" % int(info["level"])))
-	list.add_child(phone._make_id_line(hood.t("Your job level"), str(int(info.get("job_level", 0)))))
+	list.add_child(_Row.row(hood.t("Job"), _job_name(String(info["job"]))))
+	list.add_child(_Row.row(hood.t("Level"), "%d / 3" % int(info["level"])))
+	list.add_child(_Row.row(hood.t("Your job level"), str(int(info.get("job_level", 0)))))
 	if _scaled(info):
-		list.add_child(phone._make_id_line(hood.t("Base price"), _money(int(info.get("base", 0)))))
-		list.add_child(phone._make_id_line(hood.t("Your %s job") % _nth(int(info.get("job_order", 1))),
+		list.add_child(_Row.row(hood.t("Base price"), _money(int(info.get("base", 0)))))
+		list.add_child(_Row.row(hood.t("Your %s job") % _nth(int(info.get("job_order", 1))),
 			"x%s" % _mult_text(float(info.get("mult", 1.0)))))
 	var price := int(info["price"])
 	var free := bool(info.get("free", false))
-	var price_l: Label = phone._mono_label(hood.t("FREE") if free else _money(price), 22,
-			CHIP_AFFORD if free or _cash() >= price else CHIP_SHORT)
-	price_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	list.add_child(phone._padded(price_l, 0, 8, 0, 0))
-	var per: Label = phone._mono_label(hood.t("your free licence point pays for it") if free
-			else hood.t("one payment, cash, yours to keep"), 11, PhoneWindow.DIM)
-	per.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	list.add_child(per)
-	list.add_child(phone._make_id_line(hood.t("Your cash"), _money(_cash())))
+	list.add_child(_Row.row(hood.t("Price"), hood.t("Free") if free else _money(price),
+		GREEN if free or _cash() >= price else RED, Callable(), hood.t("Your free licence point pays for it") if free
+			else hood.t("One payment, cash, yours to keep")))
+	list.add_child(_Row.row(hood.t("Your cash"), _money(_cash())))
 	if String(info["state"]) == "available":
 		var label: String = hood.t("Take licence (free point)") if free else hood.t("Buy licence (%s)") % _money(price)
-		list.add_child(ui.button(label, _buy.bind(_licence)))
-	_note(phone, list, hood.t("A felony on your record suspends locksmith, high value courier and V.I.P cabbie licences."))
+		list.add_child(_Row.action(label, _buy.bind(_licence)))
+	_note(list, hood.t("A felony on your record suspends locksmith, high value courier and V.I.P cabbie licences."))
 	if bool((_state.get("scaling", {}) as Dictionary).get("on", false)):
-		_note(phone, list, hood.t("Each new job costs more: your 2nd job's licences cost x2, your 3rd x3, up to x5, never more than that job's level 3 price."))
+		_note(list, hood.t("Each new job costs more: your 2nd job's licences cost x2, your 3rd x3, up to x5, never more than that job's level 3 price."))
 
 
-## Screen 3 for the gun licence: what it needs, what takes it away, the price, and Buy.
-func _fill_gun(entry: Dictionary, info: Dictionary) -> void:
-	var ui = entry["ui"]
-	var phone = ui.phone
-	var list: VBoxContainer = entry["list"]
-	_file_title(phone, list, hood.t(String(info.get("title", "Weapon licence"))))
-	list.add_child(phone._make_id_line(hood.t("Level"), "%d / 3" % int(info.get("level", 1))))
-	list.add_child(phone._make_id_line(hood.t("Lets you buy"), hood.t(String(info.get("buys", "")))))
-	list.add_child(phone._make_id_line(hood.t("Needs"), hood.t("a clean record, no gang")))
+## Screen 3 for a weapon licence: what it needs, what takes it away, the price, and Buy.
+func _fill_gun(list: VBoxContainer, info: Dictionary) -> void:
+	list.add_child(_Row.row(hood.t("Level"), "%d / 3" % int(info.get("level", 1))))
+	list.add_child(_Row.row(hood.t("Lets you buy"), hood.t(String(info.get("buys", "")))))
+	list.add_child(_Row.row(hood.t("Needs"), hood.t("A clean record, no gang")))
 	var price := int(info.get("price", 0))
-	var price_l: Label = phone._mono_label(_money(price), 22, CHIP_AFFORD if _cash() >= price else CHIP_SHORT)
-	price_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	list.add_child(phone._padded(price_l, 0, 8, 0, 0))
-	var per: Label = phone._mono_label(hood.t("one payment, cash"), 11, PhoneWindow.DIM)
-	per.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	list.add_child(per)
-	list.add_child(phone._make_id_line(hood.t("Your cash"), _money(_cash())))
+	list.add_child(_Row.row(hood.t("Price"), _money(price), GREEN if _cash() >= price else RED, Callable(),
+		hood.t("One payment, cash")))
+	list.add_child(_Row.row(hood.t("Your cash"), _money(_cash())))
 	if String(info.get("state", "")) == "available":
-		list.add_child(ui.button(hood.t("Buy licence (%s)") % _money(price), _buy.bind(String(info.get("id", "")))))
-	_note(phone, list, hood.t("No tickets, warrants, arrests or felonies ever, and never in a gang. An arrest, a felony or joining a gang revokes every weapon licence for good."))
-	_note(phone, list, hood.t("Sold at the bank: stand at the clerk's counter in First Midtown Bank, then buy it here. The Gun Dealer upstairs in the old black market building sells what it covers, every gun with a serial in your name."))
-	_note(phone, list, hood.t("A higher licence covers the lower ones. Masks, grenades, trap bombs, drills and lockpicks are never sold in the city."))
+		list.add_child(_Row.action(hood.t("Buy licence (%s)") % _money(price), _buy.bind(String(info.get("id", "")))))
+	_note(list, hood.t("No tickets, warrants, arrests or felonies ever, and never in a gang. An arrest, a felony or joining a gang revokes every weapon licence for good."))
+	_note(list, hood.t("Sold at the bank: stand at the clerk's counter in First Midtown Bank, then buy it here. The Gun Dealer upstairs in the old black market building sells what it covers, every gun with a serial in your name."))
+	_note(list, hood.t("A higher licence covers the lower ones. Masks, grenades, trap bombs, drills and lockpicks are never sold in the city."))
 
 
 func _open_job(job: String) -> void:
@@ -556,13 +514,7 @@ func _licence_info(licence: String) -> Dictionary:
 func _job_name(job: String) -> String:
 	if job == WEAPONS:
 		return hood.t("Weapon licences")
-	return hood.t(String(JOBS[job]["name"])) if JOBS.has(job) else job.capitalize()
-
-
-func _job_glyph(job: String) -> StringName:
-	if job == WEAPONS:
-		return GUN_GLYPH
-	return StringName(JOBS[job]["glyph"]) if JOBS.has(job) else JOB_FALLBACK_GLYPH
+	return hood.t(String(JOBS[job])) if JOBS.has(job) else job.capitalize()
 
 
 ## Does this licence cost more than its base (licence_scaling)?
@@ -610,7 +562,7 @@ func _until_text(until: int) -> String:
 # ------------------------------------------------------------------ Records
 
 func _build_records(page: VBoxContainer, ui) -> void:
-	var entry := _head(page, ui, "RECORDS")
+	var entry := _head(page, ui, hood.t("Records"))
 	var field := LineEdit.new()
 	field.editable = false              # only shows _query: keys come from parts/phone_keys.gd
 	field.focus_mode = Control.FOCUS_NONE
@@ -621,7 +573,7 @@ func _build_records(page: VBoxContainer, ui) -> void:
 	field.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	field.add_theme_font_override("font", UIThemeLegacy.font_title())
-	field.add_theme_font_size_override("font_size", 15)
+	field.add_theme_font_size_override("font_size", _Row.TEXT)
 	field.add_theme_color_override("font_color", PhoneWindow.FG)
 	field.add_theme_color_override("font_uneditable_color", PhoneWindow.FG)
 	field.add_theme_color_override("font_placeholder_color", PhoneWindow.DIM)
@@ -630,11 +582,11 @@ func _build_records(page: VBoxContainer, ui) -> void:
 		if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
 			_start_typing(page)
 			field.accept_event())
-	var box: Control = ui.padded(field, 10, 0, 10, 4)
+	var box: Control = ui.padded(field, _Row.MARGIN, 6, _Row.MARGIN, 4)
 	page.add_child(box)
 	entry["field"] = field
 	entry["field_box"] = box
-	entry["list"] = _Row.list(ui, page)
+	entry["list"] = _Row.column(_Row.list(ui, page))
 	page.add_child(_Row.back_hint(ui))
 	_records_pages.append(entry)
 	_show_query()
@@ -650,7 +602,14 @@ func _open_records(_page: Control, _phone) -> void:
 
 func _back_records(_page: Control, _phone) -> bool:
 	_stop_typing()
-	if _r_mode == "revoke" or _r_mode == "confirm":
+	if _r_mode == "confirm":
+		_start_revoke(_revoke_job)
+		return true
+	if _r_mode == "revoke":
+		_cancel_revoke()
+		return true
+	if _r_mode == "part":
+		_part = ""
 		_r_mode = "record"
 		_r_status = ""
 		_refresh()
@@ -703,6 +662,7 @@ func _on_records_suggest(data: Variant) -> void:
 	if not data is Dictionary:
 		return
 	var d: Dictionary = data
+	var before := str(_results) + _r_status
 	if not bool(d.get("ok", false)):
 		_r_status = String(d.get("reason", ""))
 		_results = []
@@ -711,7 +671,7 @@ func _on_records_suggest(data: Variant) -> void:
 		_r_status = ""
 	else:
 		return   # an older answer: the field has changed since
-	if _r_mode == "search":
+	if _r_mode == "search" and str(_results) + _r_status != before:
 		_refresh()
 
 
@@ -722,8 +682,13 @@ func _on_records_record(data: Variant) -> void:
 		_r_status = String((data as Dictionary).get("reason", ""))
 		hood.ui.toast(_r_status, 2)
 	else:
+		var was: Dictionary = _record.get("card", {})
 		_record = data
-		_r_mode = "record"
+		var card: Dictionary = _record.get("card", {})
+		var same: bool = String(was.get("number", "")) == String(card.get("number", ""))
+		if not same or _r_mode == "search":
+			_part = ""
+		_r_mode = "part" if _part != "" else "record"   # sent again after a revoke: the same screen
 		_r_status = ""
 		_stop_typing()
 	_refresh()
@@ -732,154 +697,152 @@ func _on_records_record(data: Variant) -> void:
 func _fill_records(entry: Dictionary) -> void:
 	var list: VBoxContainer = entry["list"]
 	_clear(list)
-	var status: Label = entry["status"]
-	(entry["title"] as Label).text = "RECORDS"
 	var searching := _enabled() and _records_on and (_r_mode == "search" or _r_mode == "revoke")
 	(entry["field_box"] as Control).visible = searching
 	if not searching:
 		_stop_typing()
+	var title: String = hood.t("Records")
 	if not net.active:
-		status.text = hood.t("Records work on HOOD RP servers only.")
+		_top(entry, title, hood.t("Records work on HOOD RP servers only."))
 		return
 	if not net.feature_on(FEATURE) or not _records_on:
-		status.text = hood.t("Police only.")
+		_top(entry, title, hood.t("Police only."))
 		return
-	if _r_mode == "record" and not _record.is_empty():
-		status.text = _r_status if _r_status != "" else hood.t("File.")
-		_fill_record(entry)
+	var say := _r_status
+	if _r_mode != "search" and not _record.is_empty():
+		var card: Dictionary = _record.get("card", {})
+		title = "%s %s" % [card.get("first", ""), card.get("last", "")]
+		match _r_mode:
+			"revoke":
+				title = hood.t("Revoke licences")
+				if say == "":
+					say = hood.t("Pick a reason, or type one")
+				_fill_reasons(list)
+			"confirm":
+				title = hood.t("Revoke licences")
+				_fill_confirm(list)
+			"part":
+				title = hood.t(String(PARTS.get(_part, "Records")))
+				_fill_part(list)
+			_:
+				_fill_record(list)
+		_top(entry, title, say)
 		return
-	if _r_mode == "revoke" and not _record.is_empty():
-		status.text = _r_status if _r_status != "" else hood.t("Why? Pick a reason or tap the box and type one.")
-		_fill_reasons(entry)
-		return
-	if _r_mode == "confirm" and not _record.is_empty():
-		status.text = _r_status if _r_status != "" else hood.t("Sure?")
-		_fill_confirm(entry)
-		return
+	_top(entry, title, say)
 	var q := _query.strip_edges()
-	if _r_status != "":
-		status.text = _r_status
-	elif q == "":
-		status.text = hood.t("People around you. Type a name to search.")
-	else:
-		status.text = hood.t("Pick a person.")
-	var ui = entry["ui"]
+	if not _results.is_empty():
+		list.add_child(_Row.head(hood.t("Around you") if q == "" else hood.t("Pick a person")))
 	for r: Variant in _results:
 		if not r is Dictionary:
 			continue
 		var hit: Dictionary = r
-		var sub := ""
-		var chip := ""
-		var colour := CHIP_GREY
+		var where: String = hood.t("Away")
+		var colour: Color = PhoneWindow.DIM
+		var detail := _card_number(String(hit.get("number", "")))
 		if bool(hit.get("near", false)):
-			sub = hood.t("Nearby, %d m") % int(hit.get("distance", 0))
-			chip = hood.t("NEAR")
-			colour = CHIP_AFFORD
+			where = hood.t("%d m away") % int(hit.get("distance", 0))
+			colour = GREEN
 		elif bool(hit.get("online", false)):
-			sub = hood.t("In the city")
-			chip = hood.t("ONLINE")
-			colour = CHIP_HELD
-		else:
-			sub = hood.t("Not in the city")
-			chip = hood.t("AWAY")
-		sub = "%s, %s" % [_card_number(String(hit.get("number", ""))), sub]
-		list.add_child(_Row.make(ui, &"person", String(hit.get("name", "")), sub, chip, colour,
-			_open_record.bind(String(hit.get("number", "")))))
-	if _results.is_empty():
-		var none: Label = ui.label(hood.t("Nobody close by.") if q == "" else hood.t("No one by that name."), 14, true)
-		none.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		list.add_child(none)
+			where = hood.t("In the city")
+			colour = WHITE
+		list.add_child(_Row.row(String(hit.get("name", "")), where, colour, _open_record.bind(String(hit.get("number", ""))),
+			detail))
+	if _results.is_empty() and say == "":
+		list.add_child(_Row.para(hood.t("Nobody close by. Type a name") if q == "" else hood.t("No one by that name"),
+			PhoneWindow.DIM, true))
 
 
 func _open_record(number: String) -> void:
 	_r_status = hood.t("Looking it up...")
+	_part = ""
 	if not net.request("records_get", {"number": number}):
 		_r_status = hood.t("Not connected to an RP server.")
 	_refresh()
 
 
-## A record, laid out like the phone's contact file: the ID card, then licences, felonies, warrants and history.
-func _fill_record(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var phone = ui.phone
-	var list: VBoxContainer = entry["list"]
+## A record: the ID card and the open warrants, then a button per part of the file (PARTS).
+func _fill_record(list: VBoxContainer) -> void:
 	var card: Dictionary = _record.get("card", {})
-	_file_title(phone, list, "%s %s" % [card.get("first", ""), card.get("last", "")])
-	list.add_child(phone._make_id_line(hood.t("Card no."), _card_number(String(card.get("number", "")))))
-	list.add_child(phone._make_id_line(hood.t("Born"), String(card.get("born", ""))))
-	list.add_child(phone._make_id_line(hood.t("Nationality"), String(card.get("nationality", ""))))
-	list.add_child(phone._make_id_line(hood.t("Height"), "%d cm" % int(card.get("height", 0))))
-	list.add_child(phone._make_id_line(hood.t("In the city"), hood.t("Yes") if bool(_record.get("online", false)) else hood.t("No")))
-	list.add_child(phone._make_id_line(hood.t("Tickets"), str(int(_record.get("tickets", 0)))))
-	list.add_child(phone._make_id_line(hood.t("Arrests"), str(int(_record.get("arrests", 0)))))
 	var warrants: Array = _record.get("warrants", [])
-	var felonies: Array = _record.get("felonies", [])
-	_section(phone, list, hood.t("WARRANTS"), CHIP_SHORT if not warrants.is_empty() else PhoneWindow.DIM)
-	if warrants.is_empty():
-		_line(phone, list, hood.t("None."), PhoneWindow.DIM)
+	list.add_child(_Row.row(hood.t("Warrants"), str(warrants.size()) if not warrants.is_empty() else hood.t("None"),
+		RED if not warrants.is_empty() else WHITE))
 	for w: Dictionary in warrants:
-		_line(phone, list, "- " + _entry_text(w), PhoneWindow.FG)
-	_section(phone, list, hood.t("FELONIES"), CHIP_SHORT if not felonies.is_empty() else PhoneWindow.DIM)
-	if felonies.is_empty():
-		_line(phone, list, hood.t("None."), PhoneWindow.DIM)
-	for f: Dictionary in felonies:
-		_line(phone, list, "- " + _entry_text(f), PhoneWindow.FG)
-	_section(phone, list, hood.t("LICENCES"), CHIP_HELD)
-	var licences: Array = _record.get("licences", [])
-	if licences.is_empty():
-		_line(phone, list, hood.t("None."), PhoneWindow.DIM)
-	for l: Dictionary in licences:
-		var suspended := String(l.get("state", "")) == "suspended"
-		var revoked := String(l.get("state", "")) == "revoked"
-		var note := ""
-		if suspended:
-			note = hood.t(" (suspended)")
-		elif revoked and int(l.get("revoked_until", 0)) != 0:
-			note = " (%s %s%s)" % [hood.t("revoked"), _until_text(int(l["revoked_until"])),
-				", " + String(l.get("revoked_by", "")) if String(l.get("revoked_by", "")) != "" else ""]
-		elif revoked:
-			note = hood.t(" (revoked)")
-		_line(phone, list, "- %s%s" % [l.get("title", ""), note], CHIP_SHORT if suspended or revoked else PhoneWindow.FG)
-	_revoke_rows(ui, phone, list)
-	_registered_guns(phone, list)
-	var history: Array = _record.get("history", [])
-	if not history.is_empty():
-		_section(phone, list, hood.t("LATEST"), CHIP_PRICE)
-		for h: Dictionary in history:
-			_line(phone, list, "%s %s: %s%s" % [_date(int(h.get("at", 0))), hood.t(String(h.get("kind", ""))).to_upper(),
-				_entry_text(h), hood.t(" (cleared)") if bool(h.get("cleared", false)) else ""],
-				PhoneWindow.DIM if bool(h.get("cleared", false)) else PhoneWindow.FG)
+		list.add_child(_entry_row(w, WHITE))
+	list.add_child(_Row.head(hood.t("ID card")))
+	list.add_child(_Row.row(hood.t("Card no."), _card_number(String(card.get("number", "")))))
+	list.add_child(_Row.row(hood.t("Born"), String(card.get("born", ""))))
+	list.add_child(_Row.row(hood.t("Nationality"), String(card.get("nationality", ""))))
+	list.add_child(_Row.row(hood.t("Height"), "%d cm" % int(card.get("height", 0))))
+	list.add_child(_Row.row(hood.t("In the city"), hood.t("Yes") if bool(_record.get("online", false)) else hood.t("No")))
+	list.add_child(_Row.row(hood.t("Tickets"), str(int(_record.get("tickets", 0)))))
+	list.add_child(_Row.row(hood.t("Arrests"), str(int(_record.get("arrests", 0)))))
+	list.add_child(_Row.head(hood.t("File")))
+	var parts: Array = []
+	for part: String in PARTS:
+		if not _record.has(part) and part in ["guns", "history"]:
+			continue   # gun_markets off, or an older server
+		var count := (_record.get(part, []) as Array).size()
+		parts.append({"id": part, "title": hood.t(String(PARTS[part])), "press": _open_part.bind(part),
+			"parts": [[str(count), RED if part == "felonies" and count > 0 else PhoneWindow.DIM]]})
+	list.add_child(_Row.grid(parts, {"columns": 2}))
 
 
-## REGISTERED GUNS: the guns this person bought legally, by serial (server modules/gun_markets.gd, record "guns").
-## Nothing shown when the server sends no "guns" (gun_markets off or an older server).
-func _registered_guns(phone, list: VBoxContainer) -> void:
-	if not _record.has("guns"):
-		return
-	var guns: Array = _record.get("guns", [])
-	_section(phone, list, hood.t("REGISTERED GUNS"), CHIP_HELD if not guns.is_empty() else PhoneWindow.DIM)
-	if guns.is_empty():
-		_line(phone, list, hood.t("None."), PhoneWindow.DIM)
-	for g: Variant in guns:
-		if g is Dictionary:
-			_line(phone, list, "- %s, serial %d" % [String((g as Dictionary).get("name", "")),
-				int((g as Dictionary).get("serial", 0))], PhoneWindow.FG)
+func _open_part(part: String) -> void:
+	_part = part
+	_r_mode = "part"
+	_r_status = ""
+	_refresh()
 
 
-## The REVOKE part of a record: why not (dim), or a button per job this officer may revoke.
-func _revoke_rows(ui, phone, list: VBoxContainer) -> void:
+## One part of the file. Guns: the ones this person bought legally, by serial (server modules/gun_markets.gd).
+func _fill_part(list: VBoxContainer) -> void:
+	var rows: Array = (_record.get(_part, []) as Array).filter(func(r: Variant) -> bool: return r is Dictionary)
+	if rows.is_empty():
+		list.add_child(_Row.para(hood.t("None"), PhoneWindow.DIM))
+	for r: Dictionary in rows:
+		match _part:
+			"licences":
+				list.add_child(_licence_line(r))
+			"guns":
+				list.add_child(_Row.row(String(r.get("name", "")), hood.t("Serial %d") % int(r.get("serial", 0))))
+			"history":
+				var cleared := bool(r.get("cleared", false))
+				list.add_child(_entry_row(r, PhoneWindow.DIM if cleared else WHITE, hood.t(String(r.get("kind", "")).capitalize()),
+					_date(int(r.get("at", 0))) + (", " + hood.t("cleared") if cleared else "")))
+			_:
+				list.add_child(_entry_row(r, WHITE))
+	if _part == "licences":
+		_revoke_rows(list)
+
+
+## A licence on somebody's file, with its full name.
+func _licence_line(l: Dictionary) -> Control:
+	var title := String(l.get("title", ""))
+	match String(l.get("state", "")):
+		"suspended":
+			return _Row.row(title, hood.t("Suspended"), RED)
+		"revoked":
+			var detail := _until_text(int(l["revoked_until"])) if int(l.get("revoked_until", 0)) != 0 else ""
+			var by := String(l.get("revoked_by", ""))
+			if detail != "" and by != "":
+				detail += ", " + hood.t("by %s") % by
+			return _Row.row(title, hood.t("Revoked"), RED, Callable(), detail)
+	return _Row.row(title, hood.t("Held"), WHITE)
+
+
+## The revoke part of the licences: why not (dim), or a button per job this officer may revoke.
+func _revoke_rows(list: VBoxContainer) -> void:
 	var rev: Variant = _record.get("revoke")
 	if not rev is Dictionary or (rev as Dictionary).is_empty():
 		return
 	var r: Dictionary = rev
-	_section(phone, list, hood.t("REVOKE"), CHIP_SHORT if bool(r.get("can", false)) else PhoneWindow.DIM)
+	list.add_child(_Row.head(hood.t("Revoke")))
 	if String(r.get("why", "")) != "":
-		_line(phone, list, hood.t(String(r["why"])), PhoneWindow.DIM)
+		_note(list, hood.t(String(r["why"])))
 	if not bool(r.get("can", false)):
 		return
 	for job: Variant in r.get("jobs", []):
-		list.add_child(ui.button(hood.t("Revoke %s licences") % _job_name(String(job)).to_lower(),
-			_start_revoke.bind(String(job))))
+		list.add_child(_Row.action(hood.t("Revoke %s licences") % _job_name(String(job)), _start_revoke.bind(String(job)), RED))
 
 
 func _start_revoke(job: String) -> void:
@@ -892,16 +855,15 @@ func _start_revoke(job: String) -> void:
 
 
 ## Reasons to pick: the presets, the typed one, and Cancel.
-func _fill_reasons(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var list: VBoxContainer = entry["list"]
+func _fill_reasons(list: VBoxContainer) -> void:
+	var typed := _reason.strip_edges()
+	if typed != "":
+		list.add_child(_Row.action(typed, _pick_reason.bind(typed)))
+	var entries: Array = []
 	for reason: String in REVOKE_REASONS:
-		list.add_child(_Row.make(ui, &"lock", hood.t(reason), hood.t("Pick this reason"), hood.t("PICK"), CHIP_PRICE,
-			_pick_reason.bind(reason)))
-	if _reason.strip_edges() != "":
-		list.add_child(_Row.make(ui, &"lock", _reason.strip_edges(), hood.t("Your own reason"), hood.t("PICK"),
-			CHIP_PRICE, _pick_reason.bind(_reason.strip_edges())))
-	list.add_child(ui.button(hood.t("Cancel"), _cancel_revoke))
+		entries.append({"title": hood.t(reason), "press": _pick_reason.bind(reason)})
+	list.add_child(_Row.grid(entries, {"columns": 2}))
+	list.add_child(_Row.action(hood.t("Cancel"), _cancel_revoke))
 
 
 func _pick_reason(reason: String) -> void:
@@ -913,21 +875,18 @@ func _pick_reason(reason: String) -> void:
 
 
 ## The last step: who, which licences, how long, why. Revoke or Cancel.
-func _fill_confirm(entry: Dictionary) -> void:
-	var ui = entry["ui"]
-	var phone = ui.phone
-	var list: VBoxContainer = entry["list"]
+func _fill_confirm(list: VBoxContainer) -> void:
 	var card: Dictionary = _record.get("card", {})
 	var rev: Dictionary = _record.get("revoke", {}) if _record.get("revoke") is Dictionary else {}
-	var how: String = hood.t("for good (a second revoke)") if bool(rev.get("for_good", false)) \
-		else hood.t("for %d days") % int(rev.get("days", 7))
-	_file_title(phone, list, "%s %s" % [card.get("first", ""), card.get("last", "")])
-	list.add_child(phone._make_id_line(hood.t("Licences"), _job_name(_revoke_job)))
-	list.add_child(phone._make_id_line(hood.t("How long"), how))
-	list.add_child(phone._make_id_line(hood.t("Reason"), _reason))
-	list.add_child(ui.button(hood.t("Revoke"), _send_revoke))
-	list.add_child(ui.button(hood.t("Cancel"), _cancel_revoke))
-	_note(phone, list, hood.t("Logged with your name. The licences work again when the time is up."))
+	var how: String = hood.t("For good (a second revoke)") if bool(rev.get("for_good", false)) \
+		else hood.t("%d days") % int(rev.get("days", 7))
+	list.add_child(_Row.row(hood.t("Name"), "%s %s" % [card.get("first", ""), card.get("last", "")]))
+	list.add_child(_Row.row(hood.t("Licences"), _job_name(_revoke_job)))
+	list.add_child(_Row.row(hood.t("How long"), how))
+	list.add_child(_Row.row(hood.t("Reason"), _reason))
+	list.add_child(_Row.action(hood.t("Revoke"), _send_revoke, RED))
+	list.add_child(_Row.action(hood.t("Cancel"), _cancel_revoke))
+	_note(list, hood.t("Logged with your name. The licences work again when the time is up."))
 
 
 func _send_revoke() -> void:
@@ -941,7 +900,7 @@ func _send_revoke() -> void:
 
 func _cancel_revoke() -> void:
 	_stop_typing()
-	_r_mode = "record"
+	_r_mode = "part" if _part != "" else "record"
 	_r_status = ""
 	_refresh()
 
@@ -953,53 +912,31 @@ func _on_revoke_result(data: Variant) -> void:
 	var ok := bool((data as Dictionary).get("ok", false))
 	var reason := String((data as Dictionary).get("reason", ""))
 	hood.ui.toast(reason, 1 if ok else 2)
-	_r_mode = "record"
+	_r_mode = "part" if _part != "" else "record"
 	_r_status = reason
 	_refresh()
 
 
-func _entry_text(e: Dictionary) -> String:
+## One entry of a file: what, its amount or `state` on the right, and `when`, the amount and who under it.
+func _entry_row(e: Dictionary, colour: Color, state := "", when := "") -> Control:
 	var text := String(e.get("text", ""))
 	if text == "":
-		text = hood.t("no details")
-	if int(e.get("amount", 0)) > 0:
-		text += " (%s)" % _money(int(e["amount"]))
+		text = hood.t("No details")
+	var amount := _money(int(e["amount"])) if int(e.get("amount", 0)) > 0 else ""
+	var under: PackedStringArray = []
+	if when != "":
+		under.append(when)
+	if state != "" and amount != "":
+		under.append(amount)
 	if String(e.get("by", "")) != "":
-		text += ", " + hood.t("by %s") % String(e["by"])
-	return text
+		under.append(hood.t("by %s") % String(e["by"]))
+	return _Row.row(text, state if state != "" else amount, colour, Callable(), ", ".join(under))
 
 
 # ------------------------------------------------------------------ shared drawing
 
-func _file_title(phone, list: VBoxContainer, text: String) -> void:
-	var name_l: Label = phone._mono_label(text.to_upper(), 16, PhoneWindow.FG)
-	name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	name_l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	list.add_child(name_l)
-	var rule := ColorRect.new()
-	rule.color = PhoneWindow.OUTLINE
-	rule.custom_minimum_size = Vector2(0, 1)
-	list.add_child(rule)
-
-
-func _section(phone, list: VBoxContainer, heading: String, colour: Color) -> void:
-	list.add_child(phone._padded(phone._mono_label(heading, 13, colour), 0, 10, 0, 2))
-
-
-func _line(phone, list: VBoxContainer, text: String, colour: Color) -> void:
-	var l: Label = phone._mono_label(text, 12, colour)
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	list.add_child(l)
-
-
-func _note(phone, list: VBoxContainer, text: String) -> void:
-	var note: Label = phone._mono_label(text, 11, PhoneWindow.DIM)
-	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	list.add_child(phone._padded(note, 0, 8, 0, 0))
+func _note(list: VBoxContainer, text: String) -> void:
+	list.add_child(_Row.para(text, PhoneWindow.DIM))
 
 
 ## The local player's pocket cash (game_state.gd `cash_count`).
@@ -1100,7 +1037,7 @@ func _show_query() -> void:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = PhoneWindow.BG
 	sb.border_color = PhoneWindow.OUTLINE if typing else PhoneWindow.DIM
-	sb.set_border_width_all(1)
+	sb.set_border_width_all(_Row.BORDER)
 	sb.set_corner_radius_all(0)
 	sb.content_margin_left = 8
 	sb.content_margin_right = 8

@@ -5,9 +5,9 @@ extends Node
 ##   the vault and the Market.
 ## - Dark web and Services (id STATS: it was the Statistics app until v0.2.104) are placeholders that say what they
 ##   will be (CYCLES.md, "Phone apps for RP"). Services takes the place of Quests, which is hidden while RP is on (the story is skipped on RP servers).
-## - Coming soon lists what's coming in HOOD RP and where each piece stands, drawn like the Leases app. Tapping a
-##   row opens its page: what works in the game today, what is being tested, and what is left (views/roadmap.gd),
-##   so the app follows the real development and test results. Back returns to the list.
+## - Coming soon lists what's still to come in HOOD RP (views/roadmap.gd), on the phone kit: categories, then one
+##   category's entries with how far each is, then an entry's page. Back goes one screen back. soon_page() says which
+##   screen shows ("" the categories, "<group>", "<group>/<title>"); open_soon(group, title) opens one.
 ## - Vehicles (views/vehicles.gd) takes the vanilla Taxi icon's place: the Taxi app is gone. Its driver rows are on
 ##   the Taxi job's page in Jobs, asking for a lift is in Services (views/taxi_app.gd draws both), and the game's Taxi
 ##   icon is hidden while RP is on. The slot was Territory's from 2026-12-11; since J3 (2026-12-14) Territory is a
@@ -49,6 +49,7 @@ extends Node
 signal police_phone_changed(on: bool)
 
 const MOD := "hood_rp"
+const JOBS := "jobs"   # the game's own app, drawn by views/jobs_levels.gd on RP
 const DARKWEB := "hood_rp_darkweb"
 const STATS := "hood_rp_stats"
 const SOON := "hood_rp_soon"
@@ -105,28 +106,29 @@ const ORDER := ["jobs", "bank", ECONOMY, STATS, "quests", "messages", CONTACTS, 
 	"hood_rp_leases",
 	RECORDS, POLICE, SOON]
 
-## Chip colours, the phone apps' own palette (as in the Leases app). Playable is the same green, lightened.
+## State colours, the phone apps' own palette (as in the Leases app). Playable is the same green, lightened.
 const CHIP_COMPLETE := Color(0.36, 0.86, 0.46)
 const CHIP_PLAYABLE := Color(0.64, 0.94, 0.68)
 const CHIP_TESTING := Color(0.98, 0.80, 0.16)
 const CHIP_IN_DEVELOPMENT := Color(0.86, 0.33, 0.30)
-const CHIP_LATER := Color(0.45, 0.45, 0.42)
-const CHIP_WHITE := Color(0.93, 0.92, 0.86)   # the "still to do" heading on a feature's page
-## The five roadmap states (views/roadmap.gd): chip text and colour.
+const CHIP_LATER := Color(0.66, 0.66, 0.62)
+## The five roadmap states (views/roadmap.gd): name, colour, and what it means (under the state on an entry's page).
+## The bot says the same in #coming-soon (comingsoon.py STATES).
 const STATES := {
-	"complete": {"text": "COMPLETE", "color": CHIP_COMPLETE},
-	"playable": {"text": "PLAYABLE", "color": CHIP_PLAYABLE},
-	"testing": {"text": "TESTING", "color": CHIP_TESTING},
-	"in_development": {"text": "IN DEVELOPMENT", "color": CHIP_IN_DEVELOPMENT},
-	"later": {"text": "LATER", "color": CHIP_LATER},
+	"complete": {"text": "Complete", "color": CHIP_COMPLETE, "what": "Proven in play."},
+	"playable": {"text": "Playable", "color": CHIP_PLAYABLE, "what": "Live in the city now."},
+	"testing": {"text": "Being checked", "color": CHIP_TESTING, "what": "Built, being checked before it is switched on."},
+	"in_development": {"text": "In development", "color": CHIP_IN_DEVELOPMENT, "what": "Being built."},
+	"later": {"text": "Later", "color": CHIP_LATER, "what": "Planned, not built yet."},
 }
 var hood
 var net: Node
 var _Row: GDScript
 var _phones: Array = []   # built PhoneWindows
 var _Roadmap: GDScript
-var _soon_pages: Array[Dictionary] = []   # {ui, list, status} per built phone
-var _soon_open := -1                      # the roadmap entry shown, -1 = the list
+var _soon_pages: Array[Dictionary] = []   # {head, list} per built phone
+var _soon_group := ""                     # the Coming soon category shown, "" = the categories
+var _soon_title := ""                     # the entry shown (its title in roadmap.gd SOON), "" = the category's list
 var _allowed: Array = []                  # app ids allowed while restricted (police on duty); [] = all
 var _restricts := {}                      # owner -> allowed ids; _allowed is what they all allow
 var _lock_reasons := {}                   # owner -> what a tap on an icon it locks says
@@ -152,17 +154,19 @@ func setup(api, net_in: Node) -> void:
 	Engine.set_meta(&"hood_rp_phone", self)
 	# after every view has loaded, so a real Dark web or Services app wins over its placeholder
 	_add_placeholders.call_deferred()
+	_add_to_search.call_deferred()   # the search loads after this view
 	hood.phone.add_app({"id": SOON, "label": "Coming soon", "glyph": &"news", "build": _build_soon,
-		"on_open": func(_page, _phone) -> void: _show_soon(-1),
+		"on_open": func(_page, _phone) -> void: open_soon(),
 		"on_back": func(_page, _phone) -> bool:
-			if _soon_open < 0:
+			if _soon_group == "":
 				return false
-			_show_soon(-1)
+			open_soon(_soon_group if _soon_title != "" else "")
 			return true,
 	}, MOD)
 	hood.phone.on_built(_on_phone_built)
 	net.active_changed.connect(func(_on: bool) -> void:
 		_came_from.clear()
+		set_app_label(JOBS, "Jobs and Skills" if _on else "Jobs")
 		_apply_all())
 	net.shared_changed.connect(func(key: String, _value) -> void:
 		if key == "features":
@@ -367,6 +371,19 @@ func app_ready(id: String) -> bool:
 	return _app_on(id)
 
 
+## Can the player open this app right now, from its icon or from its parent app? Quick search lists these only
+## (views/phone_search.gd): never an icon that is hidden or locked, never an illegal app on a police phone.
+func can_open(phone, id: String) -> bool:
+	if not net.active or NEVER_SHOWN.has(id) or _hidden.has(id) or lock_reason(id) != "":
+		return false
+	if police_phone() and ILLEGAL_APPS.has(id):
+		return false
+	if RP_APPS.has(id):
+		return _app_on(id)
+	var icon := icon_of(phone, id) as CanvasItem
+	return icon != null and icon.visible
+
+
 ## Police on duty and similar: only these app ids open while RP is on; every other icon stays on the grid, greyed
 ## out and locked, and a tap on it shows `reason` (the first owner's that locks it). [] gives the whole phone back.
 ## Each `owner` keeps its own list, so two systems can't undo each other; an id opens only if every list allows it.
@@ -440,7 +457,7 @@ func set_police_phone(on: bool) -> void:
 	else:
 		_slots.erase(POLICE_PHONE_SLOT)
 	_apply_all()
-	_show_soon(-1)   # the Coming soon list, with or without its illegal entries
+	open_soon()   # the Coming soon categories, with or without the illegal entries
 	police_phone_changed.emit(on)
 
 
@@ -838,28 +855,52 @@ func _add_placeholder(id: String, label: String, glyph: StringName, title: Strin
 
 
 func _build_soon(page: VBoxContainer, ui) -> void:
-	page.add_child(ui.title("COMING SOON"))
-	var status: Label = ui.phone._mono_label("", 13, PhoneWindow.FG)
-	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	page.add_child(ui.padded(status, 10, 0, 10, 6))
-	var list: VBoxContainer = _Row.list(ui, page)
+	var head: Control = _Row.header(hood.t("Coming soon"))
+	page.add_child(head)
+	var list: VBoxContainer = _Row.column(_Row.list(ui, page))
 	page.add_child(_Row.back_hint(ui))
-	var entry := {"ui": ui, "list": list, "status": status}
+	var entry := {"head": head, "list": list}
 	_soon_pages.append(entry)
 	_fill_soon(entry)
 
 
 ## The roadmap as this phone shows it: a police phone gets roadmap.gd `for_police` (no illegal entries or lines).
 func _soon_entries() -> Array:
-	return _Roadmap.for_police(_Roadmap.ENTRIES) if police_phone() else _Roadmap.ENTRIES
+	return _Roadmap.for_police(_Roadmap.SOON) if police_phone() else _Roadmap.SOON
 
 
-func _show_soon(index: int) -> void:
-	_soon_open = index
+## The categories with something in them on this phone: [{id, title, entries}].
+func soon_groups() -> Array:
+	var all := _soon_entries()
+	var out: Array = []
+	for group: Array in _Roadmap.GROUPS:
+		var id := String(group[0])
+		var entries := all.filter(func(e: Dictionary) -> bool: return String(e.get("group", "")) == id)
+		if not entries.is_empty():
+			out.append({"id": id, "title": String(group[1]), "entries": entries})
+	return out
+
+
+## Show a Coming soon screen: the categories, a category, or one entry of it. One this phone doesn't have shows the
+## screen before it.
+func open_soon(group := "", title := "") -> void:
+	_soon_group = ""
+	_soon_title = ""
+	for g: Dictionary in soon_groups():
+		if String(g["id"]) != group:
+			continue
+		_soon_group = group
+		for e: Dictionary in g["entries"]:
+			if String(e["title"]) == title:
+				_soon_title = title
 	_soon_pages = _soon_pages.filter(func(e: Dictionary) -> bool: return is_instance_valid(e["list"]))
 	for entry: Dictionary in _soon_pages:
 		_fill_soon(entry)
+
+
+## Which Coming soon screen shows: "", "<group>" or "<group>/<title>".
+func soon_page() -> String:
+	return _soon_group if _soon_title == "" else _soon_group + "/" + _soon_title
 
 
 func _fill_soon(entry: Dictionary) -> void:
@@ -867,49 +908,68 @@ func _fill_soon(entry: Dictionary) -> void:
 	for child: Node in list.get_children():
 		list.remove_child(child)
 		child.queue_free()
-	var entries: Array = _soon_entries()
-	if _soon_open < 0 or _soon_open >= entries.size():
-		_soon_open = -1
-		(entry["status"] as Label).text = hood.t("What's next for HOOD RP. Pick one.")
-		for i in entries.size():
-			var e: Dictionary = entries[i]
-			var state: Dictionary = STATES[e["state"]]
-			list.add_child(_Row.make(entry["ui"], e["glyph"], hood.t(e["title"]), hood.t(e["line"]),
-				hood.t(state["text"]), state["color"], _show_soon.bind(i)))
+	var holder := list.get_parent()
+	var scroll: Node = holder.get_parent() if holder != null else null
+	if scroll is ScrollContainer:
+		(scroll as ScrollContainer).scroll_vertical = 0   # a new screen starts at its top
+	var head: Control = entry["head"]
+	var groups := soon_groups()
+	if _soon_group == "":
+		_Row.set_header(head, hood.t("Coming soon"))
+		var buttons: Array = []
+		for g: Dictionary in groups:
+			buttons.append({"id": g["id"], "title": hood.t(String(g["title"])), "press": open_soon.bind(String(g["id"]))})
+		list.add_child(_Row.grid(buttons, {"columns": 2}))
 		return
-	(entry["status"] as Label).text = hood.t("File.")
-	_fill_soon_file(entry, entries[_soon_open])
+	for g: Dictionary in groups:
+		if String(g["id"]) != _soon_group:
+			continue
+		if _soon_title == "":
+			_Row.set_header(head, hood.t(String(g["title"])))
+		for e: Dictionary in g["entries"]:
+			if _soon_title == "":
+				var state: Dictionary = STATES[e["state"]]
+				list.add_child(_Row.row(hood.t(String(e["title"])), hood.t(String(state["text"])), state["color"],
+					open_soon.bind(_soon_group, String(e["title"]))))
+			elif String(e["title"]) == _soon_title:
+				_Row.set_header(head, hood.t(_soon_title))
+				_fill_soon_entry(list, e)
 
 
-## One feature, laid out like the phone's contact file: the name, a rule, its state, then the three lists.
-func _fill_soon_file(entry: Dictionary, e: Dictionary) -> void:
-	var phone = (entry["ui"]).phone
-	var list: VBoxContainer = entry["list"]
-	var name_l: Label = phone._mono_label(hood.t(e["title"]).to_upper(), 16, PhoneWindow.FG)
-	name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	list.add_child(name_l)
-	var rule := ColorRect.new()
-	rule.color = PhoneWindow.OUTLINE
-	rule.custom_minimum_size = Vector2(0, 1)
-	list.add_child(rule)
+## One entry: its line, its state, then the three lists (an empty one is left out).
+func _fill_soon_entry(list: VBoxContainer, e: Dictionary) -> void:
 	var state: Dictionary = STATES[e["state"]]
-	list.add_child(phone._make_id_line(hood.t("State"), hood.t(state["text"])))
-	_soon_section(phone, list, hood.t("WORKS IN GAME"), e.get("works", []), CHIP_COMPLETE)
-	_soon_section(phone, list, hood.t("BEING TESTED"), e.get("testing", []), CHIP_TESTING)
-	_soon_section(phone, list, hood.t("STILL TO DO"), e.get("todo", []), CHIP_WHITE)
+	list.add_child(_Row.para(hood.t(String(e["line"]))))
+	list.add_child(_Row.row(hood.t("State"), hood.t(String(state["text"])), state["color"], Callable(),
+		hood.t(String(state["what"]))))
+	for part: Array in [["Works in game", "works"], ["What it does", "testing"], ["Still to do", "todo"]]:
+		var lines: Array = e.get(part[1], [])
+		if lines.is_empty():
+			continue
+		list.add_child(_Row.head(hood.t(String(part[0]))))
+		for line: Variant in lines:
+			list.add_child(_Row.para("- " + hood.t(String(line))))
 
 
-func _soon_section(phone, list: VBoxContainer, heading: String, lines: Array, colour: Color) -> void:
-	if lines.is_empty():
-		return
-	var head: Label = phone._mono_label(heading, 13, colour)
-	list.add_child(phone._padded(head, 0, 10, 0, 2))
-	for line: Variant in lines:
-		var l: Label = phone._mono_label("- " + hood.t(String(line)), 12, PhoneWindow.FG)
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		list.add_child(l)
+## Quick search: the categories, found by the names of what is in them too.
+func _add_to_search() -> void:
+	var search: Variant = Engine.get_meta(&"hood_rp_phone_search") if Engine.has_meta(&"hood_rp_phone_search") else null
+	if search is Object and is_instance_valid(search):
+		(search as Object).call(&"add_source", "soon", _search_rows)
+
+
+func _search_rows() -> Array:
+	var out: Array = []
+	for g: Dictionary in soon_groups():
+		var group := String(g["id"])
+		var names := PackedStringArray()
+		for e: Dictionary in g["entries"]:
+			names.append(hood.t(String(e["title"])))
+		out.append({"id": "soon_" + group, "title": hood.t(String(g["title"])), "app": SOON, "words": " ".join(names),
+			"go": func(phone) -> void:
+				open_app(phone, SOON)
+				open_soon(group)})
+	return out
 
 
 ## The white line under an app's title, as in the game's own apps ("Where to?").

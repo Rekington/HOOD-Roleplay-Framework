@@ -148,7 +148,13 @@ func _check_no_pops() -> Dictionary:
 	return _pass("no printer pop or sound over one tick (%d running printer(s) in our world)" % near, data)
 
 
+## Asked once more when nothing comes back: the server drops an ask that reaches it under a second after the last.
 func _ask() -> Dictionary:
+	var got := await _ask_once()
+	return got if not got.is_empty() else await _ask_once()
+
+
+func _ask_once() -> Dictionary:
 	var wait_ms := _asked_msec + 1100 - Time.get_ticks_msec()
 	if wait_ms > 0:
 		await get_tree().create_timer(float(wait_ms) / 1000.0).timeout

@@ -1,6 +1,6 @@
 extends Node
-## Tester checks for the RP menus (views/interact.gd: the Z ring and its INTERACT actions, and no second home for "self" rows since F5 folded
-## into the F3 menu; views/jobs_levels.gd: the courier's cases and hires pages in the phone's Jobs app), run by
+## Tester checks for the RP menus (views/interact.gd: the Z ring and its INTERACT actions, and no second home for "self" rows since they folded
+## into the F5 menu; views/jobs_levels.gd: the courier's cases and hires pages in the phone's Jobs app), run by
 ## parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Design:
 ## docs/interact_menu.md, docs/research/menus_voice_hud_and_kastel_quest.md sections 2 and 3. Same shape as
 ## parts/selftest_economy.gd.
@@ -30,7 +30,7 @@ extends Node
 ##                           last and put the rest on the MORE ring. The test slices are removed again.
 ##   interact_no_self        F5's old "You" window is gone (no window hood_rp_interact), entries("self") is empty, and
 ##                           add() refuses a "self" entry and the moved-out ids (keys, describe, my_id, hands_up, radio,
-##                           my_cases, my_hires), so nothing gets a second home. (F5 opening F3 on ME is the menu
+##                           my_cases, my_hires), so nothing gets a second home. (F5 opening on ME is the menu
 ##                           tester's menu_f5_me.)
 ##   interact_phone_rows     the phone's Jobs app, on the Courier page (or under the game's list while job_levels is
 ##                           off), shows My cases while cargo_cases is on and Hires while courier_hire is on; each
@@ -42,12 +42,16 @@ extends Node
 ##                           (hood_rp_server modules/robbery.gd: move_whole, move_partial, move_no_room,
 ##                           move_keeps_state, not_takeable, phone_takeable, loot_rules, loot_still). Runs whether or
 ##                           not the features are on (the take is shared with ROB).
+##   interact_ring_tied      (J98) downed, cuffed, surrendered or held: Z doesn't open the ring and an open one closes;
+##                           with free hands it opens. The keys that go quiet name hood_rp_quick and no key that is gone.
+##                           The server refuses the ring's asks in each state and lets every other ask through
+##                           (tied_selftest: tied_table, tied_asks).
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
 const CHECKS := ["interact_z_bind", "interact_radial_player", "interact_no_self", "interact_phone_rows",
 	"interact_ring_top", "interact_ring_more", "interact_ring_rules", "interact_ring_frameless", "interact_search_live",
-	"interact_loot_engine"]
+	"interact_loot_engine", "interact_ring_tied"]
 const LOOT_ENGINE := ["move_whole", "move_partial", "move_no_room", "move_keeps_state", "not_takeable",
 	"phone_takeable", "loot_rules", "loot_still"]
 const LOOT_WAIT := 8.0
@@ -65,9 +69,9 @@ const ILLEGAL := ["rob", "grab", "kidnap_shield", "kidnap_car"]
 ## Top ring slices every role sees, the MORE ring's for everyone, and slices with a key cap.
 const TOP_ALWAYS := ["interact", "phone", "main_menu", "id_card"]
 const MORE_ALWAYS := ["my_character", "report"]
-const NO_KEYCAP := ["interact", "more", "kit"]   # KIT has no key of its own since J81
+const NO_KEYCAP := ["interact", "more", "kit", "chop_shop", "blueprints"]   # KIT has no key of its own since J81
 const MAX_SLICES := 8
-## Ids with a home elsewhere: add() must refuse them (KEYS: F3 CONTROLS; describe: F3 ME; my_id: F7; hands_up: H;
+## Ids with a home elsewhere: add() must refuse them (KEYS: F5 CONTROLS; describe: F5 ME; my_id: F7; hands_up: H;
 ## radio: F2; cases and hires: Jobs > Courier).
 const MOVED_OUT := ["keys", "describe", "my_id", "hands_up", "radio", "my_cases", "my_hires"]
 
@@ -75,6 +79,7 @@ var hood
 var net: Node
 var _on := false
 var _loot: Array = []   # every loot_selftest_result
+var _tied: Array = []   # every tied_selftest_result
 
 
 func setup(api, net_in: Node) -> void:
@@ -88,6 +93,9 @@ func setup(api, net_in: Node) -> void:
 		net.on("loot_selftest_result", func(d: Variant) -> void:
 			if d is Dictionary:
 				_loot.append((d as Dictionary).duplicate(true)))
+		net.on("tied_selftest_result", func(d: Variant) -> void:
+			if d is Dictionary:
+				_tied.append((d as Dictionary).duplicate(true)))
 
 
 func has_check(check: String) -> bool:
@@ -118,10 +126,73 @@ func run_check(check: String) -> Dictionary:
 			return _check_search_live()
 		"interact_loot_engine":
 			return await _check_loot_engine()
+		"interact_ring_tied":
+			return await _check_ring_tied()
 	return _fail("no interact check named " + check)
 
 
 # ------------------------------------------------------------------ checks
+
+func _check_ring_tied() -> Dictionary:
+	var menu: Object = Engine.get_meta(MENU_META) if Engine.has_meta(MENU_META) else null
+	if menu == null:
+		return _fail("views/interact.gd is not running (no hood_rp_interact meta)")
+	if String(menu.call(&"tied_by", menu.call(&"facts"))) != "":
+		return _skip("the tester is %s now" % menu.call(&"tied_by", menu.call(&"facts")))
+	var problems: Array = []
+	menu.call(&"_press_z")
+	await _ring_frames()
+	var free := _ring_open()
+	if not free:
+		problems.append("Z didn't open the ring with free hands")
+	menu.set(&"test_facts", {"cuffed": true})
+	await _ring_frames()
+	if _ring_open():
+		problems.append("the open ring stayed when cuffed")
+	for fact: String in ["downed", "cuffed", "surrendered", "held"]:
+		menu.set(&"test_facts", {fact: true})
+		menu.call(&"_press_z")
+		await _ring_frames()
+		if _ring_open():
+			problems.append("the ring opened while %s" % fact)
+			hood.ui.close(RADIAL)
+			await _ring_frames()
+	menu.set(&"test_facts", {})
+	var consts := (menu.get_script() as Script).resource_path.get_base_dir()
+	for row: Array in [["hands_up", "FROZEN_OURS"], ["kidnap", "FROZEN"], ["cuffs", "BLOCKED"]]:
+		var script := load(consts.path_join(String(row[0]) + ".gd")) as Script
+		var list: Array = script.get_script_constant_map().get(row[1], []) if script != null else []
+		for key: String in ["hood_rp_quick", "hood_rp_lean_left", "hood_rp_lean_right"]:
+			if not list.has(StringName(key)):
+				problems.append("%s.gd %s leaves %s on" % [row[0], row[1], key])
+		for key: StringName in list:
+			if String(key).begins_with("hood_rp_") and not InputMap.has_action(key):
+				problems.append("%s.gd %s names %s, which is gone" % [row[0], row[1], key])
+	var from := _tied.size()
+	net.request("tied_selftest", {})
+	var until := Time.get_ticks_msec() + int(LOOT_WAIT * 1000.0)
+	while _tied.size() == from and Time.get_ticks_msec() < until:
+		await get_tree().create_timer(0.2).timeout
+	var engine: Dictionary = _tied[_tied.size() - 1] if _tied.size() > from else {}
+	if engine.is_empty():
+		problems.append("no tied_selftest_result within %d s" % int(LOOT_WAIT))
+	for r: Variant in engine.get("results", []):
+		if r is Dictionary and not bool((r as Dictionary).get("ok", false)):
+			problems.append("%s: %s" % [r["name"], r.get("detail", "")])
+	if not problems.is_empty():
+		return _fail("; ".join(problems), {"engine": engine})
+	return _pass("the ring opens with free hands only, closes when cuffed, and the server refuses its asks then", {"engine": engine})
+
+
+func _ring_open() -> bool:
+	var w: Object = UIManager.find_window(RADIAL)
+	return w != null and bool(w.get(&"is_open"))
+
+
+func _ring_frames() -> void:
+	for i in 20:
+		await get_tree().process_frame
+
 
 func _check_search_live() -> Dictionary:
 	var menu: Object = _menu()

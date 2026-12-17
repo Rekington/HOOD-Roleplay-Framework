@@ -18,13 +18,13 @@ extends Node
 ##                          is there.
 ##   crypto_coin_key        the coin switch is the miner's own interaction (J81): no HOOD RP key (no InputMap action
 ##                          hood_rp_miner_coin, no miner_coin in binds.gd ACTIONS, so C is free), parts/miners.gd
-##                          switches on the game's alt_use_item, and a miner's look prompt line reads exactly "Press
-##                          [alt_use_item] to change coin mining. Head to the Lucky 14 to check the value of your coin."
+##                          switches on the game's alt_use_item, and a miner's look prompt line reads exactly
+##                          "[alt_use_item] Change coin"
 ##                          (the look prompt draws [action] as the game's keycap).
 ##   crypto_devalue_key     (J42) the devalue setting: every miner id with a devalued coin
 ##                          (hood_rp_miner_large_harbourium_chromecoin) reads back its size, coin and devalued coin here
 ##                          (the same coin twice is no miner), shift + the right mouse is a devalue press and a plain one
-##                          is not, and the prompt's devalue line names the coin pushed down ("off" without).
+##                          is not, and the prompt's devalue line reads exactly "Shift + [alt_use_item] Push coin down".
 ##   crypto_state           crypto_open is answered: ok, the three coins with a price at or over their floor (a coin
 ##                          nobody has mined sits at it, I1) and a history,
 ##                          and none of the keys that could carry the week ahead anywhere in the message.
@@ -51,7 +51,8 @@ const TICK_SECONDS := 60.0
 const MINER_SHARE_MAX := 0.7   # modules/crypto.gd MINER_SHARE_MAX: a miner makes at most this share of a printer
 const IDS := ["kastelkoin", "harbourium", "chromecoin"]
 const SIZES := ["small", "medium", "large"]
-const COIN_LINE := "Press [alt_use_item] to change coin mining. Head to the Lucky 14 to check the value of your coin."
+const COIN_LINE := "[alt_use_item] Change coin"
+const DEVALUE_LINE := "Shift + [alt_use_item] Push coin down"
 const FUTURE_KEYS := ["week", "steps", "target", "pos", "from", "weeks"]   # modules/crypto.gd FUTURE_KEYS
 const ENGINE_CHECKS := ["miner_tick", "miner_rates", "coin_switch", "coin_output", "price_bias", "week_drawn_once",
 	"buy_sell_round_trip", "crash_relaunch", "future_never_sent", "exchange_moves_price", "supply_tracking",
@@ -261,7 +262,7 @@ func _check_coin_key() -> Dictionary:
 	data["line"] = line
 	if line != COIN_LINE:
 		return _fail("the miner prompt line reads \"%s\"" % line, data)
-	if InputHints.split_keys(line).size() != 3:
+	if InputHints.split_keys("Hold  " + line).size() != 3:
 		return _fail("the look prompt does not split the line into text, keycap, text", data)
 	var key_text := String(GameConfig.format_event(GameConfig.action_event(action)))
 	return _pass("coin switch on the miner's own interaction (%s); C is free; the miner prompt says: %s" % [key_text,
@@ -293,13 +294,11 @@ func _check_devalue_key() -> Dictionary:
 	plain.pressed = true
 	if not bool(miners.devalue_press(shift)) or bool(miners.devalue_press(plain)):
 		return _fail("shift + right mouse is not the devalue press, or a plain right mouse is")
-	var on := String(miners.devalue_line("hood_rp_miner_large_harbourium_chromecoin"))
-	var off := String(miners.devalue_line("hood_rp_miner_large"))
-	data["on"] = on
-	data["off"] = off
-	if not on.begins_with("Shift + [alt_use_item]") or on.ends_with("off.") or not off.ends_with("off."):
-		return _fail("the devalue prompt lines read \"%s\" and \"%s\"" % [on, off], data)
-	return _pass("ids with a devalued coin read back; shift + right mouse sets it; prompt: %s / %s" % [on, off], data)
+	var line := String(miners.devalue_line())
+	data["line"] = line
+	if line != DEVALUE_LINE:
+		return _fail("the devalue prompt line reads \"%s\"" % line, data)
+	return _pass("ids with a devalued coin read back; shift + right mouse sets it; prompt: %s" % line, data)
 
 
 func _check_state() -> Dictionary:

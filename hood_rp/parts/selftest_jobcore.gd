@@ -22,16 +22,23 @@ extends Node
 ##                        while that duty shows on in the state the server last sent (the Jobs app opens on that job).
 ##   jobcore_skills       (J36) `job_levels` carries `skills`: Engineering, Scavenging, Lockwork, Driving, Logistics, each
 ##                        with its job, a level that fits its XP on the one curve (L2 at 500, L3 at 1500; L1 with no XP
-##                        only once started), next_xp 500 / 1500 / -1; xp_for_level is [0, 0, 500, 1500]; every job
+##                        only for a job started before 2026-12-15), next_xp 500 / 1500 / -1; xp_for_level is [0, 0, 500, 1500]; every job
 ##                        row's `skill` names its skill at the row's own level.
 ##   jobcore_skill_engine (J36) `job_skills_selftest`: the server's engine checks all pass (skills_curve, skills_names,
-##                        skills_migrate, skills_sources, skills_duplicate, skills_api).
+##                        skills_migrate, skills_sources, skills_duplicate, skills_api; skills_every_bag: each bag 4
+##                        XP, five 20; skills_first_task: nothing finished is level 0; skills_pick_same_lock and
+##                        skills_pick_hour: a lock once a day, 10 an hour; skills_perks: the street radio at
+##                        Engineering 3).
+##   jobcore_skill_perk   `job_levels` skills: Engineering names the street radio perk, how it is earned, and `held`
+##                        exactly from its level 3; no other skill has a perk. Scavenging's and the others' lists are empty.
 const CHECKS := ["jobcore_titles", "jobcore_scrap_board", "jobcore_scrap_text", "jobcore_duty_opens", "jobcore_skills",
-	"jobcore_skill_engine"]
+	"jobcore_skill_engine",
+	"jobcore_skill_perk"]
 const SKILLS := {"engineering": ["Engineering", "scrap"], "scavenging": ["Scavenging", "trash"],
 	"lockwork": ["Lockwork", "locksmith"], "driving": ["Driving", "taxi"], "logistics": ["Logistics", "courier"]}
 const ENGINE_CHECKS := ["skills_curve", "skills_names", "skills_migrate", "skills_sources", "skills_duplicate",
-	"skills_api"]
+	"skills_api", "skills_every_bag", "skills_first_task", "skills_pick_same_lock", "skills_pick_hour", "skills_perks",
+	"jobs_kept_shift", "jobs_first_run", "jobs_extras", "jobs_trash_own_van"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const TITLES := {
 	"scrap": ["Maintenance Trainee", "Maintenance Worker", "Maintenance Chief"],
@@ -80,6 +87,8 @@ func run_check(check: String) -> Dictionary:
 			return _check_duty_opens()
 		"jobcore_skills":
 			return await _check_skills()
+		"jobcore_skill_perk":
+			return await _check_skill_perk()
 		"jobcore_skill_engine":
 			return await _check_skill_engine()
 	return _fail("no job core check named " + check)
@@ -198,6 +207,35 @@ func _check_skills() -> Dictionary:
 				{"row": row, "skill": sk})
 		seen.append("%s %d (%d XP)" % [sk.get("name"), level, xp])
 	return _pass("skills: " + ", ".join(PackedStringArray(seen)), {"skills": skills})
+
+
+func _check_skill_perk() -> Dictionary:
+	if (await _ask_levels()).is_empty():
+		return _fail("no job_levels answer with levels within %d s (is job_levels on?)" % int(WAIT))
+	var skills: Variant = (_levels[-1] as Dictionary).get("skills")
+	if not skills is Array or (skills as Array).is_empty():
+		return _fail("job_levels carries no skills", {"skills": skills})
+	var line := ""
+	for raw: Variant in skills:
+		var sk: Dictionary = raw if raw is Dictionary else {}
+		if not sk.get("perks") is Array:
+			return _fail("%s has no perks list (old server?)" % sk.get("name"), sk)
+		var perks: Array = sk["perks"]
+		if String(sk.get("id", "")) != "engineering":
+			if not perks.is_empty():
+				return _fail("%s has a perk nobody decided" % sk.get("name"), sk)
+			continue
+		if perks.size() != 1 or not perks[0] is Dictionary:
+			return _fail("Engineering should have one perk", sk)
+		var perk: Dictionary = perks[0]
+		if String(perk.get("id", "")) != "street_radio" or int(perk.get("level", 0)) != 3 \
+				or not String(perk.get("text", "")).contains("Engineering level 3") \
+				or bool(perk.get("held", false)) != (int(sk.get("level", 0)) >= 3):
+			return _fail("the street radio perk is wrong", sk)
+		line = "%s (held: %s)" % [perk["text"], perk["held"]]
+	if line == "":
+		return _fail("no Engineering skill", {"skills": skills})
+	return _pass(line, {"skills": skills})
 
 
 func _check_skill_engine() -> Dictionary:

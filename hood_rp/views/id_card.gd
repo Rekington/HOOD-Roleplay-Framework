@@ -3,7 +3,7 @@ extends Node
 ## (card_show). A card someone shows you (card_seen) opens the same window with their card and no SHOW button.
 ## The card is only what the server sent: your own comes in char_result, other people's in card_seen.
 ## With descriptions on (feature `intros`, docs/intros.md) your own card also shows how strangers see you; you edit
-## it in one place only, the HOOD RP menu (F3 or F5, ME, views/main_menu.gd), which also links here with open_own().
+## it in one place only, the HOOD RP menu (F5, ME, views/main_menu.gd), which also links here with open_own().
 ## Showing your card also tells the one who sees it your name (the server does that). Shaking hands, and showing the
 ## card to the one player you look at, are on the Z radial (views/interact.gd).
 ## Other views: Engine.get_meta(&"hood_rp_id_card").open_own().

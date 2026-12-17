@@ -13,14 +13,13 @@ extends Node
 ##     status_of(printer) -> String    "Needs Power", "Tray full" or "Mining <coin>"
 ##     readout_of(printer) -> String   "Mined: 0.1042 CHRM"
 ##   and patches/miners_prompt.gd (MoneyPrinter.prompt_text) asks prompt_of(printer, player): the game's "Hold" and
-##   "[use_item] Collect", then "Press [alt_use_item] to change coin mining. Head to the Lucky 14 to check the value of
-##   your coin." with the right mouse as the game's keycap (the look prompt turns "[action]" into a keycap; never on a
+##   "[use_item] Collect", then "[alt_use_item] Change coin" with the right mouse as the game's keycap (the look prompt turns "[action]" into a keycap; never on a
 ##   police phone; only with empty hands, as Collect: with a gun the right mouse aims).
 ##   All from the server's shared crypto_miners {mines: {size: {id, name, tag}}, coins: {coin: {id, name, tag}},
 ##   tray: {size: {coin: coins}}, on}; the coin a miner mines is in its item id (coin_of).
 ## - The coin switch is the miner's own interaction (J81, off C): the game's alt use (right mouse) on a mounted miner
 ##   the look prompt is on, hands free of a weapon, sends crypto_miner_coin {rack, index}. The server collects its tray
-##   into your wallet, moves it on to the next coin and answers with an alert. Read in _input, so the game's own right
+##   onto your wallet of that coin, moves it on to the next coin and answers with an alert. Read in _input, so the game's own right
 ##   mouse (a quick pickup) does not take that press.
 ## - The devalue setting (J42): shift + the same right mouse sends crypto_miner_coin {rack, index, devalue: true}: the
 ##   miner keeps mining its coin and pushes the next coin down (off, then each coin it does not mine, then off). It is
@@ -38,7 +37,7 @@ const META := &"hood_rp_miners"
 const PREFIX := "hood_rp_miner_"
 ## Equal to hood_rp_server modules/crypto.gd MINER_FIELDS and KINDS.
 const MINER_FIELDS := {
-	"description": "A money printer rebuilt to mine coin instead of cash. Mount it in a printer rack on a live circuit. Slow and quiet; its coins trade downstairs at the Lucky 14.",
+	"description": "Mines coins, not cash. Needs a powered rack.",
 	"illegal": true,
 }
 const KINDS := {
@@ -54,9 +53,9 @@ const COINS := ["kastelkoin", "harbourium", "chromecoin"]
 ## The game action that switches the coin (the miner's own interaction: right mouse by default).
 const ACTION := &"alt_use_item"
 ## The line the coin switch adds to a miner's look prompt ([%s]: the keycap of ACTION).
-const SWITCH_LINE := "Press [%s] to change coin mining. Head to the Lucky 14 to check the value of your coin."
-## J42: the devalue line after it ([%s]: the same keycap; then the coin pushed down, or "off").
-const DEVALUE_LINE := "Shift + [%s] pushes a coin down: %s."
+const SWITCH_LINE := "[%s] Change coin"
+## J42: the devalue line after it ([%s]: the same keycap). The status line above names the coin pushed down.
+const DEVALUE_LINE := "Shift + [%s] Push coin down"
 ## The film over a miner's model: a half see-through steel grey that washes the printer's green or blue out.
 const FILM := Color(0.52, 0.53, 0.55, 0.6)
 
@@ -246,7 +245,7 @@ func prompt_of(printer: Node, player: Node) -> String:
 	if float(printer.call(&"pocket")) >= 0.000001 and CarryController.lmb_grabs(p):
 		text += "  [use_item] Collect"
 	if switch_shown() and CarryController.lmb_grabs(p):
-		text += "  " + switch_line() + "  " + devalue_line(printer.get(&"item_id"))
+		text += "  " + switch_line() + "  " + devalue_line()
 	return text
 
 
@@ -255,10 +254,9 @@ func switch_line() -> String:
 	return SWITCH_LINE % String(ACTION)
 
 
-## J42: "Shift + [alt_use_item] pushes a coin down: ChromeCoin." (or "off") for this miner.
-func devalue_line(item_id: Variant) -> String:
-	var down := devalue_in_id(item_id)
-	return DEVALUE_LINE % [String(ACTION), String(coin_info(down).get("name", down)) if down != "" else "off"]
+## J42: "Shift + [alt_use_item] Push coin down".
+func devalue_line() -> String:
+	return DEVALUE_LINE % String(ACTION)
 
 
 ## The line shows while crypto is on, never on a police phone (police phones show nothing illegal).

@@ -22,7 +22,7 @@ extends Node
 ##                   default_civilian, kit_timers, kit_weights, early_unkit_refused, heat_resets_lock,
 ##                   cancel_on_move_hit, relog_keeps_kitted, stowed_gear_rules, armour_stowed, kit_sets,
 ##                   kit_stored_slots (J1: held pieces, a helmet on the head is the Kit Head, death rules),
-##                   suspicion_levels (J2: low, medium and high from what shows: worn, in the hands, guns
+##                   suspicion_levels (J95: the points and the level from what shows: worn, in the hands, guns
 ##                   on the body; pocket-only items do not count; licences),
 ##                   stowed_gear_unusable (on your own body); early_unkit_refused (J2): the lock only after combat
 ##   kit_item_menu   J1: the inventory window has the item menu (patches/kit_inventory_helpers.gd) and its right

@@ -303,7 +303,7 @@ func _show_ended(d: Dictionary) -> void:
 	if code == "moved":
 		_release()   # the ringing phone left our hands: quietly
 		return
-	if code == "firmware":
+	if code in ["firmware", "guide"]:   # the Kastel guide's calls end the same way (server modules/kastel_guide.gd)
 		_firmware_ended(d)
 		return
 	if ERROR_CODES.has(code):
@@ -355,7 +355,8 @@ func _firmware_ended(d: Dictionary) -> void:
 
 ## Types `words` into the page's body with the game's own typewriter (`_call_type`, ticked by the phone while the
 ## incoming page shows), as the game does for its story and shop calls once they connect. Plain text without it.
-func _type_words(phone: Object, words: String) -> void:
+func _type_words(phone: Object, text: String) -> void:
+	var words := _with_keys(text)
 	_call_said = words
 	var type_box: Variant = phone.get(&"_call_type")
 	if type_box is Object and (type_box as Object).has_method(&"start"):
@@ -656,7 +657,7 @@ func _fill_window() -> void:
 	_win_box.add_child(_win_status)
 	var firmware := bool(shown.get("firmware", false))
 	if firmware and state != "ringing":
-		var said := String(shown.get("say", shown.get("text", "")))
+		var said := _with_keys(String(shown.get("say", shown.get("text", ""))))
 		if said != "":
 			_win_box.add_child(hood.ui.text(said, true))
 	var row := HBoxContainer.new()
@@ -718,6 +719,12 @@ func _texts():
 		return null
 	var t = Engine.get_meta(TEXTS_META)
 	return t if is_instance_valid(t) and t.has_method(&"open_thread") else null
+
+
+## The Kastel guide's words name keys as tokens: the player's own binds go in (views/contacts.gd with_keys).
+func _with_keys(text: String) -> String:
+	var contacts: Variant = Engine.get_meta(&"hood_rp_contacts") if Engine.has_meta(&"hood_rp_contacts") else null
+	return String(contacts.with_keys(text)) if is_instance_valid(contacts) and contacts.has_method(&"with_keys") else text
 
 
 func _sfx(id: StringName, db: float) -> void:

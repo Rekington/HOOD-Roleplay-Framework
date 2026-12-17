@@ -10,9 +10,15 @@ extends Node
 ## - Case window: the case's rows (TAKE), your pockets (PUT), who you trust (REMOVE), FORCE IT OPEN when the server
 ##   says your tool fits its lock (J22 tiers: lockpick, advanced lockpick, drill), and an on-duty officer's lookup.
 ##   Flex (J22): O on the case in your own hands shows it read only (cases_state flex: true); set it down to move things.
+## - J93: a case is a bag with a code. A locked case asks for it (four digits, hidden as you type, sent to the server
+##   once and kept nowhere here); right, and it opens. Whoever knows the code has LOCK / UNLOCK; the owner also has SET
+##   CODE / CHANGE CODE, in the open case and, for a forgotten code, where it asks.
+## - J93, forcing: FORCE IT OPEN starts it and the server runs the clock (10 to 40 s). A bar at the bottom shows how far
+##   it is and you stay crouched at the case; walking off stops it. Everybody near hears it: the game's lockpick sound
+##   again and again, or its drill, at the case (cases_noise).
 ## - J22 follow-up: whoever carries a case flexes it, and the server shows it to the people near them too (shown_by),
-##   unless the owner locked it. An unlocked case of someone else's opens read only (FORCE IT OPEN when your tool
-##   fits). The owner's controls: LOCK / UNLOCK and GIVE AWAY by character name. Z on a person: GIVE YOUR CASE, and
+##   unless it is locked. An unlocked case of someone else's opens read only (FORCE IT OPEN when your tool
+##   fits). The owner also has GIVE AWAY by character name. Z on a person: GIVE YOUR CASE, and
 ##   for an officer DEMAND CASE UNLOCK (gift_to, demand_unlock). The small Case window ASK_WINDOW answers a gift
 ##   (ACCEPT / DECLINE) or an officer's demand (UNLOCK IT / REFUSE): cases_gift, cases_demand.
 ## - J58 packed rigs: the window lists the packed machines (UNPACK) and what the server says you could pack from where
@@ -21,7 +27,8 @@ extends Node
 ## - Your cases and the courier's hires are phone pages, drawn by views/jobs_levels.gd under the Courier job
 ##   (Jobs > Courier > My cases, Hires; 2026-12-10, they were game windows before). This file keeps their data and
 ##   asks the server: cases_state() / ask_list(), report_stolen / report_found / buy (at a hardware store);
-##   hires_state() / ask_hires(), jobs(), contracts(role), lost(), deliver(uid), withdraw(id), take_job(id),
+##   hires_state() / ask_hires(), jobs(), contracts(role), lost(), deliver(uid, cash), withdraw(id),
+##   take_job(id, bond),
 ##   hire_cancel(id); the signal `changed` redraws the pages.
 ## - J22 bank deliveries (server courier_hire.gd): the owner books a case for delivery to their bank (deliver), any
 ##   courier takes the job (take_job) and hands the case in at the bank clerk. A failed delivery is offered back by
@@ -50,6 +57,7 @@ const KINDS := {
 	"l": {"id": "hood_rp_case_l", "name": "Strongbox", "bases": ["cash_safe", "job_parcel", "money_bag"],
 		"tint": Color(0.3, 0.32, 0.35)},
 }
+const NOISE_GAP_MS := 2600   # the server repeats cases_noise every 2 s; the drill stops this long after the last one
 const FIELDS := {
 	"max_stack": 1,
 	"sell_value": 0,
@@ -59,6 +67,7 @@ const FIELDS := {
 	"carry_only": true,
 }
 const SIZE_ORDER := ["s", "m", "l"]
+const CODE_DIGITS := 4
 
 var hood
 var net: Node
@@ -73,6 +82,14 @@ var _watched: Object = null
 var _ask := {}             # the last cases_gift (kind "gift") or cases_demand (kind "demand")
 var _ask_box: VBoxContainer
 var _gift_name: LineEdit
+var _code_field: LineEdit      # the code being typed (secret)
+var _force := {}               # while forcing a lock: {seconds, name, from_ms}
+var _force_hud: Control
+var _force_label: Label
+var _force_back: ColorRect
+var _force_fill: ColorRect
+var _crouched: WeakRef = null  # the body we keep crouched while forcing
+var _drills := {}              # pickup path -> {player: AudioStreamPlayer3D, until_ms}
 
 
 func setup(api, net_in: Node) -> void:
@@ -84,6 +101,8 @@ func setup(api, net_in: Node) -> void:
 		{"width": 540, "on_open": _on_case_open, "on_close": _on_case_close})
 	net.on("cases_state", _on_state)
 	net.on("cases_result", _on_result)
+	net.on("cases_noise", _on_noise)
+	hood.ui.add_hud(_make_force_hud, "hood_rp")
 	net.on("courier_hire_state", _on_hire_state)
 	hood.ui.window(ASK_WINDOW, "Case", func(b: VBoxContainer, _w: Node) -> void: _ask_box = b,
 		{"width": 420, "on_open": func(_w: Node) -> void: _draw_ask()})
@@ -94,12 +113,14 @@ func setup(api, net_in: Node) -> void:
 			_case = {}
 			_list = {}
 			_hires = {}
+			_set_force({})
 			hood.ui.close(CASE_WINDOW)
 			hood.ui.close(ASK_WINDOW)
 			changed.emit())
 
 
 func _exit_tree() -> void:
+	_set_force({})
 	if Engine.has_meta(META) and Engine.get_meta(META) == self:
 		Engine.remove_meta(META)
 
@@ -231,17 +252,19 @@ func lost() -> Array:
 	return rows if rows is Array else []
 
 
-## Book one of our cases for delivery to our bank (the server sets and takes the fee).
-func deliver(uid: String) -> void:
-	net.request("courier_hire", {"op": "post", "uid": uid})
+## Book one of our cases for delivery to our bank. The server sets the fee and takes nothing: it is paid at pick up, by
+## card, or in cash if we ask for it here (`cash`) and the courier says yes there.
+func deliver(uid: String, cash := false) -> void:
+	net.request("courier_hire", {"op": "post", "uid": uid, "cash": cash})
 
 
 func withdraw(id: String) -> void:
 	net.request("courier_hire", {"op": "withdraw", "id": id})
 
 
-func take_job(id: String) -> void:
-	net.request("courier_hire", {"op": "accept", "id": id})
+## `bond`: the bond the page showed (jobs()[].bond). Without it the server tells the bond first and wants a second ask.
+func take_job(id: String, bond := -1) -> void:
+	net.request("courier_hire", {"op": "accept", "id": id, "bond": bond})
 
 
 func hire_cancel(id: String) -> void:
@@ -408,6 +431,8 @@ func _on_state(data: Variant) -> void:
 		"list":
 			_list = d.duplicate(true)
 			changed.emit()
+		"force":
+			_set_force(d if bool(d.get("on", false)) else {})
 
 
 ## Every line also arrives as a toast from the server; this only refreshes screens.
@@ -425,6 +450,105 @@ func _on_hire_state(data: Variant) -> void:
 	changed.emit()
 
 
+# ------------------------------------------------------------------ forcing a lock (J93)
+
+## {} ends it. Shows only: the server decides when the lock gives.
+func _set_force(d: Dictionary) -> void:
+	_force = {}
+	if not d.is_empty():
+		_force = {"seconds": maxf(float(d.get("seconds", 10)), 1.0), "name": String(d.get("name", "Case")),
+			"from_ms": Time.get_ticks_msec()}
+		hood.ui.close(CASE_WINDOW)
+	if is_instance_valid(_force_hud):
+		_force_hud.visible = not _force.is_empty()
+	var me = UIManager.local_player
+	if not _force.is_empty() and me != null and is_instance_valid(me) and me is Player and not bool(me.get(&"crouch_hold")):
+		me.set(&"crouch_hold", true)
+		_crouched = weakref(me)
+	elif _force.is_empty() and _crouched != null:
+		var body: Object = _crouched.get_ref()
+		_crouched = null
+		if body != null:
+			body.set(&"crouch_hold", false)
+
+
+## The same bar as kitting up (views/kit.gd): a line and a bar at the bottom.
+func _make_force_hud() -> Control:
+	var root := Control.new()
+	root.name = "HoodRpCaseHud"
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var box := VBoxContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	box.offset_left = -160.0
+	box.offset_right = 160.0
+	box.offset_top = -190.0
+	box.offset_bottom = -150.0
+	box.add_theme_constant_override("separation", 6)
+	root.add_child(box)
+	_force_label = hood.ui.text("", false)
+	_force_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_force_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(_force_label)
+	_force_back = ColorRect.new()
+	_force_back.color = UITheme.PANEL_LIGHT
+	_force_back.custom_minimum_size = Vector2(320, 8)
+	_force_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(_force_back)
+	_force_fill = ColorRect.new()
+	_force_fill.color = UITheme.ACCENT
+	_force_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_force_fill.size = Vector2(0, 8)
+	_force_back.add_child(_force_fill)
+	root.visible = not _force.is_empty()
+	_force_hud = root
+	return root
+
+
+func _process(_delta: float) -> void:
+	var now := Time.get_ticks_msec()
+	for path: String in _drills.keys():
+		var row: Dictionary = _drills[path]
+		if now >= int(row["until_ms"]) or not is_instance_valid(row["player"]):
+			if is_instance_valid(row["player"]):
+				(row["player"] as Node).queue_free()
+			_drills.erase(path)
+	if _force.is_empty() or not is_instance_valid(_force_hud):
+		return
+	var done := clampf((now - int(_force["from_ms"])) / (float(_force["seconds"]) * 1000.0), 0.0, 1.0)
+	_force_label.text = hood.t("FORCING THE LOCK   (walk off to stop)")
+	_force_fill.size = Vector2(_force_back.size.x * done, _force_back.size.y)
+
+
+## Somebody near, or we, at a case's lock: {node, drill}, every 2 s while it goes on.
+func _on_noise(data: Variant) -> void:
+	if not data is Dictionary:
+		return
+	var path := String((data as Dictionary).get("node", ""))
+	var at: Node = get_node_or_null(NodePath(path)) if path.begins_with("/root/") else null
+	if not at is ItemPickup or Sfx == null:
+		return
+	if not bool((data as Dictionary).get("drill", false)):
+		Sfx.play_at(&"lockpick_start", at as Node3D, -4.0, randf_range(0.97, 1.03))
+		return
+	var until := Time.get_ticks_msec() + NOISE_GAP_MS
+	if _drills.has(path) and is_instance_valid(_drills[path]["player"]):
+		_drills[path]["until_ms"] = until
+		return
+	if not Sfx.master_enabled or not Sfx.has_sound(&"drill_working"):
+		return
+	var drill := AudioStreamPlayer3D.new()
+	drill.stream = Sfx.stream(&"drill_working")
+	drill.bus = &"Sfx"
+	drill.volume_db = -4.0
+	drill.unit_size = 5.0
+	drill.max_distance = 30.0
+	at.add_child(drill)
+	drill.play()
+	_drills[path] = {"player": drill, "until_ms": until}
+
+
 # ------------------------------------------------------------------ case window
 
 func _on_case_open(_w: Node) -> void:
@@ -432,16 +556,24 @@ func _on_case_open(_w: Node) -> void:
 	var player = hood.player()
 	if player != null and player.get(&"inventory") != null and _watched == null:
 		_watched = player.inventory
-		_watched.changed.connect(_draw_case)
+		_watched.changed.connect(_on_pockets)
 
 
 func _on_case_close(_w: Node) -> void:
-	if _watched != null and is_instance_valid(_watched) and _watched.changed.is_connected(_draw_case):
-		_watched.changed.disconnect(_draw_case)
+	if _watched != null and is_instance_valid(_watched) and _watched.changed.is_connected(_on_pockets):
+		_watched.changed.disconnect(_on_pockets)
 	_watched = null
 	if bool(_case.get("ok", false)):
 		net.request("cases", {"op": "close", "uid": String(_case.get("uid", ""))})
 	_case = {}
+
+
+## The pockets changed: draw again, but never under somebody's fingers while they type.
+func _on_pockets() -> void:
+	if (is_instance_valid(_code_field) and _code_field.has_focus()) \
+			or (is_instance_valid(_gift_name) and _gift_name.has_focus()):
+		return
+	_draw_case()
 
 
 func _draw_case() -> void:
@@ -476,8 +608,13 @@ func _draw_case() -> void:
 		flex_text = hood.t("You can look, not touch: only its owner and people they trust take things out.")
 	if flex_text != "":
 		_case_box.add_child(hood.ui.text(flex_text, true))
+	if bool(_case.get("can_lock", owner_me)):
+		_draw_lock(uid)
 	if owner_me:
 		_draw_owner(uid)
+	elif flex and bool(_case.get("has_code", false)) and not bool(_case.get("can_lock", false)) \
+			and not bool(_case.get("carried", false)):
+		_draw_code_entry(String(_case.get("node", "")))
 	if flex and bool(_case.get("can_force", false)) and not bool(_case.get("carried", false)):
 		var node_f := String(_case.get("node", ""))
 		_case_box.add_child(hood.ui.button("FORCE IT OPEN (%s)" % hood.t(String(_case.get("lock", "a lockpick"))),
@@ -515,9 +652,9 @@ func _draw_case() -> void:
 	if owner_me:
 		list.add_child(hood.ui.rule())
 		var access: Array = _case.get("access", [])
-		list.add_child(hood.ui.text("Who else can open it (Z on a person: GIVE CASE ACCESS)", true))
+		list.add_child(hood.ui.text("Opens it unlocked (Z on a person: GIVE CASE ACCESS)", true))
 		if access.is_empty():
-			list.add_child(hood.ui.text("Only you.", true))
+			list.add_child(hood.ui.text("Nobody yet.", true))
 		for i in access.size():
 			var who: int = i
 			list.add_child(_line(String(access[i]), [["REMOVE", func() -> void:
@@ -529,17 +666,24 @@ func _draw_case() -> void:
 	_case_box.add_child(scroll)
 
 
-## The owner's controls: LOCK / UNLOCK, and GIVE AWAY by typed character name (Z on a person: GIVE YOUR CASE).
-func _draw_owner(uid: String) -> void:
+## LOCK / UNLOCK, for the owner and whoever knows the code.
+func _draw_lock(uid: String) -> void:
 	var locked := bool(_case.get("locked", false))
 	var row := HBoxContainer.new()
-	var state: Label = hood.ui.text("Locked: only you open it or see inside." if locked
+	var has_code := bool(_case.get("has_code", false))
+	var state: Label = hood.ui.text(("Locked: asks for the code." if has_code else "Locked.") if locked
 		else "Unlocked: anyone can look inside.", true)
 	state.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(state)
-	row.add_child(hood.ui.button("UNLOCK" if locked else "LOCK", func() -> void:
-		net.request("cases", {"op": "lock", "uid": uid, "on": not locked})))
+	if locked or has_code:
+		row.add_child(hood.ui.button("UNLOCK" if locked else "LOCK", func() -> void:
+			net.request("cases", {"op": "lock", "uid": uid, "on": not locked})))
 	_case_box.add_child(row)
+
+
+## The owner's controls: SET CODE / CHANGE CODE, and GIVE AWAY by typed character name (Z on a person: GIVE YOUR CASE).
+func _draw_owner(uid: String) -> void:
+	_draw_set_code(uid, bool(_case.get("has_code", false)))
 	var gift := HBoxContainer.new()
 	_gift_name = LineEdit.new()
 	_gift_name.placeholder_text = hood.t("Character name")
@@ -553,6 +697,42 @@ func _draw_owner(uid: String) -> void:
 	_case_box.add_child(gift)
 
 
+## Four digits and one button: the owner's first code, or a new one.
+func _draw_set_code(uid: String, has_code: bool) -> void:
+	_code_row("New code" if has_code else "Pick a 4 digit code", "CHANGE CODE" if has_code else "SET CODE",
+		func(code: String) -> void: net.request("cases", {"op": "set_code", "uid": uid, "code": code}))
+
+
+## Four digits and OPEN: the code of a case that asks for it.
+func _draw_code_entry(node: String) -> void:
+	_code_row("Code", "OPEN", func(code: String) -> void:
+		net.request("cases", {"op": "code", "node": node, "code": code}))
+
+
+## A hidden field and its button (Enter presses it too). The digits leave the field the moment they are sent.
+func _code_row(hint: String, word: String, send: Callable) -> LineEdit:
+	var row := HBoxContainer.new()
+	var field := LineEdit.new()
+	field.placeholder_text = hood.t(hint)
+	field.max_length = CODE_DIGITS
+	field.secret = true
+	field.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var go := func() -> void:
+		var code := field.text
+		field.text = ""
+		if code.length() == CODE_DIGITS and code.is_valid_int():
+			send.call(code)
+		else:
+			hood.ui.toast(hood.t("A code is four digits."), 0)
+	field.text_submitted.connect(func(_text: String) -> void: go.call())
+	row.add_child(field)
+	row.add_child(hood.ui.button(word, go))
+	_case_box.add_child(row)
+	_code_field = field
+	return field
+
+
 ## J58: the packed machines (UNPACK) and what could be packed from here (PACK, or why not).
 func _draw_rigs(list: VBoxContainer, uid: String, flex: bool) -> void:
 	var rigs: Array = _case.get("rigs", [])
@@ -560,7 +740,7 @@ func _draw_rigs(list: VBoxContainer, uid: String, flex: bool) -> void:
 	if rigs.is_empty() and (flex or max_rigs <= 0):
 		return
 	list.add_child(hood.ui.rule())
-	list.add_child(hood.ui.text(hood.t("Packed rig: %d of %d machines") % [rigs.size(), max_rigs], true))
+	list.add_child(hood.ui.text(hood.t("%d of %d machines packed") % [rigs.size(), max_rigs], true))
 	for rig: Variant in rigs:
 		if not rig is Dictionary:
 			continue
@@ -571,7 +751,7 @@ func _draw_rigs(list: VBoxContainer, uid: String, flex: bool) -> void:
 		return
 	var options: Array = _case.get("pack", [])
 	if options.is_empty():
-		list.add_child(hood.ui.text("Hold a printer, miner or rack, or stand at your rack, to pack it.", true))
+		list.add_child(hood.ui.text("Hold a machine or stand at a rack.", true))
 	for o: Variant in options:
 		if not o is Dictionary:
 			continue
@@ -597,6 +777,12 @@ func _draw_refused() -> void:
 	var why: Label = hood.ui.text(String(_case.get("reason", "")))
 	why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_case_box.add_child(why)
+	if bool(_case.get("ask_code", false)):
+		_draw_code_entry(String(_case.get("node", "")))
+		_code_field.grab_focus.call_deferred()
+	if bool(_case.get("new_code", false)) and String(_case.get("uid", "")) != "":
+		var mine := String(_case["uid"])
+		_case_box.add_child(hood.ui.button("FORGOT IT: NEW CODE", func() -> void: _draw_forgot(mine)))
 	var look: Variant = _case.get("lookup")
 	if look is Dictionary:
 		var l: Dictionary = look
@@ -612,11 +798,21 @@ func _draw_refused() -> void:
 	if bool(_case.get("can_force", false)):
 		var node := String(_case.get("node", ""))
 		_case_box.add_child(hood.ui.rule())
-		_case_box.add_child(hood.ui.text(hood.t("Its lock takes %s. You have one: force it, and the case stays marked.")
+		_case_box.add_child(hood.ui.text(hood.t("Its lock takes %s. You have one. Forcing takes a while, and people hear it.")
 			% String(_case.get("lock", "a lockpick")), true))
 		_case_box.add_child(hood.ui.button("FORCE IT OPEN", func() -> void:
 			net.request("cases", {"op": "force", "node": node})
 			hood.ui.close(CASE_WINDOW)))
+
+
+## The owner forgot the code: a new one in its place.
+func _draw_forgot(uid: String) -> void:
+	if not is_instance_valid(_case_box):
+		return
+	_clear(_case_box)
+	_case_box.add_child(hood.ui.title("New code"))
+	_draw_set_code(uid, true)
+	_code_field.grab_focus.call_deferred()
 
 
 ## Pocket slots that could go in: [{slot, id, name, count}]. No cash, phone, bags, cases or unpaid goods (the server
@@ -664,6 +860,8 @@ func state_words(state: String, moved: bool, minutes: int) -> String:
 			return hood.t("withdrawn")
 		"expired":
 			return hood.t("nobody took it")
+		"returned":
+			return hood.t("called off, case returned")
 		"failed":
 			return hood.t("failed, the case is lost")
 	return state

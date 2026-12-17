@@ -7,7 +7,7 @@ extends Node
 ##
 ## Checks (CHECKS):
 ##   underground_banker_entries  (I3, J62) the casino cashier's first buttons in the game's chat box are CASINO
-##                               (INFO: STASH, OPEN THE STASH, CRYPTO, INVESTMENTS, Leave), OPEN THE STASH opens the
+##                               (INFO: STASH, OPEN THE STASH, CRYPTO, INVESTMENTS, FAKE PLATES, Leave), OPEN THE STASH opens the
 ##                               stash and INVESTMENTS leads to TRADE STOCKS (the KASTEL market); the bank clerk's are
 ##                               BANK. Read from the server (banker_lines).
 ##   underground_stash_refused   stash_open from where the tester stands (not at the cashier's counter) is refused:
@@ -15,6 +15,8 @@ extends Node
 ##   underground_stash_buy_refused  (J65) stash_buy {to: 0} from where the tester stands (not at the counter, no
 ##                               stash open) is refused: stash_contents {closed, away}, no rows, and the pocket cash
 ##                               does not move.
+##   underground_engine          the server's own checks on scratch stashes (ENGINE): stashes from before J65 keep every
+##                               item, one over the base size moves to 5 rows for free and only once, and the sizes.
 ##   underground_phone_refused   (normal mode, needs run_tester.py) step underground_in makes run_tester.py write
 ##                               rp_admin/underground_test.json, so the server counts the tester as downstairs; the
 ##                               server must send underground_state {inside: true, network: "KASTEL NETWORK"}, the
@@ -32,8 +34,10 @@ extends Node
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
 const CHECKS := ["underground_banker_entries", "underground_stash_refused", "underground_stash_buy_refused",
+	"underground_engine",
 	"underground_phone_refused",
 	"underground_police_jammed"]
+const ENGINE := ["stash_migration", "stash_sizes"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const FEATURE := "underground"
 const KASTEL_ONLY := "Only the Kastel network"   # modules/calls.gd, texts.gd KASTEL_ONLY
@@ -43,10 +47,11 @@ const KASTEL_LINE := "KASTEL"                    # modules/texts.gd KASTEL_LINE
 const WAIT := 15.0
 const TEST_NUMBER := "555-0099"   # modules/calls.gd TEST_NUMBER
 ## I3: the bankers' first buttons (hood_rp_server data/banker_lines.gd), each then the game's Leave.
-const CASINO := ["rpl_stash_info", "rpl_show_vault", "rpl_crypto", "rpl_investments", "leave"]
+const CASINO := ["rpl_stash_info", "rpl_show_vault", "rpl_crypto", "rpl_investments", "rpl_plates", "rpl_blueprints",
+	"leave"]
 const BANK := ["rpb_withdraw", "rpb_deposit", "rpb_vault", "rpb_case", "rpb_licences", "rpb_shares", "rpb_phones", "rpb_cards",
 	"leave"]
-const CASINO_LABELS := ["INFO: STASH", "OPEN THE STASH", "CRYPTO", "INVESTMENTS", "Leave"]
+const CASINO_LABELS := ["INFO: STASH", "OPEN THE STASH", "CRYPTO", "INVESTMENTS", "FAKE PLATES", "BLUEPRINTS", "Leave"]
 
 var hood
 var net: Node
@@ -57,6 +62,7 @@ var _texts: Array = []         # every text_result
 var _calls: Array = []         # every call_state
 var _text_new: Array = []      # every text_new
 var _radio: Array = []         # every radio_state
+var _engine: Array = []        # every underground_selftest_result
 var _police: Array = []        # every police_result
 
 
@@ -75,6 +81,9 @@ func setup(api, net_in: Node) -> void:
 	net.on("call_state", func(d: Variant) -> void: _calls.append(d))
 	net.on("text_new", func(d: Variant) -> void: _text_new.append(d))
 	net.on("radio_state", func(d: Variant) -> void: _radio.append(d))
+	net.on("underground_selftest_result", func(d: Variant) -> void:
+		if d is Dictionary:
+			_engine.append(d))
 	net.on("police_result", func(d: Variant) -> void: _police.append(d))
 
 
@@ -96,11 +105,36 @@ func run_check(check: String) -> Dictionary:
 			return await _check_stash()
 		"underground_stash_buy_refused":
 			return await _check_stash_buy()
+		"underground_engine":
+			return await _check_engine()
 		"underground_phone_refused":
 			return await _check_phone()
 		"underground_police_jammed":
 			return await _check_police()
 	return _fail("no check named %s" % check)
+
+
+func _check_engine() -> Dictionary:
+	var from := _engine.size()
+	net.request("underground_selftest", {})
+	var t := 0.0
+	while _engine.size() <= from and t < WAIT:
+		await get_tree().create_timer(0.25).timeout
+		t += 0.25
+	if _engine.size() <= from:
+		return _fail("no underground_selftest_result within %.0f s" % WAIT)
+	var d: Dictionary = _engine.back()
+	var names: Array = []
+	for r: Variant in d.get("results", []):
+		if r is Dictionary:
+			names.append(String((r as Dictionary).get("name", "")))
+			if not bool((r as Dictionary).get("ok", false)):
+				return _fail("server check %s: %s" % [(r as Dictionary).get("name", "?"),
+					(r as Dictionary).get("detail", "")], d)
+	for want: String in ENGINE:
+		if not names.has(want):
+			return _fail("the server ran no %s check" % want, d)
+	return _pass("server: %s all pass" % ", ".join(PackedStringArray(names)), d)
 
 
 func _check_entries() -> Dictionary:

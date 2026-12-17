@@ -11,7 +11,7 @@ extends Node
 ##   The ring (SLICES, add_slice; clockwise from the top):
 ##     INTERACT      the RP actions on the player you look at (what Z did before; greyed with nobody in front, unless
 ##                   an on_no_target hook can use it, e.g. a dead body to bag): opens the actions ring
-##     PHONE (Q)     the game's phone key (UIManager.toggle_phone, gated by parts/phone_item.gd)
+##     PHONE (M)     the game's phone key (UIManager.toggle_phone, gated by parts/phone_item.gd)
 ##     RADIO (F2)    the radio window (views/radio.gd, feature voice_radio)
 ##     HOOD RP MENU (F5)   views/main_menu.gd on its last tab
 ##     ID CARD (F7)  your own card (views/id_card.gd)
@@ -27,6 +27,8 @@ extends Node
 ##   feature is off, except SEARCH while `downed` is on: on someone who is down the server makes it a loot,
 ##   docs/downed.md), CUFF / UNCUFF (views/cuffs.gd), GRAB and the
 ##   kidnap rows (views/kidnap.gd), GIVE ITEM greyed out as coming soon.
+## - Cuffed, surrendered, downed or held by a kidnapper (TIED, J98): the ring doesn't open, an open one closes, and the
+##   server refuses what it would ask.
 ## - Police: on a police phone (views/phone_layout.gd police_phone(), anyone in the force) no illegal option shows on
 ##   any ring: ILLEGAL ids and every entry or slice with `illegal: true` are left out (ROB, GRAB, HUMAN SHIELD, PUT IN
 ##   CAR). Slices with `police: "only"` show only on a police phone, `police: "never"` only off one.
@@ -119,6 +121,9 @@ const RING_SIZE := Vector2(660, 420)
 const RING_RADIUS := Vector2(220, 150)
 const SLICE_SIZE := Vector2(210, 44)
 const DEADZONE := 40.0
+## No ring in these states (J98); the shared table that names each ("downed" is the game's own).
+const TIED := ["downed", "cuffed", "surrendered", "held"]
+const TIED_TABLES := {"cuffed": "cuffed", "surrendered": "surrendered", "held": "kidnap"}
 
 var hood
 var net: Node
@@ -132,6 +137,7 @@ var _picked := ""              # the slice the mouse points at ("" = none)
 var _levels: Array = [{"page": "top", "depth": 0}]   # the ring shown is the last; a right click pops one
 var _target := 0               # the player aimed at when the radial opened (0 = nobody)
 var _held := false             # Z is still down since it opened the radial
+var test_facts := {}           # the self-test only: facts() laid over ours
 var _given := {}               # the number in the "Phone number" window {from, face, number}
 var _given_box: VBoxContainer
 var _given_name: LineEdit
@@ -590,7 +596,30 @@ func _press_z() -> void:
 
 
 func _can_open() -> bool:
-	return not UIManager.is_chat_composing() and UIManager.gameplay_has_focus() and not _phone_typing()
+	return tied_by(facts()) == "" and not UIManager.is_chat_composing() and UIManager.gameplay_has_focus() and not _phone_typing()
+
+
+## Why the ring stays shut ("" = it opens): TIED in order, for {fact: bool}. The server refuses the ring's asks in the
+## same states (hood_rp_server modules/interact.gd).
+static func tied_by(now: Dictionary) -> String:
+	for fact: String in TIED:
+		if bool(now.get(fact, false)):
+			return fact
+	return ""
+
+
+## The TIED facts about us now. `test_facts` (the self-test) are laid over them.
+func facts() -> Dictionary:
+	var out := {}
+	var me: Variant = UIManager.local_player
+	if me is Player and is_instance_valid(me):
+		var p := me as Player
+		out["downed"] = p.is_dead()
+		for fact: String in TIED_TABLES:
+			var table: Variant = net.shared(String(TIED_TABLES[fact]), {})
+			out[fact] = table is Dictionary and (table as Dictionary).has(str(p.peer_id))
+	out.merge(test_facts, true)
+	return out
 
 
 ## A key as the game writes it (parts/binds.gd), `fallback` if that part is missing.
@@ -771,6 +800,9 @@ func _refresh_radial() -> void:
 ## While the radial shows: the slice in the mouse's direction from the middle is picked.
 func _process(_delta: float) -> void:
 	if _slices.is_empty() or not is_instance_valid(_ring) or not _ring.is_visible_in_tree():
+		return
+	if tied_by(facts()) != "":
+		hood.ui.close(RADIAL)   # cuffed, surrendered, downed or held while it was open
 		return
 	var off := get_viewport().get_mouse_position() - _ring_middle()
 	if off.length() < DEADZONE:

@@ -8,7 +8,9 @@ extends Node
 ## Checks:
 ##   clothing_rule        (both) clothing_prices_selftest: the server's engine checks on a scratch rule all pass
 ##                        (rule_scales, rule_minimum, rule_override, rule_not_clothing, rule_other_vendor,
-##                        table_matches).
+##                        table_matches, mask_not_sold, mask_not_ordered).
+##   clothing_no_mask     (both) this client knows the robber mask and the camo ski mask are off the clothing shop's
+##                        stock (J85): no shelf gives one, and a loaded clerk's list has none but still has the glasses.
 ##   clothing_table       (both) the shared clothing_prices lists every piece of the game's clothing catalog, and each
 ##                        price is max(minimum, game price x multiplier rounded to round_to) or its override, worked
 ##                        out here from this client's own Npc.shop_price; with the default figures (x10, $50, $10)
@@ -20,11 +22,15 @@ extends Node
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
-const CHECKS := ["clothing_rule", "clothing_table", "clothing_shop_price"]
+const CHECKS := ["clothing_rule", "clothing_table", "clothing_shop_price", "clothing_no_mask"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const FEATURE := "clothing_prices"
 const ENGINE_CHECKS := ["rule_scales", "rule_minimum", "rule_override", "rule_not_clothing", "rule_other_vendor",
-	"table_matches"]
+	"table_matches", "mask_not_sold",
+	"mask_not_ordered"]
+## What the clothing shop must not sell (hood_rp_server modules/clothing_prices.gd NOT_SOLD), and what it still must.
+const MASKS := [&"robber_mask", &"ski_mask_camo"]
+const STILL_SOLD := [&"sunglasses", &"visor_green"]
 const VENDOR := &"clothing_vendor"
 const WAIT := 8.0
 
@@ -64,6 +70,8 @@ func run_check(check: String) -> Dictionary:
 			return _check_table(_state())
 		"clothing_shop_price":
 			return _check_shop_price(_state())
+		"clothing_no_mask":
+			return _check_no_mask(_state())
 	return _fail("no clothing check named " + check)
 
 
@@ -119,6 +127,28 @@ func _check_table(st: Dictionary) -> Dictionary:
 		return _fail("default rule, but the hoodie is $%d (want $800)" % int(prices.get("hoodie", 0)), st)
 	return _pass("%d catalog pieces follow x%s, at least $%d (hoodie $%d)" % [prices.size(), str(mult), minimum,
 		int(prices.get("hoodie", 0))], {"multiplier": mult, "minimum": minimum, "vendors": st.get("vendors", [])})
+
+
+func _check_no_mask(st: Dictionary) -> Dictionary:
+	for mask: StringName in MASKS:
+		if not (st.get("not_sold", []) as Array).has(String(mask)):
+			return _fail("the server does not say %s is off the stock" % mask, st)
+		if not bool(StoreShelf._tier_locked(mask)):
+			return _fail("a store shelf would still give %s (patches/clothing_shelf.gd not live?)" % mask)
+	for id: StringName in STILL_SOLD:
+		if bool(StoreShelf._tier_locked(id)):
+			return _fail("a store shelf no longer gives %s" % id)
+	for node: Node in get_tree().get_nodes_in_group(Npc.GROUP):
+		var npc := node as Npc
+		if npc == null or not is_instance_valid(npc) or npc.archetype != VENDOR:
+			continue
+		var sold: Array = npc.shop_stock()
+		for id: StringName in MASKS + STILL_SOLD:
+			if sold.has(id) == MASKS.has(id):
+				return _fail("the clothing clerk's list is wrong about %s (patches/clothing_stock.gd not live?)" % id,
+					{"pieces": sold.size()})
+		return _pass("no masks among the clerk's %d pieces, and no shelf gives one" % sold.size())
+	return _pass("no shelf gives a mask; no clothing clerk near to read the list from")
 
 
 func _check_shop_price(st: Dictionary) -> Dictionary:

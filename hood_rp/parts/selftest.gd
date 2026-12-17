@@ -46,6 +46,8 @@ const CHECKS := [
 	"binds",
 	"keys_table",
 	"keys_game_moves",
+	"keys_phone_m",
+	"keys_move_marks",
 	"keys_mouse",
 	"keys_priority",
 	"keys_modes",
@@ -68,11 +70,21 @@ const CHECKS := [
 	"interact_ring_frameless",
 	"interact_search_live",
 	"interact_loot_engine",
+	"storerob_engine", "storerob_start_refused", "storerob_choice_window", "storerob_sure_window", "storerob_hint_key",
+	"chop_engine", "chop_refused_away", "chop_slice", "chop_window", "chop_window_refuse", "chop_dispose_sure",   # J47
+	"atmcrack_engine", "atmcrack_item", "atmcrack_words", "atmcrack_bar", "atmcrack_dressed",   # J66
+	"cartheft_engine", "cartheft_pins", "cartheft_window",   # J97
+	"medical_engine", "medical_refused", "medical_window", "medical_bill", "medical_staff",   # J50
+	"blueprint_engine", "blueprint_refused_away", "blueprint_slice", "blueprint_banker", "blueprint_bench_list",   # J91
+	"blueprint_shop_window", "blueprint_bench_window",
+	"craft_engine", "craft_items", "craft_bench_window", "craft_sound",   # J67
+	"trust_engine", "trust_shelf", "trust_bench_window",   # J35
 	"admin_denied",
 	"admin_mod",
 	"admin_view",
 	"admin_reports",
 	"alert_chat_line",
+	"chatnote_toast", "chatnote_fold", "chatnote_quiet", "chatnote_limits", "chatnote_window",   # B1
 	"admin_teleport",
 	"admin_file_route",
 	"voice_hud_idle",
@@ -82,7 +94,10 @@ const CHECKS := [
 	"voice_hud_talking",
 	"voice_caps",
 	"radio_channels_by_duty",
+	"radio_stolen_engine",
+	"radio_window_networks",
 	"radio_tx_refused",
+	"radio_kill_refused",
 	"call_self_refused",
 	"call_no_answer",
 	"call_states",
@@ -93,6 +108,7 @@ const CHECKS := [
 	"plate_lookup_refused_civilian",
 	"plate_assigned",
 	"plate_world_car",
+	"plate_book", "plate_custom_refused", "plate_fake_swap", "plate_fake_cashier", "plate_window",   # J33
 	"trash_state",
 	"trash_shift_clock",
 	"trash_bin_refused",
@@ -116,16 +132,25 @@ const CHECKS := [
 	"jobcore_duty_opens",
 	"jobcore_skills",
 	"jobcore_skill_engine",
+	"jobcore_skill_perk",
 	"darkweb_lenny_casino",
 	"darkweb_alert_casino",
 	"darkweb_start_gate",
 	"darkweb_legal_serial", "darkweb_illegal_no_serial", "weapons_careers_rows", "weapons_ladder",
-	"weapons_illegal_not_city", "weapons_darkweb_rows", "weapons_radio_perk", "weapons_shop_catalogue",
-	"weapons_shop_gating", "weapons_specials_need_i1", "weapons_respawn_timer", "weapons_car_pick",
+	"weapons_illegal_not_city", "weapons_street_engine", "weapons_radio_perk", "weapons_shop_catalogue",
+	"weapons_shop_gating", "weapons_black_prices", "weapons_respawn_timer",
 	"weapons_dealer_pin", "weapons_blackmarket_pin", "weapons_legal_crowd", "weapons_underground_only",
 	"skate_catalogue", "skate_gating", "skate_shop_price",
 	"clothing_rule", "clothing_table", "clothing_shop_price",
 	"pawnbox_engine", "pawnbox_away", "pawnbox_put_away",
+	"casino_engine", "casino_away_refused", "casino_poker_window", "casino_poker_buy_window", "casino_pool_window", "casino_winnings_window",   # J59 (parts/selftest_casinotables.gd)
+	"casino_night_window", "casino_night_seat_window", "casino_events_window",   # J59 poker nights and the pool league
+	"roulette_engine", "roulette_felt", "roulette_refused", "roulette_window", "roulette_mine_window",   # J59 roulette
+	"stolen_engine", "stolen_mark",   # J49 stolen goods at the pawn shop (parts/selftest_stolengoods.gd)
+	"herald_desk",   # J57 writing to the Herald (parts/selftest_newspaper.gd)
+	"herald_shop_grocery_terrace", "herald_shop_gunshop", "herald_shop_gas_terrace", "herald_shop_gas_midtown",
+	"herald_shop_grocery_quay", "herald_shop_bodega", "herald_shop_bodega_narrows",   # J57 the Herald at each shop
+	"herald_item", "herald_engine", "herald_refused", "herald_layout", "herald_window",   # J57 the Herald (parts/selftest_newspaper.gd)
 	"invcols_engine", "invcols_layout", "invcols_hud", "invcols_window", "invcols_select6",
 	"economy_categories",
 	"economy_invoices",
@@ -154,6 +179,9 @@ const CHECKS := [
 	"parking_clear_of_attendant",
 	"parking_phone_cars",
 	"parking_phone_no_bring",
+	"cartune_rows", "cartune_cut_once", "cartune_tiers", "cartune_saved", "cartune_timed", "cartune_window", "cartune_dealer",   # J45, J46 car tunes (parts/selftest_car_tunes.gd)
+	"cartune_cuts",
+	"garage_engine", "garage_refused_away", "garage_prices", "garage_slice", "garage_rows", "garage_tiers", "garage_shelf", "garage_offer",   # J44 Car Pimp's garage
 	"power_state",
 	"power_repair_refused_off_duty",
 	"power_lamps_seen",
@@ -178,6 +206,10 @@ const CHECKS := [
 	"case_gift_refused",
 	"case_card_reader_self",
 	"case_card_pin_short",
+	"case_code_engine", "case_code_refused", "case_code_window", "case_bonus_engine",   # J93
+	"case_force_refused", "case_force_engine", "case_force_bar",   # J93 forcing
+	"case_bond_engine", "case_pay_engine", "case_pay_window",   # J93 the bond, J100 the fee
+	"case_van_deposit",   # J55
 	"surrender_hold",
 	"surrender_move_refused",
 	"surrender_pull_back",
@@ -194,21 +226,72 @@ const CHECKS := [
 	"underground_banker_entries",
 	"underground_stash_refused",
 	"underground_stash_buy_refused",
+	"underground_engine",
+	"clothing_no_mask",
 	"underground_phone_refused",
 	"printers_tick_interval", "printers_per_tick", "printers_running_count", "printers_no_pops", "stocks_banker_entry",
 	"stocks_state", "stocks_engine", "stocks_trade_refused_away", "stocks_phone_section", "stocks_window", "crypto_banker_entry", "crypto_items",
 	"crypto_miner_tick", "crypto_coin_key", "crypto_devalue_key", "crypto_state", "crypto_engine", "crypto_network_live", "crypto_trade_refused_away",
+	"wallet_items", "wallet_banker_entry", "wallet_engine", "wallet_refused_away", "wallet_pay_route", "wallet_window", "wallet_stash_slots",
 	"kastelapp_unlock", "kastelapp_swap", "kastelapp_stash", "kastelapp_exchange", "kastelapp_views", "kastelapp_supply_network", "kastelapp_stocks",
 	"kastelapp_stocks_engine", "kastelapp_stocks_orders",
+	"kastelapp_shutout_engine",
 	"contraband_client_sort", "contraband_server",
+	"phonekit_header", "phonekit_grid", "phonekit_bar", "phonekit_search", "phonekit_police", "phonekit_jobs", "phonekit_courier",
+	"soon_walk", "soon_long", "chatcmd_engine", "chatcmd_unknown", "chatcmd_help",   # J55 Coming soon, J84 chat commands
+	"phonekit_careers", "phonekit_records", "phonekit_job_rows",
+	"phonedarkweb_citizen", "phonedarkweb_kastel", "phonedarkweb_quote", "phonedarkweb_long", "phonedarkweb_shutout",
+	"phonedarkweb_search", "phonedarkweb_police",
+	"svcapp_walk", "svcapp_front", "svcapp_search", "svcapp_long", "svcapp_rider", "svcapp_driver", "cabbie_own_box", "cabbie_own_rule",
+	"insurance_engine", "insurance_refused", "insurance_walk", "insurance_long",
+	"carfin_engine", "carfin_refused", "carfin_window", "carfin_walk", "carfin_long",   # J53
+	"sale_engine", "sale_refused", "sale_window", "auct_engine", "auct_refused", "auct_walk", "auct_long",   # J54
+	"biz_engine", "biz_refused", "biz_shops", "biz_walk", "biz_long",   # C1
+	"laundry_engine", "laundry_refused", "laundry_clothes", "laundry_window", "laundry_run", "laundry_back",   # J37
+	"bcour_engine", "bcour_refused", "bcour_page", "bcour_deal", "firm_engine", "firm_depots",   # J21, J26
+	"credit_engine", "credit_refused", "credit_windows", "credit_walk", "credit_long",   # J52
+	"phoneeco_walk", "phoneeco_long", "phoneeco_market", "phoneeco_search",
+	"places_vehicles", "places_fee", "places_officer", "places_leases", "places_long", "places_quiet", "places_search", "places_server",   # J55
+	"contactsapp_home", "contactsapp_screens", "contactsapp_texts", "contactsapp_directory", "contactsapp_switch",
+	"witness_engine", "witness_city",   # J69
+	"calm_engine", "calm_city",   # J77
+	"patrol_engine", "patrol_city",   # J77
+	"invade_rules", "invade_money", "invade_course", "invade_bribe", "invade_game", "invade_horde", "invade_staff", "invade_refused",   # J41
+	"drob_start", "drob_steps", "drob_after", "drob_money", "drob_game", "drob_staff", "drob_refused",   # robbing the gun dealer
+	"citizen_engine", "citizen_city", "citizen_contacts", "citizen_thread",   # J70
+	"invest_server", "invest_ask", "invest_bar", "invest_spots",   # J39 (invest_walk: officer mode)
+	"invest_leave",   # J39 planted evidence
+	"gangdeals_engine", "gangdeals_screens", "gangdeals_hidden", "gangdeals_refused",   # J34, J30, J92
+	"turf_server", "turf_screens", "turf_hidden", "turf_bar", "turf_refused",   # J30 territory
+	"plug_engine", "plug_screens", "plug_refused",   # J35 gang plugs, J30 the biggest gang
+	"gshare_server", "gshare_screens", "gshare_hidden", "gshare_refused",   # J32 investing in gangs
+	"gangheist_engine", "gangheist_refused", "gangheist_window", "gangheist_hud", "gangheist_phone", "gangheist_hidden",   # J31
 	"phonesnap_entry", "phonesnap_confirm", "phonesnap_server", "phoneitem_escape_order", "phoneitem_build_prompt", "itemfacts_server", "itemfacts_lines",
 	"itemfacts_tooltip", "itemfacts_prompt_split",
 	"kit_bind", "kit_patch_live", "kit_server", "kit_item_menu", "kit_round_trip",   # round trip kits up and straight back down (J2: no lock before combat)
 	"heistdoors_table", "heistdoors_sealed", "heistdoors_no_printers",
+	"computer_engine", "computer_refused", "computer_item", "computer_fonts", "computer_shell",
+	"computer_pressroom", "computer_pointer", "computer_seat",   # J56 in-world computers
+	"terminal_engine", "terminal_usb_engine", "terminal_item", "terminal_programs", "terminal_overclock",
+	"terminal_writer", "terminal_rigwatch",   # J43, J48 KASTEL NodeOS
+	"hearth_engine", "hearth_item", "hearth_programs", "hearth_lease", "hearth_storage", "hearth_production", "hearth_bills", "hearth_long",   # J56 Hearth 98
+	"ledger_engine", "ledger_refused", "ledger_shops", "ledger_programs", "ledger_stock", "ledger_prices", "ledger_takings", "ledger_staff", "ledger_contracts", "ledger_long",   # J56 Ledgerline 2000
+	"mappc_engine", "mappc_world", "mappc_back", "mappc_heist",   # J56 the map's own computers
 	"leasesetup_engine", "leasesetup_refused", "leasesetup_view",   # J71 lease setups, J28 rigs 80/20
+	"leasedeal_engine", "leasedeal_refused", "leasedeal_view",   # J31 longer leases (parts/selftest_leasedeals.gd)
+	"power_faults_engine",   # J40 grid faults (parts/selftest_power.gd)
 	"npcexits_edges", "npcexits_on_road",
 	"idcard_licence_card", "idcard_licence_show_alone", "idcard_licence_window",
 	"tilt_bind", "tilt_rules", "tilt_patch_live", "tilt_steps", "tilt_engine",   # J80 built tilt (parts/selftest_tilt.gd)
+	"lean_bind", "lean_rules", "lean_wall", "lean_sync", "lean_enemies",   # J76 lean (parts/selftest_lean.gd)
+	"interact_ring_tied",   # J98 no Z ring while cuffed, surrendered, downed or held
+	"unseen_engine", "unseen_city",   # J75 unseen spawns (parts/selftest_unseen.gd)
+	"textbox_no_menu",   # J86 no engine menu on text boxes (parts/selftest_textboxes.gd)
+	"numbers_chart_states", "numbers_periods", "numbers_engine", "numbers_answer", "numbers_phone", "numbers_kastel",
+	"numbers_window",   # J89 line graphs (parts/selftest_numbers.gd)
+	"guide_engine", "guide_thread", "guide_screen", "guide_call",   # the Kastel starter quest (parts/selftest_kastelguide.gd)
+	"quest_engine", "quest_refused", "quest_call", "quest_screen", "quest_officer",   # the KASTEL questlines (parts/selftest_questlines.gd)
+	"siren_files", "siren_game_state", "siren_follows_lights", "siren_bus", "siren_cap",   # J79 police sirens (parts/selftest_sirens.gd)
 	"atm_withdraw",   # last: run_tester.py brings us beside an ATM
 	"banker_show_vault",   # after it: run_tester.py brings us to a Lucky 14 cashier
 	"banker_stash_window",   # J65: still at the cashier, the Stash window opens from its answer
@@ -230,17 +313,24 @@ const OFFICER_CHECKS := [
 	"police_incident_logged",
 	"police_app_sections",
 	"police_jobs_done_hidden",
+	"phonepolice_walk", "phonepolice_order", "phonepolice_rules", "phonepolice_desk",   # J55: on duty at the bank
+	"invest_walk",   # J39
+	"medical_ems",   # J50
 	"police_own_item_kept",
 	"police_gear_taken",
 	"police_hammer_no_superior",
 	"police_car_gone_off_duty",
+	"radio_ems_returned",   # J96: needs the bank, so it runs here and not with the other radio checks
 	"economy_bank_clerk",
 	"economy_stocks",
 	"economy_bank_leads",
 	"stocks_round_trip",
 	"stocks_short_round_trip",
 	"crypto_police_hidden",
+	"wallet_police_refused",
 	"kastelapp_police",
+	"gshare_police",
+	"phonedarkweb_police",
 	"officer_phone",
 	"interact_radial_player",
 	"idcard_licence_card", "idcard_licence_window",
@@ -249,11 +339,13 @@ const OFFICER_CHECKS := [
 	"interact_ring_rules",
 	"interact_search_live",
 	"interact_loot_engine",
+	"storerob_engine", "storerob_start_refused", "storerob_choice_window", "storerob_sure_window", "storerob_hint_key",
 	"services_app",
 	"services_panic",
 	"services_end_reason",
 	"plate_lookup_officer",
 	"plate_world_lookup_officer",
+	"plate_fake_lookup_officer",
 	"trash_state",
 	"trash_officer_refused",
 	"bodybag_state",
@@ -268,13 +360,13 @@ const OFFICER_CHECKS := [
 	"weapons_police_refused",
 	"weapons_radio_perk",
 	"weapons_respawn_timer",
-	"weapons_car_pick",
 	"weapons_dealer_pin",
 	"weapons_blackmarket_pin",
 	"weapons_legal_crowd",
 	"weapons_underground_only",
 	"skate_catalogue",
 	"skate_gating",
+	"siren_files", "siren_game_state", "siren_follows_lights", "siren_bus", "siren_cap",   # J79 police sirens
 	"voice_hud_idle",
 	"voice_node_rpcs",
 	"voice_echo_near",
@@ -284,38 +376,75 @@ const OFFICER_CHECKS := [
 	"radio_channels_by_duty",
 	"radio_echo",
 	"radio_hud_callsign",
+	"radio_stolen_engine",
+	"radio_window_networks",
+	"radio_missing_page",
 	"radio_tx_refused",
+	"radio_kill_refused",
 	"underground_police_jammed",
 	"call_self_refused",
 	"call_no_answer",
 	"call_states",
+	"quest_officer",   # the KASTEL questlines on a police phone
 ]
 ## Checks that make no sense once the join failed.
-const NEEDS_JOIN := ["rp_active", "character", "phone_layout", "phone_apps", "vehicles_icon", "pause_players",
+const NEEDS_JOIN := [
+	"leasedeal_engine", "leasedeal_refused", "leasedeal_view",   # J31 longer leases (parts/selftest_leasedeals.gd)
+	"power_faults_engine",   # J40 grid faults (parts/selftest_power.gd)
+	"casino_engine", "casino_away_refused", "casino_poker_window", "casino_poker_buy_window", "casino_pool_window", "casino_winnings_window",   # J59 (parts/selftest_casinotables.gd)
+	"casino_night_window", "casino_night_seat_window", "casino_events_window",   # J59 poker nights and the pool league
+	"roulette_engine", "roulette_felt", "roulette_refused", "roulette_window", "roulette_mine_window",   # J59 roulette
+	"computer_engine", "computer_refused", "computer_item", "computer_fonts", "computer_shell",
+	"computer_pressroom", "computer_pointer", "computer_seat",   # J56 in-world computers
+	"terminal_engine", "terminal_usb_engine", "terminal_item", "terminal_programs", "terminal_overclock",
+	"terminal_writer", "terminal_rigwatch",   # J43, J48 KASTEL NodeOS
+	"hearth_engine", "hearth_item", "hearth_programs", "hearth_lease", "hearth_storage", "hearth_production", "hearth_bills", "hearth_long",   # J56 Hearth 98
+	"ledger_engine", "ledger_refused", "ledger_shops", "ledger_programs", "ledger_stock", "ledger_prices", "ledger_takings", "ledger_staff", "ledger_contracts", "ledger_long",   # J56 Ledgerline 2000
+	"mappc_engine", "mappc_world", "mappc_back", "mappc_heist",   # J56 the map's own computers
+	"quest_engine", "quest_refused", "quest_call", "quest_screen", "quest_officer",   # the KASTEL questlines
+	"rp_active", "character", "phone_layout", "phone_apps", "vehicles_icon", "pause_players",
 	"server_body_hidden", "kastel_no_build", "announce", "officer_phone", "admin_denied", "admin_mod", "admin_view",
+	"chatnote_toast", "chatnote_fold", "chatnote_quiet", "chatnote_limits", "chatnote_window",   # B1
 	"admin_reports", "alert_chat_line", "admin_teleport", "admin_file_route", "interact_radial_player", "interact_phone_rows",
 	"interact_ring_top", "interact_ring_more", "interact_ring_rules", "interact_ring_frameless",
 	"interact_search_live", "interact_loot_engine",
+	"storerob_engine", "storerob_start_refused", "storerob_choice_window", "storerob_sure_window", "storerob_hint_key",
+	"chop_engine", "chop_refused_away", "chop_slice", "chop_window", "chop_window_refuse", "chop_dispose_sure",   # J47
+	"atmcrack_engine", "atmcrack_item", "atmcrack_words", "atmcrack_bar", "atmcrack_dressed",   # J66
+	"cartheft_engine", "cartheft_pins", "cartheft_window",   # J97
+	"medical_engine", "medical_refused", "medical_window", "medical_bill", "medical_staff",   # J50
+	"blueprint_engine", "blueprint_refused_away", "blueprint_slice", "blueprint_banker", "blueprint_bench_list",   # J91
+	"blueprint_shop_window", "blueprint_bench_window",
+	"craft_engine", "craft_items", "craft_bench_window", "craft_sound",   # J67
+	"trust_engine", "trust_shelf", "trust_bench_window",   # J35
 	"voice_node_rpcs", "voice_echo_near", "voice_echo_far", "voice_hud_idle", "voice_caps", "radio_channels_by_duty",
-	"radio_echo", "radio_tx_refused", "call_self_refused", "call_no_answer", "voice_hud_talking", "radio_hud_callsign",
+	"radio_echo", "radio_tx_refused", "radio_stolen_engine", "radio_window_networks", "radio_missing_page", "radio_kill_refused", "call_self_refused", "call_no_answer", "voice_hud_talking", "radio_hud_callsign",
 	"call_states", "plate_lookup_refused_civilian", "plate_assigned", "plate_lookup_officer", "trash_state",
 	"trash_shift_clock", "trash_officer_refused", "trash_bin_refused", "trash_van_stack", "trash_cargo_pack", "cabbie_state", "cabbie_max_price",
 	"cabbie_free_rides",
 	"cabbie_duty_refused", "cabbie_driver_list", "cabbie_direct_call_refused", "cabbie_no_wage",
 	"cabbie_officer_refused", "cabbie_one_duty", "cabbie_per_fare", "kastelnet_contacts_gone", "kastelnet_crew_gone", "kastelnet_lore", "jobcore_titles",
+	"jobcore_skill_perk",
+	"kastelapp_shutout_engine",
 	"jobcore_scrap_board", "jobcore_scrap_text", "jobcore_duty_opens", "jobcore_skills", "jobcore_skill_engine", "economy_categories", "economy_invoices",
 	"power_state", "power_repair_refused_off_duty", "power_lamps_seen", "admin_licence", "power_duty_toggle", "power_fix_prompt", "admin_licence_take",
 	"power_duty_refused_officer",
 	"case_bind", "case_items", "case_list", "case_open_refused", "case_hire_self", "case_locks", "case_buy_hardware",
 	"case_store_away", "case_deliver_refused", "case_deliveries_state", "case_rig_engine", "case_rig_list",
 	"case_pack_refused", "case_lock_refused", "case_gift_refused", "case_card_reader_self", "case_card_pin_short",
+	"case_code_engine", "case_code_refused", "case_code_window", "case_bonus_engine",
+	"case_force_refused", "case_force_engine", "case_force_bar",
+	"case_bond_engine", "case_pay_engine", "case_pay_window",
+	"case_van_deposit",
 	"police_duty_bank",
 	"police_gear_serials", "police_dispatch_place_only", "police_shoplift_restock", "police_own_item_kept", "police_gear_taken", "police_hammer_no_superior",
+	"radio_ems_returned",
 	"police_car_gone_off_duty", "surrender_hold", "surrender_move_refused",
 	"surrender_pull_back", "surrender_release", "menu_opens", "economy_vault_refused", "economy_vault_list",
 	"economy_bank_clerk", "economy_stocks", "economy_bank_read_only", "economy_provenance", "economy_bank_leads", "underground_banker_entries", "underground_stash_refused",
 	"underground_stash_buy_refused", "underground_phone_refused", "darkweb_lenny_casino", "darkweb_alert_casino", "darkweb_start_gate", "darkweb_legal_serial",
 	"darkweb_illegal_no_serial", "plate_world_car",
+	"plate_book", "plate_custom_refused", "plate_fake_swap", "plate_fake_cashier", "plate_window", "plate_fake_lookup_officer",
 	"plate_world_lookup_officer", "police_car_refused_away", "police_incident_logged", "police_app_sections",
 	"police_jobs_done_hidden", "kidnap_hands_walk_only", "kidnap_grab_refused", "kidnap_grab_far_refused",
 	"kidnap_release", "call_contacts_sections", "call_texts_no_calls", "call_gang_no_number", "call_firmware_count",
@@ -323,24 +452,114 @@ const NEEDS_JOIN := ["rp_active", "character", "phone_layout", "phone_apps", "ve
 	"bodybag_state", "bodybag_rules", "bodybag_refused_civilian", "bodybag_officer_no_body", "parking_pin", "parking_attendant",
 	"parking_cars", "parking_bring_refused", "parking_bottom_first", "parking_away_rules", "parking_attendant_ground", "parking_clear_of_attendant", "parking_phone_cars",
 	"parking_phone_no_bring", "weapons_careers_rows", "weapons_ladder", "weapons_illegal_not_city",
-	"weapons_darkweb_rows", "weapons_police_refused", "weapons_radio_perk", "weapons_shop_catalogue",
-	"weapons_shop_gating", "weapons_specials_need_i1", "weapons_respawn_timer", "weapons_car_pick", "weapons_dealer_pin", "weapons_blackmarket_pin", "weapons_legal_crowd", "weapons_underground_only", "skate_catalogue", "skate_gating",
+	"weapons_street_engine", "weapons_police_refused", "weapons_radio_perk", "weapons_shop_catalogue",
+	"weapons_shop_gating", "weapons_black_prices", "weapons_respawn_timer", "weapons_dealer_pin", "weapons_blackmarket_pin", "weapons_legal_crowd", "weapons_underground_only", "skate_catalogue", "skate_gating",
 	"skate_shop_price", "clothing_rule", "clothing_table", "clothing_shop_price", "pawnbox_engine", "pawnbox_away",
 	"pawnbox_put_away", "invcols_engine", "invcols_layout", "invcols_hud", "invcols_window", "invcols_select6", "printers_tick_interval",
 	"printers_per_tick", "printers_running_count", "printers_no_pops", "stocks_banker_entry", "stocks_state",
 	"stocks_engine", "stocks_trade_refused_away", "stocks_phone_section", "stocks_window", "stocks_round_trip", "stocks_short_round_trip", "crypto_banker_entry", "crypto_items",
 	"crypto_miner_tick", "crypto_state", "crypto_engine", "crypto_network_live", "crypto_trade_refused_away", "crypto_police_hidden",
+	"herald_desk",   # J57 writing to the Herald (parts/selftest_newspaper.gd)
+	"herald_shop_grocery_terrace", "herald_shop_gunshop", "herald_shop_gas_terrace", "herald_shop_gas_midtown",
+	"herald_shop_grocery_quay", "herald_shop_bodega", "herald_shop_bodega_narrows",   # J57 the Herald at each shop
+	"herald_item", "herald_engine", "herald_refused", "herald_layout", "herald_window",   # J57 the Herald (parts/selftest_newspaper.gd)
+	"wallet_items", "wallet_banker_entry", "wallet_engine", "wallet_refused_away", "wallet_pay_route", "wallet_window", "wallet_stash_slots",
+	"wallet_police_refused",
 	"contraband_client_sort", "contraband_server", "phonesnap_entry", "phonesnap_confirm", "phonesnap_server",
 	"itemfacts_server", "itemfacts_lines", "itemfacts_tooltip", "crypto_coin_key", "crypto_devalue_key", "kastelapp_unlock", "kastelapp_swap", "kastelapp_stash",
 	"kastelapp_exchange", "kastelapp_views", "kastelapp_supply_network", "kastelapp_stocks", "kastelapp_stocks_engine", "kastelapp_stocks_orders", "kastelapp_police",
 	"atm_patch_live", "atm_balance_server", "atm_refused", "atm_withdraw",
 	"kit_bind", "kit_patch_live", "kit_server", "kit_item_menu", "kit_round_trip",
-	"tilt_bind", "tilt_rules", "tilt_patch_live", "tilt_steps", "tilt_engine", "banker_options",
+	"lean_bind", "lean_rules", "lean_wall", "lean_sync", "lean_enemies", "interact_ring_tied",
+	"tilt_bind", "tilt_rules", "tilt_patch_live", "tilt_steps", "tilt_engine", "textbox_no_menu", "banker_options",
+	"unseen_engine", "unseen_city",
+	"siren_files", "siren_game_state", "siren_follows_lights", "siren_bus", "siren_cap",
 	"banker_command_words", "banker_legal_clean", "banker_cross_refused", "banker_teller_amount", "banker_show_vault",
-	"banker_stash_window", "banker_crypto_talk", "banker_back_up", "leasesetup_engine", "leasesetup_refused", "leasesetup_view"]
+	"banker_stash_window", "banker_crypto_talk", "banker_back_up", "leasesetup_engine", "leasesetup_refused", "leasesetup_view",
+	"cartune_rows", "cartune_cut_once", "cartune_tiers", "cartune_saved", "cartune_timed", "cartune_window", "cartune_dealer",
+	"underground_engine",
+	"clothing_no_mask",
+	"cartune_cuts",
+	"garage_engine", "garage_refused_away", "garage_prices", "garage_slice", "garage_rows", "garage_tiers", "garage_shelf", "garage_offer",
+	"numbers_chart_states", "numbers_periods", "numbers_engine", "numbers_answer", "numbers_phone", "numbers_kastel",
+	"numbers_window",
+	"phonekit_header", "phonekit_grid", "phonekit_bar", "phonekit_search", "phonekit_police", "phonekit_jobs", "phonekit_courier",
+	"soon_walk", "soon_long", "chatcmd_engine", "chatcmd_unknown", "chatcmd_help",   # J55 Coming soon, J84 chat commands
+	"phonekit_careers", "phonekit_records", "phonekit_job_rows",
+	"phonedarkweb_citizen", "phonedarkweb_kastel", "phonedarkweb_quote", "phonedarkweb_long", "phonedarkweb_shutout",
+	"phonedarkweb_search", "phonedarkweb_police",
+	"svcapp_walk", "svcapp_front", "svcapp_search", "svcapp_long", "svcapp_rider", "svcapp_driver", "cabbie_own_box", "cabbie_own_rule",
+	"insurance_engine", "insurance_refused", "insurance_walk", "insurance_long",   # J51
+	"carfin_engine", "carfin_refused", "carfin_window", "carfin_walk", "carfin_long",   # J53
+	"sale_engine", "sale_refused", "sale_window", "auct_engine", "auct_refused", "auct_walk", "auct_long",   # J54
+	"biz_engine", "biz_refused", "biz_shops", "biz_walk", "biz_long",   # C1
+	"laundry_engine", "laundry_refused", "laundry_clothes", "laundry_window", "laundry_run", "laundry_back",   # J37
+	"bcour_engine", "bcour_refused", "bcour_page", "bcour_deal", "firm_engine", "firm_depots",   # J21, J26
+	"credit_engine", "credit_refused", "credit_windows", "credit_walk", "credit_long",   # J52
+	"phoneeco_walk", "phoneeco_long", "phoneeco_market", "phoneeco_search",
+	"places_vehicles", "places_fee", "places_officer", "places_leases", "places_long", "places_quiet", "places_search", "places_server",   # J55
+	"phonepolice_walk", "phonepolice_order", "phonepolice_rules", "phonepolice_desk",
+	"contactsapp_home", "contactsapp_screens", "contactsapp_texts", "contactsapp_directory", "contactsapp_switch",
+	"stolen_engine", "stolen_mark",   # J49
+	"witness_engine", "witness_city",
+	"calm_engine", "calm_city",
+	"patrol_engine", "patrol_city",
+	"invade_rules", "invade_money", "invade_course", "invade_bribe", "invade_game", "invade_horde", "invade_staff", "invade_refused",
+	"drob_start", "drob_steps", "drob_after", "drob_money", "drob_game", "drob_staff", "drob_refused",
+	"citizen_engine", "citizen_city", "citizen_contacts", "citizen_thread",
+	"invest_server", "invest_ask", "invest_bar", "invest_walk", "invest_spots",
+	"invest_leave",
+	"medical_ems",   # J50
+	"gangdeals_engine", "gangdeals_screens", "gangdeals_hidden", "gangdeals_refused",   # J34, J30, J92
+	"turf_server", "turf_screens", "turf_hidden", "turf_bar", "turf_refused",   # J30 territory
+	"plug_engine", "plug_screens", "plug_refused",   # J35 gang plugs, J30 the biggest gang
+	"gshare_server", "gshare_screens", "gshare_hidden", "gshare_refused", "gshare_police",   # J32 investing in gangs
+	"gangheist_engine", "gangheist_refused", "gangheist_window", "gangheist_hud", "gangheist_phone", "gangheist_hidden",   # J31
+	"guide_engine", "guide_thread", "guide_screen", "guide_call"]
 ## Checks that live in another piece (parts/selftest_voice.gd, selftest_radio.gd, selftest_calls.gd): name prefix to
 ## the forwarder that runs them. voice_caps stays the last voice check, it uses up the server's voice rate cap.
-const FORWARDED := {"voice_": "_voice_check", "radio_": "_radio_check", "call_": "_calls_check", "plate_": "_plates_check", "trash_": "_trash_check", "cabbie_": "_taxi_check", "kastelnet_": "_kastelnet_check", "jobcore_": "_jobcore_check", "economy_": "_economy_check", "power_": "_power_check", "case_": "_cases_check", "police_": "_police_check", "surrender_": "_surrender_check", "kidnap_": "_kidnap_check", "menu_": "_menu_check", "interact_": "_interact_check", "underground_": "_underground_check", "darkweb_": "_darkweb_check", "services_": "_services_check", "bodybag_": "_bodybag_check", "parking_": "_parking_check", "weapons_": "_licences_check", "printers_": "_printers_check", "stocks_": "_stocks_check", "crypto_": "_crypto_check", "contraband_": "_contraband_check", "phonesnap_": "_phonesnap_check", "phoneitem_": "_phonesnap_check", "itemfacts_": "_itemfacts_check", "kastelapp_": "_kastelapp_check", "atm_": "_atm_check", "skate_": "_skate_check", "clothing_": "_clothing_check", "pawnbox_": "_pawnbox_check", "invcols_": "_invcols_check", "kit_": "_kit_check", "heistdoors_": "_heistdoors_check", "npcexits_": "_npcexits_check", "banker_": "_bankers_check", "idcard_": "_idcard_check", "keys_": "_keys_check", "leasesetup_": "_leasesetups_check", "tilt_": "_tilt_check"}
+const FORWARDED := {"voice_": "_voice_check", "radio_": "_radio_check", "call_": "_calls_check", "plate_": "_plates_check", "trash_": "_trash_check", "cabbie_": "_taxi_check", "kastelnet_": "_kastelnet_check", "jobcore_": "_jobcore_check", "economy_": "_economy_check", "power_": "_power_check", "case_": "_cases_check", "police_": "_police_check", "surrender_": "_surrender_check", "kidnap_": "_kidnap_check", "menu_": "_menu_check", "interact_": "_interact_check", "underground_": "_underground_check", "darkweb_": "_darkweb_check", "services_": "_services_check", "bodybag_": "_bodybag_check", "parking_": "_parking_check", "weapons_": "_licences_check", "printers_": "_printers_check", "stocks_": "_stocks_check", "crypto_": "_crypto_check", "contraband_": "_contraband_check", "phonesnap_": "_phonesnap_check", "phoneitem_": "_phonesnap_check", "itemfacts_": "_itemfacts_check", "kastelapp_": "_kastelapp_check", "atm_": "_atm_check", "skate_": "_skate_check", "clothing_": "_clothing_check", "pawnbox_": "_pawnbox_check", "invcols_": "_invcols_check", "kit_": "_kit_check", "heistdoors_": "_heistdoors_check", "npcexits_": "_npcexits_check", "textbox_": "_textbox_check", "banker_": "_bankers_check", "idcard_": "_idcard_check", "keys_": "_keys_check", "leasesetup_": "_leasesetups_check", "tilt_": "_tilt_check", "siren_": "_sirens_check", "storerob_": "_storerob_check", "wallet_": "_wallets_check", "cartune_": "_cartune_check", "chop_": "_chopshop_check", "cartheft_": "_cartheft_check", "numbers_": "_numbers_check", "blueprint_": "_blueprints_check", "chatnote_": "_chatnotes_check", "lean_": "_lean_check", "guide_": "_guide_check", "unseen_": "_unseen_check", "garage_": "_garage_check", "phonekit_": "_phonekit_check",
+	"soon_": "_soon_check", "chatcmd_": "_chatcmd_check",
+	"phonedarkweb_": "_phonedarkweb_check",
+	"svcapp_": "_phone_services_check",
+	"medical_": "_medical_check",
+	"phoneeco_": "_phone_economy_check",
+	"insurance_": "_insurance_check",
+	"carfin_": "_carfinance_check",
+	"sale_": "_auctions_check", "auct_": "_auctions_check",
+	"biz_": "_businesses_check",
+	"laundry_": "_laundromat_check",
+	"bcour_": "_bcourier_check", "firm_": "_bcourier_check",
+	"credit_": "_credit_check",
+	"places_": "_places_check",
+	"phonepolice_": "_phonepolice_check",
+	"invest_": "_invest_check",
+	"contactsapp_": "_contactsapp_check",
+	"atmcrack_": "_atmcrack_check",
+	"stolen_": "_stolengoods_check",
+	"witness_": "_witness_check",
+	"calm_": "_harbourcalm_check",
+	"patrol_": "_patrols_check",
+	"invade_": "_invasion_check",
+	"drob_": "_dealerrobbery_check",
+	"citizen_": "_citizen_check",
+	"computer_": "_computers_check",
+	"gangdeals_": "_gangdeals_check",
+	"turf_": "_turf_check",
+	"plug_": "_plug_check",
+	"gshare_": "_gshare_check",
+	"gangheist_": "_gangheists_check",
+	"herald_": "_herald_check",   # one row each, the last ends with }
+	"craft_": "_crafting_check",
+	"casino_": "_casinotables_check",
+	"roulette_": "_roulette_check",
+	"hearth_": "_hearth_check",
+	"ledger_": "_ledgerline_check",
+	"mappc_": "_mapcomputers_check",
+	"trust_": "_trust_check",
+	"quest_": "_questlines_check",
+	"leasedeal_": "_leasedeals_check",
+	"terminal_": "_terminal_check"}
 ## Admin checks run_tester.py takes part in: it watches the mods log for "admin step <token> <step> [args]" lines and
 ## then edits rp_admin/staff.json (staff_mod, unstaff) or writes an admin_*.json command file (bring, file_announce,
 ## file_ban). It also checks the server log for the admin_refused / admin_action / admin_command rows afterwards.
@@ -1086,14 +1305,19 @@ func _illegal_rows(layout: Object, when: String) -> Dictionary:
 	var data := {}
 	# Contacts: no KASTEL Network or Your Gang row, no Kastel row in Recent
 	var contacts: Object = _view("contacts")
+	var quests := bool(net.feature_on("questlines"))   # then the Desk Sergeant is there instead, and the firmware is gone
 	if contacts != null and contacts.has_method(&"_home_entries"):
+		if quests:
+			await _wait_for(func() -> bool: return bool((contacts.get(&"_quest_rows") as Dictionary).get("desk", false)), 6.0)
 		var ids: Array = []
 		for row: Dictionary in contacts.call(&"_home_entries"):
 			ids.append(String(row.get("id", "")))
 		data["contacts_rows"] = ids
-		for bad: String in ["kastel", "gang"]:
+		for bad: String in (["kastel", "gang", "guide", "firmware"] if quests else ["kastel", "gang", "guide", "desk"]):
 			if ids.has(bad):
 				problems.append("%s: Contacts shows the %s row" % [when, bad])
+		if quests and not ids.has("desk"):
+			problems.append("%s: Contacts has no Desk Sergeant" % when)
 		var recent: Variant = contacts.get(&"_recent")
 		if recent is Array:
 			for r: Variant in recent:
@@ -1435,8 +1659,8 @@ func _report_row(part: String) -> Dictionary:
 	return found
 
 
-## J10: a pop up is also a line in this player's chat: marked as a notice, written once for a repeat within a few
-## seconds, and written again after the gap.
+## J10: a pop up is also a line in this player's chat: marked as a notice, written once for the same one within a few
+## moments (later repeats fold into the line with a count: parts/selftest_chatnotes.gd).
 func _check_alert_chat_line() -> Dictionary:
 	var notes: Object = Engine.get_meta(&"hood_rp_alerts") if Engine.has_meta(&"hood_rp_alerts") else null
 	var chat: Variant = UIManager.get(&"_chat")
@@ -1584,6 +1808,16 @@ func _plates_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_plates", check)
 
 
+## parts/selftest_car_tunes.gd (the stock cut, Brakes and Tyres).
+func _cartune_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_car_tunes", check)
+
+
+## parts/selftest_car_garage.gd (J44: player mechanics, the shelf, self service prices).
+func _garage_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_car_garage", check)
+
+
 ## parts/selftest_trash.gd.
 func _trash_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_trash", check)
@@ -1627,6 +1861,11 @@ func _economy_check(check: String) -> Dictionary:
 ## parts/selftest_power.gd.
 func _power_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_power", check)
+
+
+## parts/selftest_leasedeals.gd (J31: leases of 3 and 7 days for less).
+func _leasedeals_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_leasedeals", check)
 
 
 ## parts/selftest_leasesetups.gd (J71 lease setups, J28 rigs back to the vault at 80/20).
@@ -1703,6 +1942,11 @@ func _crypto_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_crypto", check)
 
 
+## parts/selftest_wallets.gd (J87, crypto wallets).
+func _wallets_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_wallets", check)
+
+
 ## parts/selftest_kastelapp.gd (the KASTEL Network app downstairs and the crypto exchange).
 func _kastelapp_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_kastelapp", check)
@@ -1723,6 +1967,26 @@ func _npcexits_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_npcexits", check)
 
 
+## parts/selftest_questlines.gd (the KASTEL questlines and the Guide).
+func _questlines_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_questlines", check)
+
+
+## parts/selftest_kastelguide.gd (the Kastel guide and starter quest).
+func _guide_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_kastelguide", check)
+
+
+## parts/selftest_numbers.gd (J89: the line graphs and the numbers the server keeps for them).
+func _numbers_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_numbers", check)
+
+
+## parts/selftest_textboxes.gd (J86: no engine right click menu on text boxes).
+func _textbox_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_textboxes", check)
+
+
 ## parts/selftest_idcard.gd (J2b, the licence card of views/id_card.gd).
 func _idcard_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_idcard", check)
@@ -1731,6 +1995,146 @@ func _idcard_check(check: String) -> Dictionary:
 ## parts/selftest_contraband.gd (printers and miners as Black Market contraband, police seizures).
 func _contraband_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_contraband", check)
+
+
+## parts/selftest_phone_economy.gd (J55: Economy and the two markets on the phone kit).
+func _phone_economy_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_phone_economy", check)
+
+
+## parts/selftest_insurance.gd (J51: the insurer's rules and its screens in Economy).
+func _insurance_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_insurance", check)
+
+
+## parts/selftest_carfinance.gd (J53: the bank's rules, the dealer's FINANCE button and the screens in Economy).
+func _carfinance_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_carfinance", check)
+
+
+## parts/selftest_auctions.gd (J54: selling a car between players, and the auctions in Economy).
+func _auctions_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_auctions", check)
+
+
+## parts/selftest_businesses.gd (C1: the money hole, the shops players own, contracts, and the screens in Economy).
+func _businesses_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_businesses", check)
+
+
+## parts/selftest_laundromat.gd (J37: the laundromat, dirty clothes, linen and its back room).
+func _laundromat_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_laundromat", check)
+
+
+## parts/selftest_bcourier.gd (J21: couriers for shops; J26: the firms' headquarters).
+func _bcourier_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_bcourier", check)
+
+
+## parts/selftest_credit.gd (J52: the loan rules, the loan windows and the Loans screens in Economy).
+func _credit_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_credit", check)
+
+
+## parts/selftest_phonekit.gd (J55: the phone's strip, grid, bottom bar, quick search, Jobs and Skills).
+func _phonekit_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_phonekit", check)
+
+
+## parts/selftest_computers.gd (J56: our in-world computers).
+func _computers_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_computers", check)
+
+
+## parts/selftest_trust.gd (J35: the black market dealer's trust and scratched serials).
+func _trust_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_trust", check)
+
+
+## parts/selftest_terminal.gd (J43, J48: KASTEL NodeOS and the USB wallets).
+func _terminal_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_terminal", check)
+
+
+## parts/selftest_hearth.gd (J56: the home computer, Hearth 98).
+func _hearth_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_hearth", check)
+
+
+## parts/selftest_ledgerline.gd (J56: the business computer, Ledgerline 2000).
+func _ledgerline_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_ledgerline", check)
+
+
+## parts/selftest_mapcomputers.gd (J56: the map's own computers go).
+func _mapcomputers_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_mapcomputers", check)
+
+
+## parts/selftest_soon.gd (J55: the Coming soon app).
+func _soon_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_soon", check)
+
+
+## parts/selftest_chatcmd.gd (J84: chat commands, /help and unknown ones).
+func _chatcmd_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_chatcmd", check)
+
+
+## parts/selftest_phone_darkweb.gd (J55: the Dark web and the KASTEL Network on the phone kit).
+func _phonedarkweb_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_phone_darkweb", check)
+
+
+## parts/selftest_phone_services.gd (J55: the Services app and the taxi rows on the phone kit).
+func _phone_services_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_phone_services", check)
+
+
+## parts/selftest_phone_places.gd (J55: the Vehicles and Leases apps, screen by screen).
+func _places_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_phone_places", check)
+
+
+## parts/selftest_phone_police.gd (J55: the Police app's screens on the phone kit, and dispatch mode; officer mode).
+func _phonepolice_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_phone_police", check)
+
+
+## parts/selftest_contactsapp.gd (J55: Contacts and Texts on the phone kit, the gang directory).
+func _contactsapp_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_contactsapp", check)
+
+
+## parts/selftest_medical.gd (J50: medical records, treatment and its bill, the EMS call history).
+func _medical_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_medical", check)
+
+
+## parts/selftest_gangdeals.gd (J34 pacts, J30 the temporary boss, J92 gang history).
+func _gangdeals_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_gangdeals", check)
+
+
+## parts/selftest_territory.gd (J30 to J32 gang territory).
+func _turf_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_territory", check)
+
+
+## parts/selftest_plugs.gd (J35 gang plugs, J30 the biggest gang).
+func _plug_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_plugs", check)
+
+
+## parts/selftest_gangshares.gd (J32 investing in gangs).
+func _gshare_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_gangshares", check)
+
+
+## parts/selftest_gangheists.gd (J31: our own heists and gang headquarters).
+func _gangheists_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_gangheists", check)
 
 
 ## parts/selftest_phones.gd (snapping a phone: the Contacts entry, the confirm tap, the server's wipe).
@@ -1758,14 +2162,119 @@ func _clothing_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_clothing", check)
 
 
+## parts/selftest_investigations.gd (police case files, J39).
+func _invest_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_investigations", check)
+
+
+## parts/selftest_witnesses.gd (NPC witnesses, J69).
+func _witness_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_witnesses", check)
+
+
+## parts/selftest_identities.gd (citizens with a name and a home, J70).
+func _citizen_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_identities", check)
+
+
+## parts/selftest_harbourcalm.gd (J77: Harbour Boys leave people alone).
+func _harbourcalm_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_harbourcalm", check)
+
+
+## parts/selftest_patrols.gd (J77: Harbour Boys on patrol).
+func _patrols_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_patrols", check)
+
+
+## parts/selftest_invasion.gd (J41: the Harbour Boy Invasion).
+func _invasion_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_invasion", check)
+
+
+## parts/selftest_dealer_robbery.gd (robbing the black market gun dealer).
+func _dealerrobbery_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_dealer_robbery", check)
+
+
+## parts/selftest_casinotables.gd (J59: poker and 8-ball for money).
+func _casinotables_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_casinotables", check)
+
+
+## parts/selftest_roulette.gd (J59: the wheel at the Lucky 14).
+func _roulette_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_roulette", check)
+
+
 ## parts/selftest_pawnbox.gd (the pawn box, J8).
 func _pawnbox_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_pawnbox", check)
 
 
+## parts/selftest_stolengoods.gd (J49, stolen goods at the pawn shop).
+func _stolengoods_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_stolengoods", check)
+
+
+## parts/selftest_newspaper.gd (The Brookhatten Herald, J57).
+func _herald_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_newspaper", check)
+
+
 ## parts/selftest_tilt.gd (J80: built tilt, the build ghost tilted on its axes).
 func _tilt_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_tilt", check)
+
+
+## parts/selftest_lean.gd (J76: lean left and right, and enemies leaning out of cover).
+func _lean_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_lean", check)
+
+
+## parts/selftest_sirens.gd (J79: the police sirens, state only, nobody listens).
+func _sirens_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_sirens", check)
+
+
+## parts/selftest_storerob.gd (J68: the armed store robbery, its questions, stock and descriptions).
+func _storerob_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_storerob", check)
+
+
+## parts/selftest_atmcrack.gd (J66: ATMs cracked in stages).
+func _atmcrack_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_atmcrack", check)
+
+
+## parts/selftest_chopshop.gd (J47: stolen cars at the chop shop).
+func _chopshop_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_chopshop", check)
+
+
+## parts/selftest_cartheft.gd (J97: the last known place, stolen cars and whose cars the map pins).
+func _cartheft_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_cartheft", check)
+
+
+## parts/selftest_chatnotes.gd (B1: every pop up is also a quiet line in this player's own chat).
+func _chatnotes_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_chatnotes", check)
+
+
+## parts/selftest_unseen.gd (J75: nobody and nothing appears or vanishes where a player can see it).
+func _unseen_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_unseen", check)
+
+
+## parts/selftest_crafting.gd (J67: the crafting pipeline).
+func _crafting_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_crafting", check)
+
+
+## parts/selftest_blueprints.gd (J91: blueprints and crafting at the game's benches).
+func _blueprints_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_blueprints", check)
 
 
 ## parts/selftest_keys.gd (J81: the key redesign, mouse binds, game key moves, priority, hold or toggle, key guide).

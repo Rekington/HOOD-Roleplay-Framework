@@ -26,6 +26,7 @@ extends Node
 const WINDOW := &"hood_rp_shares"
 const META := &"hood_rp_shares"
 const ASK_WAIT := 3.0
+const _SHAKEN := "The market is shaken: buying costs more than selling pays until it calms down."
 const UP := Color(0.45, 0.85, 0.45)
 const DOWN := Color(0.95, 0.42, 0.38)
 const DANGER := Color(1.0, 0.55, 0.2)
@@ -42,11 +43,15 @@ var _count_text := ""     # the TRADE box
 var _stop_text := ""      # the ORDERS boxes
 var _take_text := ""
 var _cost_label: Label
+var _Row: GDScript
+var _scroll: ScrollContainer
+var _drawn_page := ""     # the page the window shows: its scroll and the box being typed in survive an update
 
 
 func setup(api, net_in: Node) -> void:
 	hood = api
 	net = net_in
+	_Row = load((get_script() as Script).resource_path.get_base_dir().path_join("phone_row.gd"))
 	hood.ui.window(WINDOW, "Stocks and Shares", _build, {"width": 600, "on_open": func(_w: Node) -> void: _refresh(),
 		"on_close": _on_close})
 	Engine.set_meta(META, self)
@@ -164,6 +169,7 @@ func _send_orders(clear: bool) -> void:
 func _refresh() -> void:
 	if not is_instance_valid(_box):
 		return
+	var keep := _place()
 	for child in _box.get_children():
 		_box.remove_child(child)
 		child.queue_free()
@@ -188,6 +194,39 @@ func _refresh() -> void:
 	scroll.add_child(list)
 	_box.add_child(scroll)
 	_box.add_child(hood.ui.button("CLOSE", func() -> void: hood.ui.close(WINDOW)))
+	_scroll = scroll
+	_drawn_page = _company
+	_put_back(keep, scroll)
+
+
+## Where the player is in the window: the page, how far it is scrolled, and the box being typed in with its caret.
+func _place() -> Dictionary:
+	var out := {"page": _drawn_page, "scroll": 0, "field": "", "caret": 0}
+	if is_instance_valid(_scroll):
+		out["scroll"] = _scroll.scroll_vertical
+	for n: Node in _box.find_children("*", "LineEdit", true, false):
+		if (n as LineEdit).has_focus():
+			out["field"] = (n as LineEdit).placeholder_text
+			out["caret"] = (n as LineEdit).caret_column
+	return out
+
+
+## The same place again after the window was drawn anew. Another page starts at its top.
+func _put_back(keep: Dictionary, scroll: ScrollContainer) -> void:
+	if String(keep["page"]) != _drawn_page:
+		return
+	if String(keep["field"]) != "":
+		for n: Node in scroll.find_children("*", "LineEdit", true, false):
+			if (n as LineEdit).placeholder_text == String(keep["field"]):
+				(n as LineEdit).grab_focus()
+				if (n as LineEdit).has_method(&"edit"):
+					(n as LineEdit).edit()
+				(n as LineEdit).caret_column = int(keep["caret"])
+	if int(keep["scroll"]) > 0:
+		await get_tree().process_frame   # the new list has no height before that
+		await get_tree().process_frame
+		if is_instance_valid(scroll):
+			scroll.scroll_vertical = int(keep["scroll"])
 
 
 func _market(list: VBoxContainer) -> void:
@@ -262,11 +301,7 @@ func _company_page(list: VBoxContainer, c: Dictionary) -> void:
 	list.add_child(_coloured("%s a share, %s%.1f%% since yesterday" % [_money(price), "+" if change >= 0.0 else "",
 		change], UP if change >= 0.0 else DOWN))
 	list.add_child(hood.ui.text(String(c.get("about", "")), true))
-	var days: Array[String] = []
-	for h: Variant in c.get("history", []):
-		if h is Dictionary:
-			days.append("%s%s" % [_money(float(h.get("price", 0.0))), " (bailout)" if bool(h.get("bailout", false)) else ""])
-	list.add_child(hood.ui.text("Last days: %s" % ", ".join(PackedStringArray(days)), true))
+	list.add_child(_Row.chart("co:" + _company, {"unit": "price", "value": price}))
 	list.add_child(hood.ui.text(("Base value %s. Floor %s: at the floor it goes bankrupt, holders are diluted and " +
 		"shorts are covered at the low.") % [_money(float(c.get("base", 0.0))), _money(float(c.get("floor", 0.0)))],
 		true))
@@ -356,12 +391,19 @@ func _update_cost() -> void:
 		_cost_label.text = "Type how many shares to see what it costs."
 		return
 	var price := float(c.get("price", 0.0))
-	var value := price * float(n)
-	var fee := maxi(int(_data.get("min_fee", 1)), ceili(value * float(_data.get("fee", 0.02)) - 0.0001))
-	var held := ceili(value * float(_data.get("margin", 0.5)) - 0.0001)
+	var value := float(c.get("buy_at", price)) * float(n)
+	var gets := float(c.get("sell_at", price)) * float(n)   # J41: the two are apart while the market is shaken
+	var fee := _fee_of(value)
+	var held := ceili(gets * float(_data.get("margin", 0.5)) - 0.0001)
 	_cost_label.text = "%d shares at %s: buying costs about %s with the fee; selling gets about %s; shorting holds about %s (collateral %s and the fee). Your trade moves the price a little. Your account: %s." % [
-		n, _money(price), _money(ceili(value - 0.0001) + fee), _money(maxi(0, floori(value + 0.0001) - fee)),
-		_money(held + fee), _money(held), _money(float(_data.get("cash", 0)))]
+		n, _money(price), _money(ceili(value - 0.0001) + fee), _money(maxi(0, floori(gets + 0.0001) - _fee_of(gets))),
+		_money(held + _fee_of(gets)), _money(held), _money(float(_data.get("cash", 0)))]
+	if c.has("buy_at"):
+		_cost_label.text += " " + _SHAKEN
+
+
+func _fee_of(value: float) -> int:
+	return maxi(int(_data.get("min_fee", 1)), ceili(value * float(_data.get("fee", 0.02)) - 0.0001))
 
 
 # ------------------------------------------------------------------ helpers
