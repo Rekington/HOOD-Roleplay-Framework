@@ -1,5 +1,5 @@
 extends Node
-## Business management in the Economy app (C1, feature `businesses`; docs/businesses.md). By Rekington. All rights reserved (private test build, see LICENSE).
+## Business management in the Economy app (C1, feature `businesses`; docs/businesses.md). MIT, by Rekington.
 ## views/bank_app.gd draws these screens as its mode "business" and knows nothing else about them: attach, open, back, fill,
 ## tick, screen_of, summary (as views/market.gd). The shop's own computer opens them too (patches/business_computer.gd,
 ## open_shop). The server (modules/businesses.gd, business_contracts.gd) decides everything; a button is only shown to
@@ -15,7 +15,10 @@ extends Node
 ##   staff     who works here -> person: rights, wage, fire; near: offer a job to somebody beside you
 ##   deals     the contracts -> deal: one contract; city: the city's own
 ##   new       a new contract, one step at a time: who -> what -> terms
-##   more      sell the shop, or leave the job
+##   room      the owner in the shop's back room: a bag of somebody's cash, offered to whoever stands by (they answer on
+##             their own front screen), counted with both standing there
+##   more      sell the shop, or leave the job -> trade: the price, and who beside you is asked to buy it
+##   cards     the shop's business cards, and card_print, card_list, card_who, card_one, card_sure: drawn by front_cards.gd
 ## Messages: `business` -> `business_state`, `business_result`; `business_contract` -> `business_contracts_state`.
 ## Tester: preview(state, contracts) shows made-up answers, go(screen) any screen.
 
@@ -33,10 +36,13 @@ const RIGHT_NAMES := {"stock": "Stock", "prices": "Prices", "till": "Till", "hir
 const TITLES := {"front": "Business", "sale": "Shops for sale", "area": "Shops for sale", "buy": "Shop for sale", "shop": "Shop",
 	"stock": "Stock", "goods": "Stock", "item": "Stock", "order": "Van order", "till": "Till", "moves": "Till", "staff": "Staff",
 	"person": "Staff", "near": "Offer a job", "deals": "Contracts", "deal": "Contract", "city": "City contract", "new": "New contract",
-	"what": "New contract", "group": "New contract", "terms": "New contract", "more": "Shop"}
+	"what": "New contract", "group": "New contract", "terms": "New contract", "room": "Back room", "more": "Shop", "trade": "Sell the shop",
+	"cards": "Business cards", "card_print": "Print a card", "card_list": "Cards out", "card_who": "Cards out", "card_one": "Cards out",
+	"card_sure": "Cancel card"}
 const BACK_TO := {"sale": "front", "area": "sale", "buy": "area", "shop": "front", "stock": "shop", "goods": "stock", "item": "goods",
 	"order": "shop", "till": "shop", "moves": "till", "staff": "shop", "person": "staff", "near": "staff", "deals": "shop",
-	"deal": "deals", "city": "deals", "new": "deals", "what": "new", "group": "what", "terms": "what", "more": "shop"}
+	"deal": "deals", "city": "deals", "new": "deals", "what": "new", "group": "what", "terms": "what", "room": "shop", "more": "shop", "trade": "more",
+	"cards": "shop", "card_print": "cards", "card_list": "cards", "card_who": "card_list", "card_one": "card_list", "card_sure": "card_one"}
 const STATES := {"open": ["Waiting", OWED], "running": ["Running", GOOD], "done": ["Work done", OWED], "dispute": ["Disputed", BAD],
 	"paid": ["Paid", GOOD], "refused": ["Refused", PLAIN], "withdrawn": ["Withdrawn", PLAIN], "unanswered": ["No answer", PLAIN],
 	"failed": ["Out of time", BAD], "split": ["Half each", PLAIN], "given back": ["Money back", PLAIN]}
@@ -104,6 +110,12 @@ func open() -> void:
 func summary() -> String:
 	if not (_state.get("job", {}) as Dictionary).is_empty():
 		return hood.t("Job offer")
+	if not _part("trade").is_empty():
+		return hood.t("Shop offer")
+	if not _part("guard").is_empty():
+		return hood.t("Protection")
+	if not _part("bag").is_empty():
+		return hood.t("Cash offer")
 	var mine: int = _list(_state, "shops").size()
 	return hood.t("None") if mine == 0 else str(mine)
 
@@ -122,6 +134,8 @@ func back() -> bool:
 		_group = ""
 	elif _screen == "item" and _groups().size() <= 1:
 		to = "stock"
+	elif _screen == "card_one" and _cards() != null and _cards().shop_drills(_shop):
+		to = "card_who"
 	go(to)
 	return true
 
@@ -133,7 +147,7 @@ func screen_of() -> String:
 ## Once a second while it shows. False: draw it again.
 func tick() -> bool:
 	_poll += 1
-	if _poll >= POLL:
+	if _poll >= (1 if _counting() else POLL):
 		_ask()
 	if _confirm != "" and Time.get_ticks_msec() > _confirm_until:
 		_confirm = ""
@@ -170,6 +184,8 @@ func _ask() -> void:
 	net.request("business", {"op": "state", "shop": _shop})
 	if _shop != "":
 		net.request("business_contract", {"op": "state", "shop": _shop})
+		if _cards() != null:
+			_cards().ask_state()
 
 
 func _do(op: String, more := {}) -> void:
@@ -193,7 +209,10 @@ func _contract(op: String, more := {}) -> void:
 func _on_state(data: Variant) -> void:
 	if _held or not data is Dictionary or _state == data:
 		return
+	var had: bool = not _detail().is_empty()
 	_state = (data as Dictionary).duplicate(true)
+	if had and _works(_shop) and _detail().is_empty():
+		_ask.call_deferred()   # pushed because another shop let us go: this one's part comes with the answer
 	_draw()
 
 
@@ -227,8 +246,10 @@ func go(screen: String, also := {}) -> void:
 	_confirm = ""
 	for key: String in also:
 		set(key, also[key])
-	if screen == "till" or screen == "person":
+	if screen == "till" or screen == "person" or screen == "trade":
 		_amount = 0
+	elif screen == "room":
+		_amount = int(_part("room").get("low", 0))
 	_screen = screen
 	_draw()
 
@@ -280,6 +301,17 @@ func _asked(what: String, question: String, plain: String) -> String:
 static func _list(from: Dictionary, key: String) -> Array:
 	var v: Variant = from.get(key)
 	return v if v is Array else []
+
+
+func _part(key: String) -> Dictionary:
+	var v: Variant = _state.get(key)
+	return v if v is Dictionary else {}
+
+
+## A bag is being counted, ours or the one we gave.
+func _counting() -> bool:
+	var now: Variant = _part("room").get("now")
+	return bool(_part("bag").get("counting", false)) or (now is Dictionary and bool((now as Dictionary).get("counting", false)))
 
 
 func _works(id: String) -> bool:
@@ -353,7 +385,16 @@ func fill(entry: Dictionary) -> void:
 	if not ["front", "sale", "area", "buy"].has(_screen) and _detail().is_empty():
 		list.add_child(_Row.para(hood.t("Connecting...")))
 		return
+	if _screen.begins_with("card"):
+		_cards().fill_shop(self, list, _screen, _shop)
+		return
 	call(StringName("_fill_" + _screen), list)
+
+
+## The shop's business cards (views/front_cards.gd), null when that view is missing.
+func _cards():
+	var found: Variant = Engine.get_meta(&"hood_rp_front_cards") if Engine.has_meta(&"hood_rp_front_cards") else null
+	return found if found is Object and is_instance_valid(found) else null
 
 
 ## What this screen showed is gone: the one before it.
@@ -367,8 +408,15 @@ func _settle() -> void:
 			_ask.call_deferred()
 		elif (_state.get("signing", {}) as Dictionary).is_empty() and _area != "":
 			_screen = "front"
+	if _screen.begins_with("card"):   # no right to print (any more), or the card on show is gone
+		if _cards() == null or _cards().shop_part(_shop).is_empty():
+			_screen = "shop"
+		elif _screen in ["card_who", "card_one", "card_sure"] and not _cards().shop_shows(_shop, _screen):
+			_screen = "card_list"
 	if _detail().is_empty():
 		return
+	if _screen == "room" and _part("room").is_empty():
+		_screen = "shop"
 	if _screen == "item" and _find(_list(_detail(), "stock"), "id", _item).is_empty():
 		_screen = "stock"
 	if _screen == "person" and _find(_list(_detail(), "staff"), "n", _person).is_empty():
@@ -407,6 +455,9 @@ func _fill_front(list: VBoxContainer) -> void:
 		list.add_child(_Row.row(hood.t("Job offer"), String(job.get("name", "")), OWED))
 		list.add_child(_Row.grid([{"id": "JobYes", "title": hood.t("Take it"), "press": _do.bind("answer", {"yes": true}), "colour": GOOD},
 			{"id": "JobNo", "title": hood.t("No thanks"), "press": _do.bind("answer", {"yes": false})}], {"columns": 2}))
+	_trade_offer(list)
+	_guard_offer(list)
+	_bag_offer(list)
 	_signing_row(list)
 	var shops := _list(_state, "shops")
 	if not shops.is_empty():
@@ -420,6 +471,56 @@ func _fill_front(list: VBoxContainer) -> void:
 	var sale := _list(_state, "sale")
 	if not sale.is_empty():
 		_action(list, "Sale", hood.t("Shops for sale"), go.bind("sale"))
+
+
+## A shop somebody beside this player sells them.
+func _trade_offer(list: VBoxContainer) -> void:
+	var trade := _part("trade")
+	if trade.is_empty():
+		return
+	var price := int(trade.get("price", 0))
+	list.add_child(_Row.row(hood.t("Shop offer"), _money(price), OWED, Callable(), String(trade.get("name", ""))))
+	if bool(trade.get("signing", false)):
+		list.add_child(_Row.row(hood.t("Signing the papers"), hood.t("%d s") % int(trade.get("seconds", 0)), OWED, Callable(),
+			hood.t("Stay in the shop")))
+	else:
+		_action(list, "TradeYes", _asked("trade_answer", hood.t("Pay %s?") % _money(price), hood.t("Pay from the bank")),
+			_press_sure.bind("trade_answer", {"yes": true}), GOOD)
+	_action(list, "TradeNo", hood.t("No thanks"), _do.bind("trade_answer", {"yes": false}))
+
+
+## Somebody in the shop asks its owner for protection money: the cut of the sales, yes or no.
+func _guard_offer(list: VBoxContainer) -> void:
+	var guard := _part("guard")
+	if guard.is_empty():
+		return
+	list.add_child(_Row.row(hood.t("Protection"), hood.t("%d%% of sales") % int(guard.get("cut", 0)), OWED, Callable(), String(guard.get("name", ""))))
+	list.add_child(_Row.grid([{"id": "GuardYes", "title": hood.t("Pay them"), "press": _do.bind("guard", {"yes": true}), "colour": GOOD},
+		{"id": "GuardNo", "title": hood.t("No thanks"), "press": _do.bind("guard", {"yes": false})}], {"columns": 2}))
+
+
+## Somebody's shop asks for a bag of this player's cash: the amount, yes or no, and the count.
+func _bag_offer(list: VBoxContainer) -> void:
+	var bag := _part("bag")
+	if bag.is_empty():
+		return
+	list.add_child(_Row.row(hood.t("Your cash"), _money(int(bag.get("amount", 0))), OWED, Callable(), String(bag.get("shop", ""))))
+	if bool(bag.get("counting", false)):
+		_count_rows(list, bag)
+		return
+	list.add_child(_Row.grid([{"id": "BagYes", "title": hood.t("Hand it over"), "press": _do.bind("bag_answer", {"yes": true}), "colour": GOOD},
+		{"id": "BagNo", "title": hood.t("No thanks"), "press": _do.bind("bag_answer", {"yes": false})}], {"columns": 2}))
+
+
+func _count_rows(list: VBoxContainer, bag: Dictionary) -> void:
+	var left := int(bag.get("seconds", 0))
+	list.add_child(_Row.row(hood.t("Counting it"), hood.t("%d s") % left, OWED, Callable(), hood.t("Stay together")))
+	var room := MarginContainer.new()   # a thin bar needs air above and below it in a list
+	room.add_theme_constant_override(&"margin_top", 6)
+	room.add_theme_constant_override(&"margin_bottom", 6)
+	room.add_child(_Row.bar(1.0 - float(left) / float(maxi(int(bag.get("of", 1)), 1)), GOOD))
+	list.add_child(_named("BagBar", room))
+	_action(list, "BagStop", hood.t("Stop"), _do.bind("bag_stop"), BAD)
 
 
 func _signing_row(list: VBoxContainer) -> void:
@@ -503,6 +604,11 @@ func _fill_shop(list: VBoxContainer) -> void:
 		"parts": [[str(_list(d, "staff").size()), PhoneWindow.DIM]]})
 	if not _list(d, "rights").is_empty():
 		entries.append({"id": "Deals", "title": hood.t("Contracts"), "press": go.bind("deals"), "parts": [[str(live), OWED if live > 0 else PhoneWindow.DIM]]})
+	if _cards() != null and not _cards().shop_part(_shop).is_empty():
+		entries.append({"id": "Cards", "title": hood.t("Business cards"), "press": go.bind("cards"),
+			"parts": [[str(int(_cards().shop_part(_shop).get("live", 0))), PhoneWindow.DIM]]})
+	if not _part("room").is_empty():
+		entries.append({"id": "Room", "title": hood.t("Back room"), "press": go.bind("room")})
 	entries.append({"id": "More", "title": hood.t("More"), "press": go.bind("more")})
 	list.add_child(_Row.grid(entries, {"columns": 2}))
 	list.add_child(_Row.row(hood.t("Sales today"), _money(int(d.get("today", 0))), GOOD))
@@ -529,6 +635,9 @@ func _fill_more(list: VBoxContainer) -> void:
 	if not bool(d.get("mine", false)):
 		_action(list, "Quit", _asked("quit", hood.t("Really leave?"), hood.t("Leave this job")), _press_sure.bind("quit", {}), BAD)
 		return
+	if int(d.get("guard", 0)) > 0:
+		list.add_child(_Row.row(hood.t("Protection"), hood.t("%d%% of sales") % int(d["guard"]), OWED))
+		_action(list, "GuardStop", _asked("guard_stop", hood.t("Really stop?"), hood.t("Stop paying")), _press_sure.bind("guard_stop", {}), BAD)
 	var gives := int(d.get("back", 0))
 	list.add_child(_Row.row(hood.t("The city pays"), _money(gives), GOOD))
 	list.add_child(_Row.para(hood.t("What is on the shelves goes with it.")))
@@ -539,6 +648,51 @@ func _fill_more(list: VBoxContainer) -> void:
 	else:
 		_action(list, "Sell", _asked("sell", hood.t("Sell for %s?") % _money(gives), hood.t("Sell it to the city")),
 			_press_sure.bind("sell", {"price": gives}), BAD)
+		if int(d.get("trade_most", 0)) > 0:
+			_action(list, "Trade", hood.t("Sell it to a player"), go.bind("trade"))
+
+
+func _fill_trade(list: VBoxContainer) -> void:
+	list.add_child(_Row.row(hood.t("Your price"), _money(_amount), PLAIN))
+	_stepper(list, _amount, 0, int(_detail().get("trade_most", 0)), [1000, 10000, 100000], _want_amount)
+	list.add_child(_Row.para(hood.t("Stock and staff go with it.")))
+	var near := _list(_detail(), "near")
+	for row: Dictionary in near if _amount > 0 else []:
+		var key := "trade%d" % int(row["peer"])
+		list.add_child(_named("Trade_%d" % int(row["peer"]), _Row.row(String(row["name"]),
+			_asked(key, hood.t("Sell to them?"), hood.t("Ask")), GOOD, _offer_trade.bind(key, int(row["peer"])))))
+	if near.is_empty():
+		list.add_child(_Row.para(hood.t("Nobody stands by you.")))
+
+
+func _offer_trade(key: String, peer: int) -> void:
+	if _sure(key):
+		_do("trade", {"peer": peer, "price": _amount})
+
+
+func _fill_room(list: VBoxContainer) -> void:
+	var room := _part("room")
+	var now: Dictionary = room.get("now", {})
+	if not now.is_empty():
+		list.add_child(_Row.row(hood.t("A bag of cash"), _money(int(now.get("amount", 0))), OWED))
+		if bool(now.get("counting", false)):
+			_count_rows(list, now)
+		else:
+			list.add_child(_Row.para(hood.t("Waiting for an answer.")))
+			_action(list, "BagStop", hood.t("Never mind"), _do.bind("bag_stop"), BAD)
+		return
+	var low := int(room.get("low", 0))
+	var high := int(room.get("high", 0))
+	var step := maxi(int(room.get("step", 100)), 1)
+	_amount = clampi(_amount, low, high)
+	list.add_child(_Row.row(hood.t("A bag of cash"), _money(_amount), PLAIN))
+	_stepper(list, _amount, low, high, [step, step * 10], _want_amount)
+	var near := _list(room, "near")
+	for row: Dictionary in near:
+		list.add_child(_named("Bag_%d" % int(row["peer"]), _Row.row(String(row["name"]), hood.t("Ask"), GOOD,
+			_do.bind("bag", {"peer": int(row["peer"]), "amount": _amount}))))
+	if near.is_empty():
+		list.add_child(_Row.para(hood.t("Nobody stands by you.")))
 
 
 func _press_sure(op: String, more: Dictionary) -> void:
@@ -550,6 +704,7 @@ func _press_sure(op: String, more: Dictionary) -> void:
 
 func _fill_stock(list: VBoxContainer) -> void:
 	var groups := _groups()
+	_room_row(list)
 	if groups.is_empty():
 		list.add_child(_Row.para(hood.t("Nothing to sell here.")))
 		return
@@ -565,6 +720,14 @@ func _fill_stock(list: VBoxContainer) -> void:
 		entries.append({"id": "Group_" + group, "title": hood.t(group), "press": go.bind("goods", {"_group": group}),
 			"parts": [[hood.t("%d out") % out, BAD]] if out > 0 else [[hood.t("Stocked"), GOOD]]})
 	list.add_child(_Row.grid(entries, {"columns": 2}))
+
+
+## How full the stock room is, for a shop that has one (server modules/stock_rooms.gd).
+func _room_row(list: VBoxContainer) -> void:
+	var room: Variant = _detail().get("room")
+	if room is Array and (room as Array).size() == 2:
+		list.add_child(_named("Room", _Row.row(hood.t("Stock room"), hood.t("%d of %d boxes") % [int(room[0]), int(room[1])],
+			OWED if int(room[0]) >= int(room[1]) else PLAIN)))
 
 
 func _fill_goods(list: VBoxContainer) -> void:
@@ -631,8 +794,9 @@ func _fill_order(list: VBoxContainer) -> void:
 	var van: Dictionary = _detail().get("order", {})
 	if not van.is_empty():
 		list.add_child(_Row.row(hood.t("Delivery"), _van_text(van), OWED))
-		list.add_child(_Row.para(hood.t("Carry the boxes in and throw them at a shelf.") if bool(van.get("arrived", false))
-			else hood.t("The van stops behind the shop.")))
+		var where: String = hood.t("Carry the boxes in and throw them at a shelf.") if bool(_detail().get("shelves", true)) \
+			else hood.t("Carry the boxes in and set them down by the counter.")
+		list.add_child(_Row.para(where if bool(van.get("arrived", false)) else hood.t("The van stops by the shop.")))
 		return
 	var total := 0
 	for item: String in _basket:
@@ -648,6 +812,7 @@ func _fill_order(list: VBoxContainer) -> void:
 		_action(list, "ToStock", hood.t("Stock"), go.bind("stock"))
 		return
 	list.add_child(_Row.row(hood.t("From the till"), _money(total), OWED))
+	_room_row(list)
 	if not _inside():
 		list.add_child(_Row.para(hood.t("Come to the shop to run it."), OWED))
 		return
@@ -695,7 +860,8 @@ func _fill_moves(list: VBoxContainer) -> void:
 		list.add_child(_Row.head(hood.t("Moves")))
 	for move: Array in moves:
 		var amount := int(move[1])
-		list.add_child(_Row.row(hood.t(String(move[2]).capitalize()), _money(amount), GOOD if amount > 0 else BAD))
+		list.add_child(_Row.row(hood.t(String(move[2]).capitalize()), _money(amount), GOOD if amount > 0 else BAD, Callable(),
+			String(move[3]) if move.size() > 3 else ""))
 	if sales.is_empty() and moves.is_empty():
 		list.add_child(_Row.para(hood.t("Nothing yet.")))
 

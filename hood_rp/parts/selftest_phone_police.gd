@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the Police app, the police jobs and the EMS pages on the phone kit, and for dispatch mode (J55), run
-## by parts/selftest.gd. Copyright (c) 2026 Rekington. Docs: docs/police.md "The app's screens".
+## by parts/selftest.gd. MIT License, Copyright (c) 2026 Rekington. Docs: docs/police.md "The app's screens".
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
 ## The walk draws every screen from made up answers with very long texts and taps no action; the views get their own data
@@ -26,8 +26,8 @@ const NAME := "Maximilian Featherstonehaugh of Brookhatten"
 ## The views' vars the walk fills in, and puts back.
 const POLICE_VARS := ["_state", "_state_ms", "_mode", "_status", "_group", "_section_id", "_nearby", "_found", "_target",
 	"_offence", "_roster", "_roster_chief", "_roster_lead", "_roster_rank", "_roster_teams", "_team_max", "_team", "_team_cards", "_picked",
-	"_promo", "_warrant_rows", "_radio_rows", "_lead_rows", "_incident_target", "_incident_text", "_bodycam_key", "_desk_kind",
-	"_desk_cards", "_desk_teams"]
+	"_promo", "_warrant_rows", "_radio_rows", "_incident_target", "_incident_text", "_bodycam_key", "_desk_kind",
+	"_desk_cards", "_desk_teams", "_list_ms", "_list_why"]
 const JOBS_VARS := ["_state", "_order_kind", "_order_cards", "_order_teams"]
 const EMS_VARS := ["_state", "_roster"]
 
@@ -107,7 +107,7 @@ func _screens() -> Array:
 	var officer := {"card": "T1", "name": NAME, "rank": "cadet", "rank_name": "Cadet", "eligible": "officer"}
 	var team := {"id": "t1", "name": "Nightingale", "members": [officer, officer.duplicate()]}
 	return [
-		["home", {}, ["Go off duty", "Ticket", "Arrest", "Search", "Incident log", "Warrants", "Missing radios", "Bank leads",
+		["home", {}, ["Go off duty", "Ticket", "Arrest", "Search", "Incident log", "Warrants", "Missing radios",
 			"Dispatch", "Job listings", "Bodycam", "My career", "My tickets", "My record", "Police car", "Department gear", "The bank"], ""],
 		["ticket", {}, ["Players near you", NAME], "home"],
 		["arrest", {}, ["Players near you", NAME], "home"],
@@ -127,10 +127,13 @@ func _screens() -> Array:
 			["In the city now", "Not in the city"], "home"],
 		["warrants", {"_warrant_rows": _many(9, {"offence": LONG, "owed": 123456, "ago": 90000}, "online"), "_group": "In the city now"},
 			[NAME, "$123456"], "warrants"],
+		["warrants", {"_list_ms": 1 << 40}, ["Asking..."], "home"],   # asked, refused, no answer, none
+		["warrants", {"_list_why": "Go on duty first."}, ["Go on duty first."], "home"],
+		["warrants", {"_list_ms": 1}, ["Information unavailable."], "home"],
+		["warrants", {}, ["No open warrants."], "home"],
+		["radios", {"_list_ms": 1}, ["Information unavailable."], "home"],
 		["radios", {"_radio_rows": [{"serial": 999999, "kind": "police", "name": NAME, "ago": 7200, "cut": true},
 			{"serial": 999998, "kind": "ems", "name": NAME, "ago": 60, "cut": false}]}, ["New radio frequency", "Kill"], "home"],
-		["bank_leads", {"_lead_rows": [{"name": NAME, "why": LONG, "unexplained_week": 1234567, "income_week": 100, "flags": 12, "ago": 9000}]},
-			[NAME, "$1234567"], "home"],
 		["mine", {}, [LONG, "$4321"], "home"],
 		["section", {"_section_id": "record"}, [LONG], "home"],
 		["section", {"_section_id": "bodycam"}, [LONG, "-$750"], "home"],
@@ -287,6 +290,7 @@ func _check_order(view: Object) -> Dictionary:
 			bad.append("%s shows off duty" % id)
 	state["officer"] = false
 	ids = (view.call(&"home_plan") as Array).map(func(s: Dictionary) -> String: return String(s["id"]))
+	ids.erase("service_record")   # F12.3: everyone sees the officers' public record (switch first_hours)
 	if ids != ["mine"]:
 		bad.append("a citizen sees %s" % str(ids))
 	if not bad.is_empty():
@@ -307,6 +311,10 @@ func _fake(view: Object) -> void:
 	view.set(&"_status", "")
 	view.set(&"_group", "")
 	view.set(&"_roster_rank", "")
+	view.set(&"_warrant_rows", [])
+	view.set(&"_radio_rows", [])
+	view.set(&"_list_ms", -1)
+	view.set(&"_list_why", "")
 	view.set(&"_roster", officers)
 	view.set(&"_roster_chief", true)
 	view.set(&"_roster_lead", true)

@@ -42,7 +42,7 @@ const FRIED_ID := &"hood_rp_phone_fried"
 ## Equal to hood_rp_server modules/phones.gd ITEM_FIELDS.
 const ITEM_FIELDS := {
 	"display_name": "Phone",
-	"description": "A phone. Whoever holds it can read its texts. Double-click to open it.",
+	"description": "A phone. Whoever holds it can read its texts. Left click in your hand to open it.",
 	"category": 3,              # ItemData.Category.TOOL
 	"max_stack": 1,
 	"sell_value": 0,
@@ -335,6 +335,8 @@ func _lore() -> bool:
 func _when(unix: int) -> String:
 	if unix <= 0:
 		return ""
+	if bool(_cdate().on()):   # the city's date, no real clock
+		return _cdate().unix_day(unix, "")
 	var bias := int(Time.get_time_zone_from_system().get("bias", 0)) * 60
 	var t := Time.get_datetime_dict_from_unix_time(unix + bias)
 	return "%04d-%02d-%02d %02d:%02d" % [int(t["year"]), int(t["month"]), int(t["day"]), int(t["hour"]),
@@ -530,3 +532,8 @@ func _buy() -> void:
 		_busy = false
 		_note = hood.t("Not connected to an RP server.")
 	_draw()
+
+
+## ../city_date.gd: the city's date while `city_date` is on (docs/city_date.md).
+func _cdate() -> GDScript:
+	return load((get_script() as Script).resource_path.get_base_dir().get_base_dir().path_join("city_date.gd"))

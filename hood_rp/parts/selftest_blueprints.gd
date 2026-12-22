@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for blueprints and crafting (J91; server modules/blueprints.gd, client views/blueprints.gd,
-## docs/blueprints.md), run by parts/selftest.gd through its has_check and run_check (prefix blueprint_). All rights reserved, by
+## docs/blueprints.md), run by parts/selftest.gd through its has_check and run_check (prefix blueprint_). MIT, by
 ## Rekington. Same shape as parts/selftest_chopshop.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
@@ -26,7 +26,7 @@ const CHECKS := ["blueprint_engine", "blueprint_refused_away", "blueprint_slice"
 	"blueprint_bench_list", "blueprint_shop_window", "blueprint_bench_window"]
 ## The server's checks (hood_rp_server modules/blueprints.gd run_selftest), all required.
 const ENGINE := ["buy", "no_second_charge", "buy_short", "refusals", "craft", "all_or_nothing", "unpaid_goods",
-	"full_pockets", "save_load", "recipes_real", "values", "bench_extra", "bench_profit", "bench_craftable",
+	"full_pockets", "save_load", "recipes_real", "values", "parts_worth", "rigs_worth", "bench_extra", "bench_profit", "bench_craftable",
 	"legal_resale", "ammo_illegal", "one_row", "bench_list", "no_ammo_recycling", "guns_closed", "gun_unregistered"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const WINDOW := &"hood_rp_blueprints"

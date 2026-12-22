@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for Crypto (client parts/miners.gd, views/crypto.gd, server modules/crypto.gd, banker_talk.gd),
-## run by parts/selftest.gd. Copyright (c) 2026 Rekington. Docs: docs/crypto.md.
+## run by parts/selftest.gd. MIT License, Copyright (c) 2026 Rekington. Docs: docs/crypto.md.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check(). Every check skips while the server has `crypto` off.
@@ -12,6 +12,8 @@ extends Node
 ##   crypto_items           the three miner items and their per coin ids (hood_rp_miner_large_harbourium) are known
 ##                          here, the game takes each as a printer of its size (the client patches are live), as
 ##                          contraband, and with a greyer tint than its printer.
+##                          M11 (Q20): a model under a miner of each coin gets parts/miners.gd's coin stripe in that
+##                          coin's colour, round its middle and a little wider than it.
 ##   crypto_miner_tick      crypto_info: the miner pass runs every 60 s (four times lighter than the printers' 15 s),
 ##                          one tick's output per size and coin is per_hour x tick / 3600, every size and coin is worth
 ##                          its value_per_hour at base price, at most 70 % of a printer of its size, and the pass counter
@@ -34,8 +36,8 @@ extends Node
 ##                          supply_tracking, supply_floor (I1), network_day, network_live (J27), devalue_ids,
 ##                          devalue_bias (J42), exchange_trickle (G2: a sell lowers every holder's value, coins out
 ##                          and stopped miners trickle the push and the network down).
-##   crypto_network_live    (J27) every coin's network in crypto_state is at least the rigs running on it (its `rigs`
-##                          and crypto_info miners_by_coin, the last miner pass): a running rig shows at once.
+##   crypto_network_live    (F1.4) every coin's network in crypto_state is the number of miners running on it right
+##                          now (its `rigs`), a whole number, never the exchange's slow average.
 ##   crypto_trade_refused_away  a buy of 1 coin away from a Lucky 14 cashier is refused with a reason (skipped at one).
 ## Officer mode (OFFICER_CHECKS):
 ##   crypto_police_hidden   for police the Lucky 14 cashier's talk has no Crypto option, and crypto_open is refused.
@@ -50,6 +52,9 @@ const WAIT := 8.0
 const TICK_SECONDS := 60.0
 const MINER_SHARE_MAX := 0.7   # modules/crypto.gd MINER_SHARE_MAX: a miner makes at most this share of a printer
 const IDS := ["kastelkoin", "harbourium", "chromecoin"]
+## M11: equal to parts/miners.gd COIN_TINTS (and parts/crypto_wallets.gd TINTS).
+const COIN_TINTS := {"kastelkoin": Color(0.2, 0.75, 0.35), "harbourium": Color(0.2, 0.5, 0.95),
+	"chromecoin": Color(0.9, 0.22, 0.2)}
 const SIZES := ["small", "medium", "large"]
 const COIN_LINE := "[alt_use_item] Change coin"
 const DEVALUE_LINE := "Shift + [alt_use_item] Push coin down"
@@ -187,8 +192,49 @@ func _check_items() -> Dictionary:
 		if tint is Color and base_tint is Color and (tint as Color).s >= (base_tint as Color).s:
 			return _fail("%s is no greyer than %s" % [id, base], {"tint": str(tint), "printer": str(base_tint)})
 		rows[one] = {"name": String(item.display_name), "tint": str(tint)}
-	return _pass("%d miner ids (three sizes, plain and per coin) known, printers of their size here, contraband, greyer than the printers" %
+	var bands := _check_stripes()
+	if bands.has("bad"):
+		return _fail("M11 coin stripe: %s" % bands["bad"], bands)
+	rows["coin_stripes"] = bands
+	return _pass("%d miner ids (three sizes, plain and per coin) known, printers of their size here, contraband, greyer than the printers, each coin's stripe in its colour" %
 		rows.size(), rows)
+
+
+## M11: a scratch model (a 0.4 x 0.3 x 1.2 box under Model) gets each coin's stripe from parts/miners.gd stripe().
+func _check_stripes() -> Dictionary:
+	var miners = Engine.get_meta(&"hood_rp_miners") if Engine.has_meta(&"hood_rp_miners") else null
+	if miners == null or not miners.has_method(&"stripe"):
+		return {"bad": "parts/miners.gd has no stripe()"}
+	var out := {}
+	for coin: String in IDS:
+		var node := Node3D.new()
+		var model := Node3D.new()
+		model.name = "Model"
+		node.add_child(model)
+		var body := MeshInstance3D.new()
+		var mesh := BoxMesh.new()
+		mesh.size = Vector3(0.4, 0.3, 1.2)
+		body.mesh = mesh
+		body.position.y = 0.15
+		model.add_child(body)
+		add_child(node)
+		var laid: bool = bool(miners.stripe(node, "hood_rp_miner_small_" + coin))
+		var band := model.get_node_or_null(^"HoodRpCoinStripe") as MeshInstance3D
+		var want: Color = COIN_TINTS[coin]
+		var got: Variant = band.get_meta(&"hood_rp_coin_colour") if band != null and band.has_meta(&"hood_rp_coin_colour") else null
+		var size: Vector3 = (band.mesh as BoxMesh).size if band != null and band.mesh is BoxMesh else Vector3.ZERO
+		out[coin] = {"laid": laid, "colour": str(got), "size": str(size), "y": band.position.y if band != null else -1.0}
+		node.queue_free()
+		if not laid or band == null:
+			out["bad"] = "no stripe on a %s miner" % coin
+			return out
+		if not got is Color or not (got as Color).is_equal_approx(want):
+			out["bad"] = "the %s stripe is %s, not %s" % [coin, str(got), str(want)]
+			return out
+		if size.x <= 0.4 or size.z <= 1.2 or size.y <= 0.0 or size.y >= 0.3 or band.position.y <= 0.0 or band.position.y >= 0.3:
+			out["bad"] = "the %s stripe is not a band round the model's middle (%s at %s)" % [coin, str(size), band.position.y]
+			return out
+	return out
 
 
 ## Every miner id: per size the plain one and one per coin.
@@ -351,7 +397,7 @@ func _check_engine() -> Dictionary:
 	return _pass("the server's crypto checks all pass: %s" % ", ".join(PackedStringArray(seen)), d)
 
 
-## J27: the network players see never trails the rigs the miner pass counts.
+## F1.4: the network players see is the number of miners running, no more and no less.
 func _check_network_live() -> Dictionary:
 	var info := await _ask_info()
 	if info.is_empty():
@@ -371,9 +417,9 @@ func _check_network_live() -> Dictionary:
 		var rigs := int(row.get("rigs", 0))
 		var shown := float(row.get("network", 0.0))
 		rows[id] = {"network": shown, "rigs": rigs, "info": int(by_coin.get(id, 0))}
-		if shown + 0.001 < float(rigs):
+		if shown != float(rigs):
 			return _fail("%s shows a network of %.1f with %d rigs running on it" % [id, shown, rigs], rows)
-	return _pass("every coin's network covers its running rigs: %s (miners running %d)" % [str(rows),
+	return _pass("every coin's network is its running rigs: %s (at the last miner pass %d)" % [str(rows),
 		int(info.get("miners", 0))], rows)
 
 

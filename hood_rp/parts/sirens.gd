@@ -1,5 +1,5 @@
 extends Node
-## Police sirens (J79, docs/sirens.md). Copyright (c) 2026 Rekington. All rights reserved (private test build, see LICENSE).
+## Police sirens (J79, docs/sirens.md). Copyright (c) 2026 Rekington. MIT licence.
 ##
 ## The game's police cars have flashing lights and one switch for them (the right mouse while driving), but no siren
 ## sound at all. This part adds it: a car whose switch is on (the game's own synced `net_siren`) wails from its roof.
@@ -91,7 +91,7 @@ func tone_of(_car: Node3D) -> StringName:
 
 ## Where this player hears from: the camera, else their body.
 func ear() -> Vector3:
-	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
+	var cam: Camera3D = net.camera() if is_inside_tree() else null
 	if cam != null:
 		return cam.global_position
 	var me: Node3D = _local_player()

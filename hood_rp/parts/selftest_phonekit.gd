@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the phone kit (J55: views/phone_row.gd, phone_frame.gd, phone_search.gd, jobs_levels.gd), run by
-## parts/selftest.gd. Copyright (c) 2026 Rekington. Docs: docs/phone_kit.md.
+## parts/selftest.gd. MIT License, Copyright (c) 2026 Rekington. Docs: docs/phone_kit.md.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
 ## It sends nothing that changes a save: the Courier rows are drawn from made-up server answers and never tapped, the
@@ -22,11 +22,14 @@ extends Node
 ##   phonekit_careers  Careers in Services: the jobs, one job's licences by their full names, a licence and a weapon licence.
 ##   phonekit_records  the police Records: search, a record, each part of it, the revoke's reasons and last step.
 ##   phonekit_job_rows the free first van, a running and a paused shift, the extras and the Trash Collector's own van.
-##                     These three draw made-up answers on a scratch screen of the phone's size and press nothing.
+##   phonekit_icons    every job and skill has a glyph the game can draw, the ten differ, and the map's depot pins use the
+##                     same; the first screen's two blocks line up, fit and need no scrolling; every row of both lists has
+##                     its glyph and its bar, with long names too; glyphs turn black with the text under the pointer.
+##                     These four draw made-up answers on a scratch screen of the phone's size and press nothing.
 
 const CHECKS := ["phonekit_header", "phonekit_grid", "phonekit_bar", "phonekit_search", "phonekit_police",
 	"phonekit_jobs", "phonekit_courier",
-	"phonekit_careers", "phonekit_records", "phonekit_job_rows"]
+	"phonekit_careers", "phonekit_records", "phonekit_job_rows", "phonekit_icons"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const DARKWEB := "hood_rp_darkweb"
 const SCREEN := Vector2(320, 426)
@@ -70,6 +73,8 @@ func run_check(check: String) -> Dictionary:
 			return await _check_records()
 		"phonekit_job_rows":
 			return await _check_job_rows()
+		"phonekit_icons":
+			return await _check_icons()
 	var was_open := bool(_phone().get(&"is_open"))
 	if not was_open:
 		UIManager.open(&"phone")
@@ -381,24 +386,40 @@ func _check_courier() -> Dictionary:
 	if jobs == null or not cases is Object:
 		return _fail("views/jobs_levels.gd or views/cases.gd is not running")
 	var bad: Array[String] = []
-	var rows: Array = jobs.call(&"_deliver_rows", cases, "selftest")
-	var card: Button = (rows[1] as Node).get_node_or_null(^"Card") as Button
-	var cash: Button = (rows[1] as Node).get_node_or_null(^"Cash") as Button
-	if card == null or cash == null:
-		bad.append("no card or cash choice on DELIVER")
-	if not _words(rows[2]).contains("by card"):
-		bad.append("card is not the first choice")
+	var kept: Variant = (cases as Object).get(&"_quote")
+	var ask := {"ok": true, "uid": "selftest", "name": "Duffel bag", "where": "Midtown", "fee": 240, "why": "", "why_card": "",
+		"why_cash": "You need $240 in cash."}
+	(cases as Object).set(&"_quote", ask)
+	var rows: Array = jobs.call(&"_send_page")
+	var words := ""
+	for row: Variant in rows:
+		words += _words(row) + "\n"
+	for want: String in ["Duffel bag", "$240", "Midtown", "by card", "Card", "Cash", "Yes", "No"]:
+		if not words.contains(want):
+			bad.append("sending a case doesn't say '%s'" % want)
 	_free(rows)
 	(jobs.get(&"_pay_cash") as Dictionary)["selftest"] = true
-	rows = jobs.call(&"_deliver_rows", cases, "selftest")
-	if not _words(rows[2]).contains("cash in hand"):
-		bad.append("cash is not shown once picked")
+	rows = jobs.call(&"_send_page")
+	words = ""
+	for row: Variant in rows:
+		words += _words(row) + "\n"
+	if not words.contains("cash in hand") or not words.contains("You need $240") or words.contains("Yes"):
+		bad.append("cash you don't have can still be picked, or doesn't say why")
 	_free(rows)
 	(jobs.get(&"_pay_cash") as Dictionary).erase("selftest")
+	ask["why"] = "That case is booked already."
+	rows = jobs.call(&"_send_page")
+	words = ""
+	for row: Variant in rows:
+		words += _words(row) + "\n"
+	if not words.contains("booked already") or words.contains("Yes"):
+		bad.append("a case that can't go still has a Yes")
+	_free(rows)
+	(cases as Object).set(&"_quote", kept)
 	var job := {"id": "selftest", "name": "Duffel bag", "other": "Someone", "fee": 120, "pays": "Asks to pay cash",
 		"asks_cash": true, "bond": 300, "bond_why": "", "bonus": 24, "where": "Midtown"}
 	var ok: Control = jobs.call(&"_hire_row", cases, job, "selftest")
-	var words := _words(ok)
+	words = _words(ok)
 	for want: String in ["$120", "Asks to pay cash", "Bond $300", "$24", "Take"]:
 		if not words.contains(want):
 			bad.append("a hire doesn't say '%s'" % want)
@@ -571,6 +592,154 @@ func _check_job_rows() -> Dictionary:
 	layer.free()
 	_give(jobs, keep)
 	return _done(bad, "the free first van, the shift, the extras and the own van show", data)
+
+
+## The glyphs of Jobs and Skills: the table behind them, then the first screen and both lists from made-up levels, on a
+## column as wide as the kit's, so anything wider shows. Nothing is pressed.
+func _check_icons() -> Dictionary:
+	var jobs := _jobs()
+	if jobs == null:
+		return _fail("views/jobs_levels.gd is not running")
+	var bad: Array[String] = []
+	var data := {}
+	var looks: Dictionary = (jobs.get_script() as Script).get_script_constant_map().get("LOOKS", {})
+	var of_glyph := {}
+	for id: String in looks:
+		var one: Dictionary = jobs.call(&"look", id)
+		var glyph := StringName(one["glyph"])
+		data[id] = String(glyph)
+		if not HubTile.has_glyph(glyph):
+			bad.append("%s has no glyph the game can draw ('%s')" % [id, glyph])
+		if of_glyph.has(glyph):
+			bad.append("%s and %s share the glyph %s" % [id, of_glyph[glyph], glyph])
+		of_glyph[glyph] = id
+		if String(one["code"]).length() != 2 or String(one["name"]) == "":
+			bad.append("%s has no letters or no name" % id)
+	if looks.size() != 12:
+		bad.append("%d jobs and skills have a look, want 12 (five jobs, seven skills)" % looks.size())
+	for src: Dictionary in CompassCatalog.all_sources():
+		var pin := String(src.get("id", ""))
+		if pin.begins_with("hood_rp_depot_") and String(src.get("glyph", "")) != String(data.get(pin.trim_prefix("hood_rp_depot_"), "")):
+			bad.append("the map pin %s has another glyph than its job" % pin)
+	var keep := _take(jobs, [&"_levels", &"_skills", &"_grid", &"_trash", &"_stints"])
+	var levels := {}
+	var skills: Array = []
+	var long := ["Strassenbeleuchtung und Instandhaltung", "Scavenging", "Lockwork", "Driving", "Logistics"]
+	var of_job := {"scrap": "engineering", "trash": "scavenging", "locksmith": "lockwork", "taxi": "driving", "courier": "logistics"}
+	var i := 0
+	for row: Array in [["scrap", 3, 1800, -1], ["trash", 0, 0, 1], ["locksmith", 2, 620, 1500], ["taxi", 1, 480, 500], ["courier", 1, 30, 500]]:
+		levels[row[0]] = {"level": row[1], "xp": row[2], "next_xp": row[3], "title": "Senior Trash Collector",
+			"next_title": "Senior Trash Collector", "tiers": [{"level": 1, "cooldown_until": float(jobs.call(&"_now")) + 4000.0}]}
+		skills.append({"id": of_job[row[0]], "name": long[i], "job": row[0], "level": row[1], "xp": row[2], "next_xp": row[3]})
+		i += 1
+	jobs.set(&"_levels", levels)
+	jobs.set(&"_skills", skills)
+	jobs.set(&"_grid", {})
+	jobs.set(&"_trash", {})
+	var layer := CanvasLayer.new()
+	var box := _scratch(layer)
+	var head: Control = _Row.header("Jobs and Skills")
+	box.add_child(head)
+	var col := VBoxContainer.new()
+	col.custom_minimum_size = Vector2(float(_Row.CONTENT_W), 0)
+	col.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	col.add_theme_constant_override("separation", int(_Row.ROW_GAP))
+	box.add_child(col)
+	var now := float(jobs.call(&"_now"))
+	for screen: Array in [["front", jobs.call(&"_front")], ["jobs", jobs.call(&"_job_list", _phone(), now)], ["skills", jobs.call(&"_skill_list")]]:
+		var rows: Array = screen[1]
+		for row: Variant in rows:
+			col.add_child(row as Node)
+		await _frames(4)
+		_fits(screen[0], rows, bad)
+		data[screen[0]] = str(col.size)
+		if col.size.x > float(_Row.CONTENT_W) + 0.5:
+			bad.append("%s is %s px wide, its column has %s" % [screen[0], col.size.x, _Row.CONTENT_W])
+		if screen[0] == "front":
+			_look_blocks(rows[0], bad)
+			if head.size.y + col.size.y + float(_Row.GAP) * 2.0 > 362.0:
+				bad.append("the first screen is %s px tall and has to scroll" % (head.size.y + col.size.y))
+		for btn: Variant in rows:
+			if not btn is Button:
+				continue
+			var what := "%s, %s" % [screen[0], (btn as Node).get_meta(&"rp_id", "?")]
+			_glyph_in(btn, what, bad)
+			var fill := (btn as Node).find_child("BarFill", true, false) as Control
+			if fill == null or fill.size.x > (fill.get_parent() as Control).size.x + 0.5 or (fill.get_parent() as Control).size.y < 2.0:
+				bad.append("%s has no progress bar, or it runs over" % what)
+		if screen[0] != "front" and rows.filter(func(r: Variant) -> bool: return r is Button).size() != 5:
+			bad.append("%s does not have five rows" % screen[0])
+		_free(rows)
+	for title: String in ["Taxi Driver", LONG]:   # a page's glyph beside its name
+		_Row.set_header(head, title, &"taxi", Color.WHITE)
+		await _frames(3)
+		var glyph := head.get_node_or_null(^"Pad/Title/Glyph") as Control
+		if glyph == null or glyph.size.x < 20.0 or glyph.get_global_rect().position.x < 0.0 \
+				or (head.get_node(^"Pad/Title") as Control).get_global_rect().end.x > SCREEN.x + 0.5:
+			bad.append("the header of '%s' has no glyph on the screen" % title)
+	_Row.set_header(head, "Jobs")
+	if head.get_node_or_null(^"Pad/Title/Glyph") != null:
+		bad.append("a list's header keeps the last page's glyph")
+	var many: Array = []
+	for n in 5:
+		many.append({"id": "C%d" % n, "glyph": &"taxi", "text": "Fahrerin 3", "colour": Color.WHITE})
+	var wide: Button = _Row.board(LONG, many, func() -> void: pass)   # longer letters: fewer a line, never cut
+	col.add_child(wide)
+	await _frames(4)
+	if (wide.find_child("Cells", true, false) as GridContainer).columns >= 5 or col.size.x > float(_Row.CONTENT_W) + 0.5:
+		bad.append("long letters in a block don't drop its columns")
+	_fits("a block with long letters", [wide], bad)
+	_inside(wide, "a block with long letters", bad)
+	layer.free()
+	_give(jobs, keep)
+	return _done(bad, "ten glyphs, all different, on every block, row and page, and everything fits", data)
+
+
+## The first screen's two blocks: five things each, of one size, under each other, each a glyph over its letters.
+func _look_blocks(blocks: Node, bad: Array[String]) -> void:
+	var first: Array = []
+	for id: String in ["Jobs", "Skills"]:
+		var btn := blocks.get_node_or_null(NodePath(id)) as Button
+		if btn == null:
+			bad.append("the first screen has no block %s" % id)
+			continue
+		_inside(btn, id, bad)
+		var cells := btn.find_child("Cells", true, false)
+		if cells == null or cells.get_child_count() != 5:
+			bad.append("%s does not show five things" % id)
+			continue
+		for n in 5:
+			var cell := cells.get_child(n) as Control
+			_glyph_in(cell, "%s, %s" % [id, cell.name], bad)
+			var rect := cell.get_global_rect()
+			if id == "Jobs":
+				first.append(rect)
+			elif first.size() > n and (absf((first[n] as Rect2).position.x - rect.position.x) > 1.01 \
+					or (first[n] as Rect2).size.distance_to(rect.size) > 1.5):
+				bad.append("%s does not line up with the job above it" % cell.name)
+		var glyph := btn.find_child("Glyph", true, false) as Control
+		var ink: Variant = glyph.get(&"ink") if glyph != null else null
+		btn.mouse_entered.emit()
+		if glyph != null and glyph.get(&"ink") != Color.BLACK:
+			bad.append("%s: the glyphs stay light on the white button" % id)
+		btn.mouse_exited.emit()
+		if glyph != null and glyph.get(&"ink") != ink:
+			bad.append("%s: the glyphs don't get their colour back" % id)
+
+
+func _glyph_in(c: Node, what: String, bad: Array[String]) -> void:
+	var glyph := c.find_child("Glyph", true, false) as Control
+	if glyph == null or not glyph.is_visible_in_tree() or glyph.size.x < 20.0 or glyph.size.y < 20.0:
+		bad.append("%s has no glyph" % what)
+	elif not (c as Control).get_global_rect().grow(0.5).encloses(glyph.get_global_rect()):
+		bad.append("%s: the glyph hangs out at %s" % [what, glyph.get_global_rect()])
+
+
+## Every text of a button lies inside it.
+func _inside(btn: Button, what: String, bad: Array[String]) -> void:
+	for l: Node in btn.find_children("*", "Label", true, false):
+		if not btn.get_global_rect().grow(0.5).encloses((l as Label).get_global_rect()):
+			bad.append("%s: '%s' hangs out of its button" % [what, (l as Label).text])
 
 
 ## A screen of the phone's size, drawn over the game for a moment.

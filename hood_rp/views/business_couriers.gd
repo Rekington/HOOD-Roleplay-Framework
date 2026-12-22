@@ -1,5 +1,5 @@
 extends Node
-## Couriers for businesses on the phone (J21, feature `business_couriers`; docs/business_couriers.md). By Rekington. All rights reserved (private test build, see LICENSE).
+## Couriers for businesses on the phone (J21, feature `business_couriers`; docs/business_couriers.md). MIT, by Rekington.
 ## No screen of its own. It fills two that are there:
 ## - the Jobs app, Courier, Shop deliveries (views/jobs_levels.gd sub "shops": page, key): the shift, the deliveries that
 ##   wait, and the one you have;
@@ -195,15 +195,24 @@ func _job_rows(out: Array[Control]) -> void:
 		if _from != "" and String(job["from"]) != _from:
 			continue
 		var id := String(job["id"])
+		var bond := int(job.get("bond", 0))
+		var bond_why := String(job.get("bond_why", ""))
+		var what: String = hood.t("%s to %s, boxes: %d, %d min") % [String(job["from"]), String(job["to"]), int(job["boxes"]), int(job["minutes"])]
+		if bond_why != "":
+			out.append(_Row.row(String(job["title"]), _money(int(job["pay"])), PhoneWindow.DIM, Callable(), "%s\n%s" % [what, bond_why]))
+			continue
+		if bond > 0:
+			what += "\n" + hood.t("%s bond, back when it's there") % _money(bond)
 		out.append(_named("Take_" + id, _Row.row(String(job["title"]), hood.t("Sure?") if _confirm == "take" + id else _money(int(job["pay"])),
-			OWED if _confirm == "take" + id else GOOD, _sure.bind("take" + id, "take", {"id": id, "pay": int(job["pay"])}),
-			hood.t("%s to %s, boxes: %d, %d min") % [String(job["from"]), String(job["to"]), int(job["boxes"]), int(job["minutes"])])))
+			OWED if _confirm == "take" + id else GOOD, _sure.bind("take" + id, "take", {"id": id, "pay": int(job["pay"]), "bond": bond}), what)))
 
 
 func _run_rows(out: Array[Control], run: Dictionary) -> void:
 	var id := {"id": String(run["id"])}
 	out.append(_Row.head(hood.t("Your delivery")))
 	out.append(_Row.row(String(run["title"]), _money(int(run["pay"])), GOOD, Callable(), hood.t("All of it when every box is there")))
+	if int(run.get("bond", 0)) > 0:
+		out.append(_Row.row(hood.t("Your bond"), _money(int(run["bond"])), OWED, Callable(), hood.t("Back when every box is there")))
 	out.append(_named("From", _Row.row(hood.t("From"), hood.t("Map"), PLAIN, _mark.bind(run["from_at"]), String(run["from"]))))
 	out.append(_named("To", _Row.row(hood.t("To"), hood.t("Map"), PLAIN, _mark.bind(run["to_at"]), String(run["to"]))))
 	out.append(_Row.row(hood.t("Delivered"), hood.t("%d of %d") % [int(run["done"]), int(run["units"])], GOOD))
@@ -213,8 +222,8 @@ func _run_rows(out: Array[Control], run: Dictionary) -> void:
 		if bool(run["here"]):
 			out.append(_named("Load", _Row.action(hood.t("Take out a box"), _do.bind("load", id), GOOD)))
 		else:
-			out.append(_Row.para(hood.t("Get the boxes at the shop.")))
-	out.append(_Row.para(hood.t("Throw each box at a shelf over there.")))
+			out.append(_Row.para(hood.t("Get the boxes at the depot.") if bool(run.get("depot", false)) else hood.t("Get the boxes at the shop.")))
+	out.append(_Row.para(hood.t("Set each box down by the counter.") if bool(run.get("counter", false)) else hood.t("Throw each box at a shelf over there.")))
 	if int(run["out"]) > 0:
 		out.append(_named("Lost", _Row.action(hood.t("Really lost?") if _confirm == "lost" else hood.t("Boxes are lost"), _sure.bind("lost", "lost", id), PLAIN)))
 	out.append(_named("Drop", _Row.action(hood.t("Really give it up?") if _confirm == "drop" else hood.t("Give it up"), _sure.bind("drop", "drop", id), BAD)))

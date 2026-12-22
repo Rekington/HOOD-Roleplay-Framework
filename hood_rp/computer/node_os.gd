@@ -2,8 +2,9 @@ extends VBoxContainer
 ## J43, J48: the programs of KASTEL NodeOS, the crypto terminal (views/computer_os.gd PROGRAMS): Overclock (the code
 ## grid that makes a home's miners faster for a while), Wallet Writer (coins on and off USB wallets) and Rig Watch (the
 ## miners and the boost, only to look at). It shows what hood_rp_server modules/terminal.gd and usb_wallets.gd sent and
-## asks them for things; the way through a grid is never sent. Copyright (c) 2026 Rekington.
+## asks them for things; the way through a grid is never sent. MIT License, Copyright (c) 2026 Rekington.
 
+const NO_MINERS := "No miners. KASTEL is disappointed"
 const CELL := Vector2(64, 52)
 const COLUMNS := {
 	"sticks": [{"title": "USB wallet", "wide": 1.0}, {"title": "Holds", "wide": 1.4, "right": true}],
@@ -26,6 +27,7 @@ var _codes: HBoxContainer
 var _bar: ProgressBar
 var _time: Label
 var _side: VBoxContainer
+var _frame: Control         # round the side
 var _levels: Label
 var _start: Button
 var _built := ""            # the round the grid was drawn for
@@ -39,6 +41,7 @@ var _job: HBoxContainer
 # Rig Watch
 var _table
 var _boost: Label
+var _prices: VBoxContainer
 
 
 func setup(os, page_id: String) -> void:
@@ -53,7 +56,7 @@ func setup(os, page_id: String) -> void:
 		"writer":
 			_build_writer()
 		_:
-			_table = _new_table("Table", "rigwatch", false, "No miners in this home")
+			_table = _new_table("Table", "rigwatch", false, NO_MINERS)
 			add_child(_table)
 
 
@@ -69,6 +72,9 @@ func fill_toolbar(box: HBoxContainer) -> void:
 	_boost = line
 	if page == "writer":
 		line.text = "Pick a USB wallet, then your coins"
+	elif page == "rigwatch":
+		box.add_child(_os.tabs([["rigs", "Rigs"], ["prices", "Prices"]], "rigs", _turn_to))
+		box.move_child(line, -1)
 
 
 func refresh(state: Dictionary) -> void:
@@ -88,7 +94,7 @@ func status_text() -> String:
 	var t := _terminal()
 	if float(t.get("boost", 0.0)) > 0.0:
 		return "%s, %s left" % [_boost_text(t), span(int(t.get("boost_left", 0)))]
-	return "%d miners, no boost" % int(t.get("miners", 0))
+	return "%d miners, no boost" % int(t.get("miners", 0)) + _press.unread_text(_state)
 
 
 func _process(delta: float) -> void:
@@ -126,17 +132,6 @@ func _new_table(node_name: String, cols: String, can_pick: bool, empty: String) 
 	return table
 
 
-func _new_bar() -> ProgressBar:
-	var bar := ProgressBar.new()
-	bar.name = "Bar"
-	bar.show_percentage = false
-	bar.custom_minimum_size = Vector2(200, 24)
-	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	bar.add_theme_stylebox_override(&"background", _os.bevel(_os.CONTENT, true))
-	bar.add_theme_stylebox_override(&"fill", _os.flat(_os.look["accent"]))
-	return bar
-
-
 static func _empty_out(box: Node) -> void:
 	for child: Node in box.get_children():
 		box.remove_child(child)
@@ -163,13 +158,15 @@ func _build_overclock() -> void:
 	_side = VBoxContainer.new()
 	_side.name = "Side"
 	_side.add_theme_constant_override(&"separation", 12)
-	line.add_child(_side)
-	_side.add_child(_os.label("Find in order", 16, _os.TEXT))
+	_frame = _os.group("Find in order")
+	_frame.name = "Find"
+	_frame.add_child(_side)
+	line.add_child(_frame)
 	_codes = HBoxContainer.new()
 	_codes.name = "Codes"
 	_codes.add_theme_constant_override(&"separation", 8)
 	_side.add_child(_codes)
-	_bar = _new_bar()
+	_bar = _os.progress()
 	_side.add_child(_bar)
 	_time = _os.label("", 22, _os.TEXT)
 	_time.name = "Time"
@@ -190,7 +187,7 @@ func _refresh_overclock() -> void:
 		_start.visible = phase == "ready" or phase == "wait"
 		_start.disabled = phase != "ready" or miners == 0
 	_grid.visible = not game.is_empty()
-	_side.visible = not game.is_empty()
+	_frame.visible = not game.is_empty()
 	_say.text = _words(phase, t, game, miners)
 	_clock = float(game.get("left", 0.0)) if playing else 0.0
 	if game.is_empty():
@@ -224,7 +221,7 @@ func _words(phase: String, t: Dictionary, game: Dictionary, miners: int) -> Stri
 				if float(t.get("boost", 0.0)) > 0.0 else ""
 			return on + "Next try in %s" % span(int(t.get("wait_left", 0)))
 	if miners == 0:
-		return "No miners in this home"
+		return _press.empty_text(_state, "No miners in this home")
 	return "Pick the codes in order: from the marked row, then its column, then its row again. " \
 		+ "One try, %d minutes of boost." % roundi(float(t.get("minutes", 0.0)))
 
@@ -291,8 +288,8 @@ func _build_writer() -> void:
 	line.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	line.add_theme_constant_override(&"separation", 12)
 	add_child(line)
-	_sticks = _new_table("Sticks", "sticks", true, "No USB wallet on you")
-	_holds = _new_table("Holds", "holds", true, "No coins")
+	_sticks = _new_table("Sticks", "sticks", true, "No USB wallet in your pockets")
+	_holds = _new_table("Holds", "holds", true, "No coins. Yet")
 	line.add_child(_sticks)
 	line.add_child(_holds)
 	_sticks.picked.connect(func(_index: int) -> void: _write_actions())
@@ -321,7 +318,7 @@ func _build_writer() -> void:
 	what.clip_text = true
 	what.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_job.add_child(what)
-	_bar = _new_bar()
+	_bar = _os.progress()
 	_job.add_child(_bar)
 	var stop: Button = _os.button("Stop", func() -> void: _os.ask("usb_stop"))
 	stop.name = "Stop"
@@ -340,7 +337,7 @@ func _refresh_writer() -> void:
 	_sticks.set_rows(rows)
 	rows = []
 	for h: Dictionary in _hold_rows:
-		rows.append(["Banked" if String(h["from"]) == "bank" else "In your wallet", _amount(h, unit)])
+		rows.append(["On the blockchain" if String(h["from"]) == "bank" else "In your wallet", _amount(h, unit)])
 	_holds.set_rows(rows)
 	var job: Dictionary = usb.get("job", {})
 	_clock = float(job.get("left", 0.0))
@@ -398,6 +395,35 @@ func _unload() -> void:
 
 # ------------------------------------------------------------------ Rig Watch
 
+## Prices: the phone's graph of a coin, larger. The coins are those the server named.
+func _turn_to(tab: String) -> void:
+	if _prices == null and tab == "prices":
+		_prices = VBoxContainer.new()
+		_prices.name = "Prices"
+		_prices.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_prices.add_theme_constant_override(&"separation", 8)
+		add_child(_prices)
+		var coins: Array = (_state.get("coins", []) as Array).map(func(c: Dictionary) -> Array:
+			return [String(c["id"]), String(c["name"])])
+		if not coins.is_empty():
+			var pick: Button = _os.drop(coins, String(coins[0][0]), _show_coin, 200)
+			pick.name = "Coin"
+			pick.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			_prices.add_child(pick)
+			_show_coin(String(coins[0][0]))
+	if _prices != null:
+		_prices.visible = tab == "prices"
+	_table.visible = tab != "prices"
+
+
+func _show_coin(id: String) -> void:
+	var old := _prices.get_node_or_null(^"Graph")
+	if old != null:
+		_prices.remove_child(old)
+		old.queue_free()
+	_prices.add_child(_os.graph("coin:" + id, {"title": "Price of one %s" % _coin_tag(id), "unit": "price", "height": 100}))
+
+
 func _refresh_rigs() -> void:
 	var t := _terminal()
 	var boost := float(t.get("boost", 0.0))
@@ -408,6 +434,7 @@ func _refresh_rigs() -> void:
 			String(_press.STATES.get(String(row["status"]), "")),
 			"%s of %s %s" % [_press.coins(float(row["tray"])), _press.coins(float(row["cap"])), tag],
 			"%s %s" % [_press.coins(float(row["per_hour"]) * (1.0 + boost / 100.0)), tag]])
+	(_table.get_node(^"Empty") as Label).text = _press.empty_text(_state, NO_MINERS)
 	_table.set_rows(rows)
 	if _boost != null:
 		_boost.text = "%s, %s left" % [_boost_text(t), span(int(t.get("boost_left", 0)))] if boost > 0.0 else "No boost"

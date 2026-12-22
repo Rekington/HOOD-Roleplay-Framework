@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the HOOD RP police and EMS radio (views/radio.gd, parts/voice.gd, server modules/radio.gd and
-## modules/voice.gd), run by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Design: docs/research/voice_radio_admin.md part B 7.
+## modules/voice.gd), run by parts/selftest.gd. MIT, by Rekington. Design: docs/research/voice_radio_admin.md part B 7.
 ##
 ## Inert for players: it only answers run_check(), which the selftest calls when the game was started with
 ## --hood-rp-selftest; it listens to the server's radio messages only then. Needs the server features voice and
@@ -14,8 +14,9 @@ extends Node
 ##                           is issued if the tester has none). Normal mode: no working radio, no channels, and
 ##                           GET RADIO (op issue) is refused.
 ##   radio_echo              officer mode: 20 test packets with the radio flag come back from the server's virtual
-##                           listener with route RADIO (at least 17), and the server's "who is talking" notice names
-##                           our peer with a callsign. Normal mode: skipped (no channel to talk on).
+##                           listener (60 m away) with route RADIO (at least 17) and the voice id of the server's "who is
+##                           talking" notice, which has a callsign and says nothing of our peer. Normal mode: skipped (no
+##                           channel to talk on).
 ##   radio_hud_callsign      officer mode: while 10 radio test packets go out, the voice HUD (views/voice_hud.gd)
 ##                           shows our route as RADIO + the channel, and the echoed radio voice as a line with the
 ##                           channel and our callsign ("Dispatch: Lt-239"). Normal mode: skipped.
@@ -56,7 +57,8 @@ const ENGINE_CHECKS := ["police_not_thieves", "theft_recorded", "thief_hears_pol
 	"frequency_keeps_members", "frequency_cooldown", "frequency_after_reload", "frequency_stored_radio",
 	"ems_radio_returned", "ems_stolen_stays_lost", "ems_ex_member_own_only",
 	"street_perk_engineering", "street_perk_own_channel", "street_perk_police_ends_it",
-	"gang_frequency", "search_takes_nothing", "gang_radio_no_crime", "seize_moves_it"]
+	"gang_frequency", "search_takes_nothing", "gang_radio_no_crime", "seize_moves_it",
+	"missing_after_report", "report_found_again", "copies_go_dead"]
 const POLICE_APP := "hood_rp_police"
 const NO_SUCH_SERIAL := 1         # radio serials start at 5001: no real radio can be killed by the check
 const HUD_META := &"hood_rp_voice_hud"
@@ -218,6 +220,7 @@ func _check_echo() -> Dictionary:
 	var ack: Variant = voice.get(&"hello_ack")
 	if not ack is Dictionary or not (ack as Dictionary).has("test"):
 		return _fail("the server's voice is not in echo mode for this account (rp_admin/voice_test.json)", {"hello": ack})
+	net.request("voice", {"op": "test", "offset_m": 60})   # out of earshot: only the radio reaches the listener
 	await _wait(0.8)   # any earlier floor on the channel has ended
 	_echoes.clear()
 	var talks_from := _talks.size()
@@ -229,27 +232,30 @@ func _check_echo() -> Dictionary:
 			sent += 1
 		await _wait(0.1)
 	await _wait(WAIT_AFTER)
-	var radio_back := 0
-	for e: Dictionary in _echoes:
-		var route := int(e["route"])
-		if (route & ROUTE_RADIO) != 0 and (route & ROUTE_ECHO_TEST) != 0 and int(e["speaker"]) == me:
-			radio_back += 1
+	net.request("voice", {"op": "test", "offset_m": 10})
 	var talk := {}
 	for i in range(talks_from, _talks.size()):
 		var t: Dictionary = _talks[i]
-		if int(t.get("peer", 0)) == me and bool(t.get("on", false)):
+		if bool(t.get("own", false)) and bool(t.get("on", false)):
 			talk = t
 			break
+	var radio_back := 0
+	for e: Dictionary in _echoes:
+		var route := int(e["route"])
+		if (route & ROUTE_RADIO) != 0 and (route & ROUTE_ECHO_TEST) != 0 and int(e["speaker"]) == int(talk.get("talker", 0)):
+			radio_back += 1
 	var data := {"sent": sent, "back": _echoes.size(), "radio_back": radio_back, "talk": talk, "state": st,
 		"routes": _echoes.map(func(e: Dictionary) -> int: return int(e["route"])).slice(0, 5)}
 	var problems: Array = []
 	if sent != ECHO_SEND:
 		problems.append("only %d of %d radio packets could be sent" % [sent, ECHO_SEND])
 	if radio_back < ECHO_NEED:
-		problems.append("only %d of %d came back with route RADIO (need %d; voice_test.json needs \"radio\": \"test\")" % [
+		problems.append("only %d of %d came back with route RADIO and the talker's id (need %d; voice_test.json needs \"radio\": \"test\" and 60 in offsets_m)" % [
 			radio_back, ECHO_SEND, ECHO_NEED])
 	if talk.is_empty():
-		problems.append("no radio_talk notice with our peer")
+		problems.append("no radio_talk notice of our own")
+	elif int(talk.get("talker", 0)) >= 0 or talk.has("peer") or str(talk).contains(str(me)):
+		problems.append("the radio tells who carries it: %s" % str(talk))
 	elif String(talk.get("callsign", "")) == "":
 		problems.append("the radio_talk notice has no callsign")
 	if not problems.is_empty():
@@ -426,6 +432,9 @@ func _missing_page_open(view: Object, phone: Object) -> Dictionary:
 	view.call(&"_on_radios", {"rows": [{"serial": NO_SUCH_SERIAL, "kind": "police", "name": "Test Officer", "ago": 120,
 		"cut": false}]})
 	await _wait(0.2)
+	var report := _shown(_button_with(phone as Node, hood.t("Report my radio")), phone)
+	if not bool(report["ok"]):
+		return _fail("the Report my radio row is not on the screen: %s" % report["why"], {"answer": answer})
 	var freq := _button_with(phone as Node, hood.t("New radio frequency"))
 	var freq_shown := _shown(freq, phone)
 	if not bool(freq_shown["ok"]):
@@ -463,7 +472,7 @@ func _check_kill_refused() -> Dictionary:
 	var lists := _missing.size()
 	var data := {}
 	for ask: Dictionary in [{"op": "radios"}, {"op": "radio_kill", "serial": NO_SUCH_SERIAL},
-			{"op": "radio_freq"}]:
+			{"op": "radio_freq"}, {"op": "radio_lost"}]:
 		var from := _police.size()
 		net.request("police", ask)
 		var told := func() -> bool:

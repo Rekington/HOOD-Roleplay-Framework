@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the NPC witnesses (J69; server modules/witnesses.gd, docs/witnesses.md), run by parts/selftest.gd.
-## By Rekington. All rights reserved (private test build, see LICENSE). Same shape as parts/selftest_pawnbox.gd.
+## MIT, by Rekington. Same shape as parts/selftest_pawnbox.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
 ## The server's checks use scratch data and change nothing, so they also run while `witnesses` is off.
@@ -8,7 +8,8 @@ extends Node
 ## Checks:
 ##   witness_engine   witnesses_selftest: the rules on scratch data all pass (who could see it, the caps, what a
 ##                    description may and may not hold, telling, the bribe, leaving and coming back, a restart,
-##                    and what the gang that holds a district is told, and that nobody else is).
+##                    what the gang that holds a district is told, and that nobody else is, and who hears that
+##                    somebody close by calls the police: calls.gd, police.gd).
 ##   witness_city     the same answer's look at the people in the city now: no shop staff, post keeper or body of
 ##                    another system could be a witness or be sent away.
 ##
@@ -16,7 +17,7 @@ extends Node
 
 const CHECKS := ["witness_engine", "witness_city"]
 const ENGINE_CHECKS := ["sight", "caps", "words", "masked", "cars", "telling", "bribe", "leaving", "restart", "kinds",
-	"never_staff", "gang"]
+	"never_staff", "gang", "calls", "minds"]
 const CITY_CHECK := "city"
 const SELFTEST_ARG := "--hood-rp-selftest="
 const WAIT := 6.0

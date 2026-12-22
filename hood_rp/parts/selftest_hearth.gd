@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the home computer, Hearth 98 (J56): server modules/home_computer.gd, the four programs of
-## computer/hearth_os.gd and the furniture store's shelf. Run by parts/selftest.gd. Copyright (c) 2026
+## computer/hearth_os.gd and the hardware store's shelf. Run by parts/selftest.gd. MIT License, Copyright (c) 2026
 ## Rekington. Same shape as parts/selftest_terminal.gd; the window checks use selftest_computers.gd fits().
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
@@ -8,7 +8,7 @@ extends Node
 ## Checks (CHECKS):
 ##   hearth_engine      home_computer_selftest {}: the server's own checks on scratch data pass: the switches, the
 ##                      programs, a guest reads that it is locked, the lease's numbers, the boxes, the bills, the shop.
-##   hearth_item        this client knows the computer, and the furniture store sells it exactly while the switch is on.
+##   hearth_item        this client knows the computer, and the hardware store sells it exactly while the switch is on.
 ##   hearth_programs    the desktop shows only the programs that are switched on, also when that changes.
 ##   hearth_lease       Lease on made up numbers: its rows, and renewing needs two presses and sends the phone's message.
 ##   hearth_storage     Storage: a box picked shows what is in it, the pick stays when numbers come in.
@@ -97,19 +97,19 @@ func _check_item() -> Dictionary:
 	if item == null or item.placeable_scene == null or item.illegal:
 		return _fail("this client does not know the home computer as a legal, placeable item")
 	var on: bool = net.feature_on("home_computer") and net.feature_on("computers")
-	var listed: Variant = net.shared("furniture_stock", [])
+	var listed: Variant = net.shared("hardware_stock" if net.feature_on("hardware_store") else "furniture_stock", [])
 	if not listed is Array or (listed as Array).has(String(ITEM)) != on:
-		return _fail("switched on: %s, but the furniture store's list is %s" % [on, listed])
+		return _fail("switched on: %s, but the hardware store's list is %s" % [on, listed])
 	var seller := Npc.new()   # never in the world: only its shelf is read
-	seller.archetype = &"furniture_vendor"
+	seller.archetype = &"hardware_vendor" if net.feature_on("hardware_store") else &"furniture_vendor"
 	var shelf: Array = seller.shop_stock()
 	var price := seller.price_of(item)
 	seller.free()
 	if shelf.has(ITEM) != on:
-		return _fail("switched on: %s, but it is on the furniture store's shelf: %s" % [on, not on])
+		return _fail("switched on: %s, but it is on the hardware store's shelf: %s" % [on, not on])
 	if shelf.size() < 5:
-		return _fail("the furniture store lost its own goods: %d left" % shelf.size())
-	return _pass("a legal item, $%d, %s" % [price, "on the furniture store's shelf" if on else "not sold while it is off"])
+		return _fail("the hardware store lost its own goods: %d left" % shelf.size())
+	return _pass("a legal item, $%d, %s" % [price, "on the hardware store's shelf" if on else "not sold while it is off"])
 
 
 # ------------------------------------------------------------------ the windows
@@ -181,10 +181,10 @@ func _lease(os: Object, paid: Array) -> String:
 	var bad := await _open(os, "lease")
 	if bad != "":
 		return bad
-	var table: Object = os.root.find_child("Table", true, false)
+	var table: Object = os.on_top().find_child("Table", true, false)
 	if table.row_count() != 6 or _cell(table, 2, 1) != "$1,500 a day" or _cell(table, 5, 1) != "Only the leaseholder":
 		return "the lease shows %d rows, rent \"%s\", access \"%s\"" % [table.row_count(), _cell(table, 2, 1), _cell(table, 5, 1)]
-	var pay := os.root.find_child("Pay", true, false) as Button
+	var pay := os.on_top().find_child("Pay", true, false) as Button
 	if pay == null or not pay.is_visible_in_tree() or pay.disabled:
 		return "there is no Renew"
 	pay.pressed.emit()
@@ -209,8 +209,8 @@ func _storage(os: Object, _paid: Array) -> String:
 	var bad := await _open(os, "storage")
 	if bad != "":
 		return bad
-	var boxes: Object = os.root.find_child("Boxes", true, false)
-	var things: Object = os.root.find_child("Things", true, false)
+	var boxes: Object = os.on_top().find_child("Boxes", true, false)
+	var things: Object = os.on_top().find_child("Things", true, false)
 	if boxes == null or things == null or boxes.row_count() != 3 or things.row_count() != 2:
 		return "the boxes, or what is in the first, are not listed"
 	if _cell(things, 0, 1) != "$1,250" or _cell(things, 1, 1) != "4":
@@ -222,7 +222,7 @@ func _storage(os: Object, _paid: Array) -> String:
 	await _frames(2)
 	if boxes.selected != 1 or things.row_count() != 0 or not (things.get_node(^"Empty") as Control).is_visible_in_tree():
 		return "the picked box is lost when new numbers come in"
-	if os.root.find_child("Pay", true, false) != null:
+	if os.on_top().find_child("Pay", true, false) != null:
 		return "there is something to pay in Storage"
 	var none := sample()
 	none["hearth"]["boxes"] = []
@@ -235,16 +235,16 @@ func _production(os: Object, _paid: Array) -> String:
 	var bad := await _open(os, "production")
 	if bad != "":
 		return bad
-	var table: Object = os.root.find_child("Table", true, false)
+	var table: Object = os.on_top().find_child("Table", true, false)
 	if table.row_count() != 2:
 		return "three machines of two kinds give %d rows" % table.row_count()
 	if _cell(table, 0, 1) != "1 of 2" or _cell(table, 0, 2) != "$500" or _cell(table, 0, 3) != "$2,000":
 		return "two printers, one running: %s, %s, %s" % [_cell(table, 0, 1), _cell(table, 0, 2), _cell(table, 0, 3)]
 	if _cell(table, 1, 3) != "2.1800 KKN":   # 2 an hour and 9 %
 		return "the boosted miner makes %s" % _cell(table, 1, 3)
-	var body: Node = os.root.find_child("Body", true, false)
+	var body: Node = os.on_top().find_child("Body", true, false)
 	for node: Node in body.find_children("*", "BaseButton", true, false):
-		if not (node as BaseButton).disabled:
+		if not (node as BaseButton).disabled and not String(node.name).begins_with("Sort"):   # sorting is not changing
 			return "%s can be pressed" % node.name
 	return ""
 
@@ -253,8 +253,8 @@ func _bills(os: Object, paid: Array) -> String:
 	var bad := await _open(os, "bills")
 	if bad != "":
 		return bad
-	var table: Object = os.root.find_child("Table", true, false)
-	var pay := os.root.find_child("Pay", true, false) as Button
+	var table: Object = os.on_top().find_child("Table", true, false)
+	var pay := os.on_top().find_child("Pay", true, false) as Button
 	if table.row_count() != 3 or pay == null:
 		return "the bills or the Pay button are missing"
 	if not pay.disabled:
@@ -311,7 +311,7 @@ func _long(os: Object, _paid: Array) -> String:
 		if bad != "":
 			return bad
 		if id == "bills":
-			os.root.find_child("Table", true, false).row_button(0).pressed.emit()
+			os.on_top().find_child("Table", true, false).row_button(0).pressed.emit()
 			await _frames(2)
 			bad = _fits(os)
 			if bad != "":

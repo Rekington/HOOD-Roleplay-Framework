@@ -1,6 +1,6 @@
 extends Node
 ## Car keys and licence plates on the client (feature switch `car_keys`; server: hood_rp_server modules/plates.gd,
-## design in docs/research/car_keys_plates.md). By Rekington. All rights reserved (private test build, see LICENSE). It only shows and asks; the server decides.
+## design in docs/research/car_keys_plates.md). MIT, by Rekington. It only shows and asks; the server decides.
 ##
 ## Not an app of its own (the phone keeps its nine icons):
 ## - Look prompt: looking at any part of a plated car (a door, the trunk, the hood: the car's own Interactables) puts
@@ -297,8 +297,11 @@ func home_rows() -> Array:
 ## A car's doors: the state on the right, a tap turns it.
 func _lock_row(title: String, node_name: String, locked: bool, before := "") -> Control:
 	var tip: String = hood.t("Tap to unlock, or %s at the car") if locked else hood.t("Tap to lock, or %s at the car")
+	var gadgets: Object = _view(&"hood_rp_car_gadgets")
+	var ours := String(gadgets.call(&"door_tip", node_name, locked, _key_text())) if gadgets != null else ""
+	tip = ours if ours != "" else tip % _key_text()
 	return _Row.row(title, hood.t("Locked") if locked else hood.t("Unlocked"), CHIP_WHITE,
-		_keys.bind("lock", {"node": node_name, "locked": not locked}), before + tip % _key_text())
+		_keys.bind("lock", {"node": node_name, "locked": not locked}), before + tip)
 
 
 ## Vehicles home: a car of yours you saw is gone (J97, the server's `told`), with the report one tap away.

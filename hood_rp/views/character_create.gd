@@ -103,7 +103,7 @@ func _build(box: VBoxContainer, _w: Node) -> void:
 
 	var date := HBoxContainer.new()
 	date.add_theme_constant_override("separation", 6)
-	var this_year := int(Time.get_date_dict_from_system()["year"])
+	var this_year := int(_cdate().today_dict(Time.get_date_dict_from_system())["year"])   # the city's year while city_date is on
 	_day = _spin(1, 31, 1)
 	_month = _spin(1, 12, 1)
 	_year = _spin(this_year - AGE_MAX, this_year - AGE_MIN, this_year - 25)
@@ -261,3 +261,8 @@ func _spin(lo: int, hi: int, value: int) -> SpinBox:
 	s.rounded = true
 	s.value = value
 	return s
+
+
+## ../city_date.gd: the city's date while `city_date` is on (docs/city_date.md).
+func _cdate() -> GDScript:
+	return load((get_script() as Script).resource_path.get_base_dir().get_base_dir().path_join("city_date.gd"))

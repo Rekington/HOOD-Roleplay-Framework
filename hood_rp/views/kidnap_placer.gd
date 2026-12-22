@@ -1,4 +1,4 @@
-## HOOD RP, By Rekington. All rights reserved (private test build, see LICENSE). The placer for views/kidnap.gd: a child node that runs after the player in the physics
+## HOOD RP, MIT, by Rekington. The placer for views/kidnap.gd: a child node that runs after the player in the physics
 ## frame and asks the kidnap view to place a held captive in front of the captor.
 extends Node
 

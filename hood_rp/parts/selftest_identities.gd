@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the citizens with a name and a home (J70; server modules/npc_identities.gd, docs/npc_identities.md),
-## run by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Same shape as parts/selftest_witnesses.gd.
+## run by parts/selftest.gd. MIT, by Rekington. Same shape as parts/selftest_witnesses.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
 ## The server's checks use scratch data and change nothing, so they also run while `npc_identities` is off. The window
@@ -11,15 +11,19 @@ extends Node
 ##                     who_to_call, and that nothing runs while the switch is off.
 ##   citizen_city      the same answer's look at the citizens there are: whole rows, one name each, one body each, nobody
 ##                     in a player's flat.
+##   citizen_homes     the list of homes and garages (server modules/city_homes.gd): a garage, The Crib, a shop and a flat
+##                     that can be leased are never a resident's; a flat that is leasable later: they move out and keep
+##                     their name.
 ##   citizen_contacts  Your Friends has one Citizens row, it opens their list, a citizen's file has Text and no Call, and
 ##                     Back goes one screen at a time.
 ##   citizen_thread    a citizen's thread has its questions as buttons, whole and on the screen; another thread has none.
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
-const CHECKS := ["citizen_engine", "citizen_city", "citizen_contacts", "citizen_thread"]
-const ENGINE_CHECKS := ["names", "day", "moving_in", "replies", "talk", "who_to_call", "switch"]
+const CHECKS := ["citizen_engine", "citizen_city", "citizen_homes", "citizen_contacts", "citizen_thread", "citizen_services"]
+const ENGINE_CHECKS := ["names", "day", "moving_in", "replies", "talk", "who_to_call", "switch", "regard", "own_door", "trip", "hospital"]
 const CITY_CHECK := "city"
+const HOMES_CHECKS := ["homes_list", "moving_out"]   # the first is run by modules/city_homes.gd
 const SELFTEST_ARG := "--hood-rp-selftest="
 const WAIT := 6.0
 const GAP := 3.2   # the server answers one ask per 3 s
@@ -49,6 +53,9 @@ func setup(api, net_in: Node) -> void:
 	net.on("npc_identities_selftest_result", func(d: Variant) -> void:
 		if d is Dictionary:
 			_answers.append((d as Dictionary).duplicate(true)))
+	net.on("service_contacts_selftest_result", func(d: Variant) -> void:
+		if d is Dictionary:
+			_answers.append((d as Dictionary).duplicate(true)))
 
 
 func has_check(check: String) -> bool:
@@ -64,21 +71,26 @@ func run_check(check: String) -> Dictionary:
 		"citizen_city":
 			await get_tree().create_timer(GAP, true, false, true).timeout
 			return await _check([CITY_CHECK])
+		"citizen_homes":
+			await get_tree().create_timer(GAP, true, false, true).timeout
+			return await _check(HOMES_CHECKS)
 		"citizen_contacts":
 			return await _in_phone(&"hood_rp_contacts", CONTACTS_STATE, _check_contacts)
 		"citizen_thread":
 			return await _in_phone(&"hood_rp_texts", TEXTS_STATE, _check_thread)
+		"citizen_services":   # the cashier and the bank (modules/service_contacts.gd)
+			return await _check(["no_contact", "service_words"], "service_contacts_selftest")
 	return _fail("no citizen check named " + check)
 
 
 # ------------------------------------------------------------------ the server's checks
 
-func _check(wanted: Array) -> Dictionary:
+func _check(wanted: Array, ask := "npc_identities_selftest") -> Dictionary:
 	var since := _answers.size()
-	if not net.request("npc_identities_selftest", {}):
-		return _fail("could not ask npc_identities_selftest (RP not active)")
+	if not net.request(ask, {}):
+		return _fail("could not ask %s (RP not active)" % ask)
 	if not await _wait_for(_answers, since):
-		return _fail("no npc_identities_selftest_result within %.0f s (server without modules/npc_identities.gd?)" % WAIT)
+		return _fail("no %s_result within %.0f s (an older server?)" % [ask, WAIT])
 	var d: Dictionary = _answers[since]
 	var found := {}
 	for r: Variant in d.get("results", []):
@@ -150,14 +162,14 @@ func _check_contacts(view: Object, phone: Object, bad: Array[String]) -> String:
 	view.set(&"_friends", people)
 	view.call(&"_go", "friends")
 	await _settle()
-	_look(view, "friends", ["Citizens", "Ann"], [CITIZEN_NAME], bad)
+	_look(view, "friends", [String(view.call(&"_citizens_word")), "Ann"], [CITIZEN_NAME], bad)
 	view.set(&"_friends", people)
 	view.call(&"_go", "citizens")
 	await _settle()
 	_look(view, "citizens", [CITIZEN_NAME], ["Ann"], bad)
 	view.call(&"_open_file", CITIZEN, CITIZEN_NAME, true, "citizens")
 	await _settle()
-	_look(view, "number", ["Text"], ["Call"], bad)
+	_look(view, "number", ["Text"], ["Call", "Rename"], bad)
 	for want: String in ["citizens", "friends"]:
 		phone.call(&"_back_step")
 		await _settle()
@@ -167,8 +179,8 @@ func _check_contacts(view: Object, phone: Object, bad: Array[String]) -> String:
 	view.set(&"_friends", people.slice(1))
 	view.call(&"_go", "friends")
 	await _settle()
-	_look(view, "friends", ["Ann"], ["Citizens"], bad)
-	return "Citizens is a list of its own, with Text and no Call"
+	_look(view, "friends", ["Ann"], ["Citizens", "Locals"], bad)
+	return "Citizens is a list of its own, with Text, no Call and no Rename"
 
 
 func _check_thread(view: Object, _phone: Object, bad: Array[String]) -> String:
@@ -176,12 +188,12 @@ func _check_thread(view: Object, _phone: Object, bad: Array[String]) -> String:
 	await _wait(0.6)
 	var msgs: Array = [{"id": 1, "mine": false, "body": "It's Hassan.", "at": 1, "gt": 999999}]
 	for asks: Array in [ASKS, []]:
-		view.set(&"_thread", {"with": CITIZEN, "name": CITIZEN_NAME, "saved": true, "msgs": msgs, "asks": asks})
+		view.set(&"_thread", {"with": CITIZEN, "name": CITIZEN_NAME, "saved": true, "local": true, "msgs": msgs, "asks": asks})
 		view.set(&"_draft", "")
 		view.set(&"_mode", "thread")
 		view.call(&"_refresh")
 		await _settle()
-		_look(view, "thread", asks, [] if not asks.is_empty() else ASKS, bad)
+		_look(view, "thread", asks, ["Rename"] if not asks.is_empty() else ASKS + ["Rename"], bad)
 	return "the three questions are buttons under a citizen's thread, and only there"
 
 

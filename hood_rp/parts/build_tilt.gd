@@ -1,5 +1,5 @@
 extends Node
-## Built tilt (J80, feature `build_tilt`; the server's modules/build_tilt.gd decides). By Rekington. All rights reserved (private test build, see LICENSE).
+## Built tilt (J80, feature `build_tilt`; the server's modules/build_tilt.gd decides). MIT, by Rekington.
 ##
 ## In the game's build mode a piece turns around its up axis (R, or the wheel). Here it can also tilt:
 ##   hold N (binds.gd build_tilt) + wheel           tilt forward or back (the piece's X axis), STEP_DEG a notch

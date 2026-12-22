@@ -1,5 +1,5 @@
 extends RefCounted
-## What the Coming soon app shows (drawn by views/phone_layout.gd). By Rekington. All rights reserved (private test build, see LICENSE). Only what is still to come: a
+## What the Coming soon app shows (drawn by views/phone_layout.gd). MIT, by Rekington. Only what is still to come: a
 ## feature that is switched on for players is not listed here. docs/FEATURES.md lists what is live.
 ## When something ships, take its lines out here. Lines are player facing and semantic only: no code, no switch names, no
 ## numbers that may change, no dashes.
@@ -42,6 +42,54 @@ const SOON := [
 			"Give an item from hand to hand on the Z radial.",
 		],
 	},
+	{
+		"group": "you", "glyph": &"workbench", "title": "Build your own computer", "line": "Open it up, fit your own parts", "state": "in_development",
+		"works": [], "testing": [],
+		"todo": [
+			"One computer for homes and shops. Switch it on, watch it start, log on with your own password.",
+			"Look inside, take parts out and fit better ones by hand, with the right tools.",
+			"Parts from three ages, 1989 to 2000. A new computer is worth what is in it.",
+			"Make new parts yourself once your crafting is high enough.",
+		],
+	},
+	{
+		"group": "you", "glyph": &"globe", "title": "Servers and a safer network", "line": "Keep, print and guard what is yours", "state": "in_development",
+		"works": [], "testing": [],
+		"todo": [
+			"Let one computer keep files, print for the others or hold copies.",
+			"Users and rights for the whole house, and a log of who came by.",
+			"Join two places you hold into one network.",
+			"Your own page for other players to visit, and a message board.",
+		],
+	},
+	{
+		"group": "you", "glyph": &"cash_in", "title": "Rack Rigs", "line": "One rack, and you decide what it does", "state": "later",
+		"police": false,
+		"works": [], "testing": [],
+		"todo": [
+			"Empty racks in three sizes. The parts and wires you put in decide what they do.",
+			"Take them apart again and use the parts elsewhere.",
+			"Earnings and rent balanced again, so a good setup pays for its home.",
+		],
+	},
+	{
+		"group": "you", "glyph": &"phone", "title": "Things you can recognise", "line": "Every item looks like what it is", "state": "later",
+		"works": [], "testing": [],
+		"todo": [
+			"Every item of ours gets its own picture.",
+			"What you hold in your hand looks like that picture.",
+		],
+	},
+	{
+		"group": "you", "glyph": &"star", "title": "Your first hours, step by step", "line": "Learn the city and get paid for it", "state": "later",
+		"works": [], "testing": [],
+		"todo": [
+			"Every path explained on your phone and in your quests, one clear step at a time.",
+			"Each step leads you to the place and pays you.",
+			"Paths for work, for the police, for business and for homes and computers.",
+			"Turn parts of your phone on and off, so you only see what you use.",
+		],
+	},
 	# Jobs and businesses
 	{
 		"group": "work", "glyph": &"taxi", "title": "Car dealer, fuel and V.I.P cars", "line": "Cars and fuel sold by players", "state": "later",
@@ -52,6 +100,42 @@ const SOON := [
 			"Fuel prices set by the station's holder.",
 			"V.I.P cars for the best Cabbies.",
 			"A salvage yard run by a player, who buys your scrap.",
+		],
+	},
+	{
+		"group": "work", "glyph": &"shop", "title": "More shops to own", "line": "Furniture, clothing, skating and more", "state": "later",
+		"works": [], "testing": [],
+		"todo": [
+			"The old furniture store opens again.",
+			"The skate shop, clothing shop and gun store can be bought.",
+			"Shops sell from a store room too, not only from the shelves.",
+			"The hardware store sorted out, with all the parts for computers.",
+		],
+	},
+	{
+		"group": "work", "glyph": &"card", "title": "Computing Services", "line": "Get certified, get called", "state": "later",
+		"works": [], "testing": [],
+		"todo": [
+			"Earn a certificate for computers and networks.",
+			"List yourself, and players call you when theirs needs help.",
+			"Simple gear that works by itself, or managed gear with a bonus for those who set it up.",
+		],
+	},
+	{
+		"group": "work", "glyph": &"bank", "title": "Two city exchanges", "line": "Local companies, moved by the city", "state": "later",
+		"works": [], "testing": [],
+		"todo": [
+			"An Inner City and an Outer City exchange, each with its own companies.",
+			"Companies for couriers, taxis, locksmiths, bin men and salvage, and for computers and printing.",
+			"A busy, calm city lifts them. Trouble brings them down.",
+		],
+	},
+	{
+		"group": "work", "glyph": &"jobs", "title": "Power stations and callouts", "line": "More to do for Maintenance", "state": "later",
+		"works": [], "testing": [],
+		"todo": [
+			"Look after the power stations, with callouts through the day.",
+			"Things put in a bin are for the bin man to collect and pass on.",
 		],
 	},
 	# The city
@@ -87,6 +171,33 @@ const SOON := [
 			"Hire protection; others can take a contract on the mayor.",
 		],
 	},
+	{
+		"group": "city", "glyph": &"vest", "title": "A police career", "line": "From cadet to the top", "state": "later",
+		"works": [], "testing": [],
+		"todo": [
+			"A cadet learns the work step by step, then becomes an officer.",
+			"Promotions take money, licences and time.",
+			"A service record with commendations and reprimands.",
+		],
+	},
+	{
+		"group": "city", "glyph": &"news", "title": "A weekly Herald", "line": "A paper for every week in the city", "state": "later",
+		"works": [], "testing": [],
+		"todo": [
+			"A new edition every week in the city instead of once a day.",
+			"Adverts stay in longer, until a newer one needs the place.",
+			"A new look.",
+		],
+	},
+	{
+		"group": "city", "glyph": &"buildings", "title": "Homes, garages and residents", "line": "Everybody lives somewhere", "state": "later",
+		"works": [], "testing": [],
+		"todo": [
+			"Every home and garage listed, for players and for residents.",
+			"Residents take taxis and get through their day faster.",
+			"You are told when somebody close by calls the police.",
+		],
+	},
 	# Gangs
 	{
 		"group": "gangs", "glyph": &"plus", "title": "More for gangs", "line": "A shared place, and new heists", "state": "later",
@@ -99,9 +210,58 @@ const SOON := [
 			"Illegal goods left at a logout go to the illegal vault at the Lucky 14.",
 		],
 	},
+	{
+		"group": "gangs", "glyph": &"jobs", "title": "The other side of every job", "line": "Quiet work, paid in coins", "state": "later",
+		"police": false,
+		"works": [], "testing": [],
+		"todo": [
+			"An illegal kind of every job, next to your legal one.",
+			"Night drives, bags nobody should open, locks that are not yours, things that break.",
+			"A cleaner, for problems that have to go away.",
+		],
+	},
+	{
+		"group": "gangs", "glyph": &"cash", "title": "Bars", "line": "Guests, owners and those who collect", "state": "later",
+		"police": false,
+		"works": [], "testing": [],
+		"todo": [
+			"Buy a bar, serve guests and sell your own goods.",
+			"Gangs can take a cut, sell through a bar, or smash the place up.",
+			"Bars count for the area they stand in.",
+		],
+	},
+	{
+		"group": "gangs", "glyph": &"map", "title": "Rivals on the move", "line": "Harbour Boys who walk in and stay", "state": "later",
+		"police": false,
+		"works": [], "testing": [],
+		"todo": [
+			"Harbour Boys come on foot, take a place, then guard it themselves.",
+			"You only learn whose place it is by going there and asking.",
+			"They leave you alone until your gang declares war. There is no way back from that.",
+		],
+	},
+	{
+		"group": "gangs", "glyph": &"person", "title": "New faces at the Lucky 14", "line": "A lawyer and a man from the harbour", "state": "later",
+		"police": false,
+		"works": [], "testing": [],
+		"todo": [
+			"Gaul Suedman has errands for his law firm.",
+			"The Harbour Boys send somebody to talk to.",
+			"What you do for them moves their shares, and so does failing.",
+		],
+	},
+	{
+		"group": "gangs", "glyph": &"truck", "title": "More to grow and dry", "line": "New plants, one drying rack", "state": "later",
+		"police": false,
+		"works": [], "testing": [],
+		"todo": [
+			"Coca plants, grown like the ones you know, with their own recipes.",
+			"The drying rack also takes mushrooms and leaves.",
+		],
+	},
 	# The server
 	{
-		"group": "server", "glyph": &"wrench", "title": "A leaner server, more for staff", "line": "Less delay, and a bigger F9 panel", "state": "later",
+		"group": "server", "glyph": &"wrench", "title": "A leaner server, more for staff", "line": "Less delay, and a bigger F9 panel", "state": "in_development",
 		"was": ["A leaner server"],
 		"works": [], "testing": [],
 		"todo": [

@@ -1,5 +1,5 @@
 extends Node
-## The Brookhatten Herald in your hands (J57). Copyright (c) 2026 Rekington.
+## The Brookhatten Herald in your hands (J57). MIT License, Copyright (c) 2026 Rekington.
 ## Server: hood_rp_server modules/newspaper.gd (message shapes there). Docs: docs/newspaper.md. Shows and asks only.
 ##
 ## - Registers the item `hood_rp_newspaper` with our own model, always (also with the feature off), so kept copies stay
@@ -16,6 +16,10 @@ extends Node
 ## - A weekly edition is the same sheet with its own masthead line. Readers' letters, statements and paid adverts stand
 ##   behind the news, each under its label with the signature its writer chose (writing one: views/herald_desk.gd).
 ## - Does nothing on a server that isn't ours: no shared value, no window, and a double-click is the game's own.
+## - herald_hand (server switch): the paper is bigger in your hand, and opening it takes a moment: the server answers
+##   {ok, unfold: seconds} first, the window shows the folded sheet opening with a bar (BACK stops it), and the text
+##   comes when the server says it is open. People nearby see the sheet unfold in the reader's hands (shared
+##   `herald_unfold`), then held open as before.
 ##
 ## Game pieces used: ItemDB, ItemData.world_scene; UIManager.find_window, close; UITheme.font_title, font_body;
 ## NetUtil.player_for_peer; Player.character, is_dead, is_in_vehicle; CharacterVisual._ctl, _tp_clip, _sync_overlay,
@@ -29,7 +33,7 @@ const ITEM_ID := &"hood_rp_newspaper"
 ## Equal to hood_rp_server modules/newspaper.gd ITEM_FIELDS. The model is added below.
 const ITEM_FIELDS := {
 	"display_name": "The Brookhatten Herald",
-	"description": "A newspaper. Double-click to read.",
+	"description": "A newspaper. Left click in your hand to read.",
 	"category": 5,              # ItemData.Category.VALUABLE
 	"max_stack": 1,
 	"sell_value": 0,
@@ -43,6 +47,12 @@ const ITEM_FIELDS := {
 }
 const PAPER := "The Brookhatten Herald"
 const HOLD_CLIP := &"TP_Hold_Carry"     # both hands in front, as parts/phone_item.gd
+const HAND_FEATURE := "herald_hand"
+const UNFOLD_SHARE := "herald_unfold"
+const HAND_BIGGER := 2.0       # herald_hand: the copy in your own hand (the game caps a loose model at 0.13 m)
+const TP_BIGGER := 1.2         # herald_hand: the copy in somebody's hand, as others see it
+const FOLDED := Vector3(0.55, 0.5, 1.0)   # the sheet's size folded, against open
+const FOLDED_TILT := 55.0      # degrees the folded half leans back before it opens
 
 # the sheet, metres
 const SHEET := Vector2(0.3, 0.4)
@@ -90,6 +100,11 @@ var _prev: Button
 var _next: Button
 var _readers := {}              # peer -> edition, from the server
 var _held := {}                 # peer -> the sheet node on their body
+var _unfolds := {}              # peer -> {total: seconds, since: msec}, from the server (herald_hand)
+var _unfolding := false         # our own copy is opening
+var _unfold_total := 0.0
+var _unfold_since := 0
+var _unfold_bar: ProgressBar
 
 
 ## One printed page: draws its items, nothing else. item: {text, at: Vector2, width, size, font, align, color} or
@@ -102,6 +117,9 @@ class _Print extends Control:
 		for item: Dictionary in items:
 			if item.has("rule"):
 				draw_rect(item["rule"], item["color"])
+				continue
+			if item.has("picture"):   # herald_blocks: a city photo in its slot (views/newspaper_flow.gd)
+				draw_texture_rect(item["picture"], item["rect"], false)
 				continue
 			var font: Font = item["font"]
 			draw_multiline_string(font, item["at"] + Vector2(0, font.get_ascent(item["size"])), item["text"], item["align"],
@@ -122,12 +140,19 @@ func setup(api, net_in: Node) -> void:
 	net.on("herald_paper", _on_paper)
 	net.shared_changed.connect(func(key: String, value: Variant) -> void:
 		if key == SHARE:
-			_set_readers(value))
+			_set_readers(value)
+		elif key == UNFOLD_SHARE:
+			_set_unfolds(value)
+		elif key == "features":
+			_apply_hand())
 	net.active_changed.connect(func(on: bool) -> void:
+		_apply_hand()
 		if on:
 			_set_readers(net.shared(SHARE, {}))
+			_set_unfolds(net.shared(UNFOLD_SHARE, {}))
 			return
 		_set_readers({})
+		_set_unfolds({})
 		hood.ui.close(WINDOW))
 
 
@@ -166,20 +191,91 @@ func _on_paper(data: Variant) -> void:
 		hood.ui.close(WINDOW)
 		return
 	if not bool(d.get("ok", false)):
+		_unfolding = false
 		hood.ui.toast(String(d.get("reason", "")), 2)
 		return
+	var unfold: Variant = d.get("unfold")
+	if unfold is float or unfold is int:
+		begin_unfold(float(unfold))
+		return
 	if d.get("edition") is Dictionary:
+		if net.feature_on(HAND_FEATURE) and not _unfolding and not is_open():
+			return   # stopped while it unfolded: the server is told by the window closing
 		show_edition(d["edition"], String(d.get("bought", "")), int(d.get("uses", 0)))
+
+
+## herald_hand: the paper is bigger in your hand while the switch is on, the game's size when it is off. The game
+## reads these when the paper is taken in hand.
+func _apply_hand() -> void:
+	var item := ItemDB.get_item(ITEM_ID)
+	if item == null:
+		return
+	var on: bool = net != null and bool(net.feature_on(HAND_FEATURE))
+	item.hand_scale = Vector3.ONE * (HAND_BIGGER if on else 1.0)
+	item.tp_hold_scale = Vector3.ONE * (TP_BIGGER if on else 1.0)
+
+
+## herald_hand: the copy is opening, the text comes when it is open. Also used by parts/selftest_newspaper.gd.
+func begin_unfold(seconds: float) -> void:
+	_unfolding = true
+	_unfold_total = maxf(seconds, 0.1)
+	_unfold_since = Time.get_ticks_msec()
+	_edition = {}
+	_pages = []
+	_uses = 0
+	for id: StringName in [&"inventory", &"phone"]:
+		var w: Object = UIManager.find_window(id)
+		if w != null and bool(w.get(&"is_open")):
+			w.call(&"close")
+	if is_open():
+		_show_unfold()
+	else:
+		hood.ui.open(WINDOW)
+
+
+## How far the opening is, 0 folded to 1 open.
+func unfold_share() -> float:
+	if not _unfolding:
+		return 1.0
+	return clampf((Time.get_ticks_msec() - _unfold_since) / (_unfold_total * 1000.0), 0.0, 1.0)
+
+
+func _show_unfold() -> void:
+	if not is_instance_valid(_label) or _eye_sheet == null:
+		return
+	_label.text = "Unfolding the paper..."
+	_prev.disabled = true
+	_next.disabled = true
+	if is_instance_valid(_unfold_bar):
+		_unfold_bar.visible = true
+		_unfold_bar.value = 0.0
+	_sheet_look(true)
+
+
+## The sheet in front of you: plain print and folded while it opens, the page and open after.
+func _sheet_look(folded: bool) -> void:
+	if _eye_sheet == null or not is_instance_valid(_eye_sheet):
+		return
+	var sheet := _eye_sheet.get_node_or_null(^"Sheet") as MeshInstance3D
+	if sheet != null:
+		sheet.material_override = _plain if folded else _front
+	_eye_sheet.scale = FOLDED if folded else Vector3.ONE
+	_eye_sheet.rotation_degrees = Vector3(FOLDED_TILT if folded else -4.0, 0.0, 0.0)
 
 
 ## Holds an edition up. Also used by parts/selftest_newspaper.gd with a made up one (uses 0: the server isn't told).
 func show_edition(edition: Dictionary, bought: String, uses: int) -> void:
+	_unfolding = false
+	if _eye_sheet != null:
+		_sheet_look(false)
+	if is_instance_valid(_unfold_bar):
+		_unfold_bar.visible = false
 	_edition = edition
 	_bought = bought
 	_uses = uses
 	_page = 0
 	_hold = 0
-	_pages = layout(edition, bought)
+	_pages = pages_for(edition, bought)   # herald_blocks: the block pages, else today's layout
 	for id: StringName in [&"inventory", &"phone"]:
 		var w: Object = UIManager.find_window(id)
 		if w != null and bool(w.get(&"is_open")):
@@ -196,7 +292,7 @@ func is_open() -> bool:
 
 
 func _process(_delta: float) -> void:
-	if not _readers.is_empty() or not _held.is_empty():
+	if not _readers.is_empty() or not _held.is_empty() or not _unfolds.is_empty():
 		_hold_readers()
 	if _eye_view == null or not is_open():
 		return
@@ -209,6 +305,13 @@ func _process(_delta: float) -> void:
 	var want := Vector3(0.0, goal.y, -goal.x)
 	var sway := sin(Time.get_ticks_msec() * 0.0011) * 0.0012   # nobody holds a paper perfectly still
 	_eye_sheet.position = _eye_sheet.position.lerp(want + Vector3(0.0, sway, 0.0), 0.16)
+	if _unfolding:
+		var t := unfold_share()
+		var eased := t * t * (3.0 - 2.0 * t)
+		_eye_sheet.scale = FOLDED.lerp(Vector3.ONE, eased)
+		_eye_sheet.rotation_degrees = Vector3(lerpf(FOLDED_TILT, -4.0, eased), 0.0, 0.0)
+		if is_instance_valid(_unfold_bar):
+			_unfold_bar.value = t * 100.0
 
 
 # ------------------------------------------------------------------ the window
@@ -231,6 +334,13 @@ func _build(box: VBoxContainer, w: Node) -> void:
 	for button: Button in [_prev, _next, closer]:
 		button.custom_minimum_size = Vector2(150, 0)
 		row.add_child(button)
+	_unfold_bar = ProgressBar.new()
+	_unfold_bar.name = "HeraldUnfold"
+	_unfold_bar.custom_minimum_size = Vector2(300, 18)
+	_unfold_bar.show_percentage = false
+	_unfold_bar.max_value = 100.0
+	_unfold_bar.visible = _unfolding
+	box.add_child(_unfold_bar)
 	_make_views(w as Control)
 
 
@@ -247,15 +357,20 @@ func _on_window_open(w: Node) -> void:
 		center.grow_vertical = Control.GROW_DIRECTION_BEGIN   # a taller bar grows up, never off the screen
 	_eye_sheet.position = Vector3(0.0, -0.45, -0.45)   # it comes up from below
 	_eye_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	if _unfolding:
+		_show_unfold()
+		return
+	_sheet_look(false)
 	_show_page()
 
 
 func _on_window_close(_w: Node) -> void:
 	if _eye_view != null:
 		_eye_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	if _uses != 0:
+	if _uses != 0 or _unfolding:
 		net.request("herald_close", {})
 	_uses = 0
+	_unfolding = false
 
 
 func turn_page(by: int) -> void:
@@ -342,9 +457,23 @@ func _fit_view() -> void:
 
 # ------------------------------------------------------------------ laying out the pages
 
-## "No. 12", or "Weekly No. 2".
+## "No. 12", or "Weekly No. 2", or "No. 40, out weekly" for the paper of the city week (herald_weekly).
 static func number_line(edition: Dictionary) -> String:
-	return "%s %d" % ["Weekly No." if bool(edition.get("weekly", false)) else "No.", int(edition.get("n", 0))]
+	var line := "%s %d" % ["Weekly No." if bool(edition.get("weekly", false)) else "No.", int(edition.get("n", 0))]
+	if String(edition.get("special", "")) == "extra":
+		line += ", EXTRA"   # /herald extra
+	line = _specials_line(edition, line)   # herald_specials (row 15)
+	return line + (", out weekly" if String(edition.get("every", "")) == "week" else "")
+
+
+## herald_specials (row 15): "Monthly No. 7" for a monthly review, ", SPECIAL EDITION" for a special. Neither field is
+## there while the switch is off, so the line is as before.
+static func _specials_line(edition: Dictionary, line: String) -> String:
+	if bool(edition.get("monthly", false)):
+		line = line.replace("Weekly No.", "Monthly No.")
+	if String(edition.get("special_of", "")) != "":
+		line += ", SPECIAL EDITION"
+	return line
 
 
 ## The whole edition as pages of print items. Pure: the same edition always gives the same pages.
@@ -365,6 +494,7 @@ static func layout(edition: Dictionary, bought: String) -> Array:
 	y = _rule(pages[0], y, 1.0) + 18.0
 	var blocks: Array = []     # [[text, size, font, color, gap under it], ...], one block is never cut in two
 	var lead := true
+	var other_head := SIZE_HEAD   # herald_lead: the other heads stay under the lead's by HEAD_RATIO
 	for section: Variant in edition.get("sections", []):
 		if not section is Dictionary:
 			continue
@@ -374,9 +504,19 @@ static func layout(edition: Dictionary, bought: String) -> Array:
 				continue
 			var head := String((article as Dictionary).get("head", ""))
 			var text := " ".join(PackedStringArray((article as Dictionary).get("body", [])))
+			if bool((article as Dictionary).get("cell", false)):   # herald_smallads: a small ad is one short line
+				var cell: Array = []
+				if first:
+					cell.append([String((section as Dictionary).get("title", "")).to_upper(), SIZE_SECTION, title_font, INK_SOFT, 6.0])
+				first = false
+				cell.append(["%s. %s" % [head, text], SIZE_SMALL, body_font, INK, 10.0])
+				blocks.append(cell)
+				continue
 			if lead:   # over the whole width
 				lead = false
-				y = _print(pages[0], head, Vector2(MARGIN, y), wide, SIZE_LEAD, title_font, INK) + 12.0
+				var lead_size := lead_head_size(edition, head, wide, title_font)   # herald_lead: by the banner class, else 54
+				other_head = mini(SIZE_HEAD, int(floor(lead_size / HEAD_RATIO)))
+				y = _print(pages[0], head, Vector2(MARGIN, y), wide, lead_size, title_font, INK) + 12.0
 				y = _print(pages[0], text, Vector2(MARGIN, y), wide, SIZE_LEAD_BODY, body_font, INK) + 22.0
 				y = _rule(pages[0], y, 1.0) + 18.0
 				continue
@@ -386,7 +526,7 @@ static func layout(edition: Dictionary, bought: String) -> Array:
 			first = false
 			if String((article as Dictionary).get("label", "")) != "":   # a reader's piece or a paid advert says so itself
 				block.append([String(article["label"]), SIZE_SMALL, body_font, INK_SOFT, 2.0])
-			block.append([head, SIZE_HEAD, title_font, INK, 6.0])
+			block.append([head, other_head, title_font, INK, 6.0])   # herald_lead: SIZE_HEAD unless the lead is small
 			var by := String((article as Dictionary).get("by", ""))
 			block.append([text, SIZE_BODY, body_font, INK, 26.0 if by == "" else 4.0])
 			if by != "":
@@ -460,7 +600,10 @@ static func _fitting(font: Font, text: String, width: float, most: int) -> int:
 static func long_date(date: String) -> String:
 	if date.length() != 10:
 		return date
-	var d := Time.get_datetime_dict_from_datetime_string(date, true)
+	var d: Dictionary = Time.get_datetime_dict_from_datetime_string(date, true)
+	var city: Variant = Engine.get_meta(&"hood_rp_city_date", null)   # the city's date while city_date is on (../city_date.gd)
+	if city != null and bool(city.on()):
+		d = city.unix_dict(Time.get_unix_time_from_datetime_string(date) + 43200, d)
 	var months := ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
 		"November", "December"]
 	var days := ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
@@ -597,11 +740,14 @@ func _set_readers(value: Variant) -> void:
 ## Every frame: the sheet in the hands of everybody who reads, except us (we have our own view of it). The arms are set
 ## every frame because the game's own overlay sets them again.
 func _hold_readers() -> void:
+	var holding := _readers.duplicate()
+	for peer: int in _unfolds:
+		holding[peer] = 0
 	for peer: int in _held.keys():
-		if not _readers.has(peer) or _body_of(peer) == null:
+		if not holding.has(peer) or _body_of(peer) == null:
 			_let_go(peer)
 	var me = hood.player()
-	for peer: int in _readers:
+	for peer: int in holding:
 		var player := NetUtil.player_for_peer(peer)
 		if player == null or player == me:
 			continue
@@ -627,9 +773,28 @@ func _hold_readers() -> void:
 			sheet.add_child(paper)
 			player.add_child(sheet)
 			_held[peer] = sheet
-		(sheet as Node3D).global_transform = (body.call(&"carry_socket_transform") as Transform3D).orthonormalized() \
+		var hold := (body.call(&"carry_socket_transform") as Transform3D).orthonormalized() \
 			* Transform3D(Basis.from_euler(Vector3(deg_to_rad(18.0), 0.0, 0.0)), Vector3.ZERO)
+		if _unfolds.has(peer):   # herald_hand: it opens in their hands
+			var row: Dictionary = _unfolds[peer]
+			var t := clampf((Time.get_ticks_msec() - int(row["since"])) / (float(row["total"]) * 1000.0), 0.0, 1.0)
+			var eased := t * t * (3.0 - 2.0 * t)
+			hold = hold * Transform3D(Basis.from_euler(Vector3(deg_to_rad(lerpf(-FOLDED_TILT, 0.0, eased)), 0.0, 0.0))
+				* Basis.from_scale(FOLDED.lerp(Vector3.ONE, eased)), Vector3.ZERO)
+		(sheet as Node3D).global_transform = hold
 		(sheet as Node3D).visible = (body as Node3D).is_visible_in_tree()
+
+
+## herald_hand: who is opening a copy now. A peer seen for the first time starts its own clock here.
+func _set_unfolds(value: Variant) -> void:
+	var now := {}
+	if value is Dictionary and net.active:
+		for key: Variant in value:
+			var peer := int(str(key))
+			var seconds: Variant = value[key]
+			var total := float(seconds) if seconds is float or seconds is int else 2.5
+			now[peer] = _unfolds[peer] if _unfolds.has(peer) else {"total": maxf(total, 0.1), "since": Time.get_ticks_msec()}
+	_unfolds = now
 
 
 func _let_go(peer: int) -> void:
@@ -648,3 +813,93 @@ func _body_of(peer: int) -> Object:
 		return null
 	var body: Variant = player.get(&"character")
 	return body as Object if body is Object and is_instance_valid(body) else null
+
+
+# ------------------------------------------------------------------ herald_blocks: the reserved blocks (6.3 to 6.14)
+# Added for the switch herald_blocks (docs/herald_blocks.md). With it off, or for an edition without a layout, the
+# paper is today's plain layout above, unchanged.
+
+const BLOCKS_FEATURE := "herald_blocks"
+var _photo_pictures := {}       # photo id or slot key -> Texture2D, put in by herald_photos (put_photo)
+var _photo_slots: Array = []    # the photo slots of the edition held now
+var blocks_problem := ""        # why the last edition fell back to the plain layout, "" when it did not
+
+
+## The pages of an edition: its reserved blocks while herald_blocks is on and the edition carries a layout of our
+## catalogue's version; on any failure the plain layout of the same edition, without photos (6.14).
+func pages_for(edition: Dictionary, bought: String) -> Array:
+	blocks_problem = ""
+	_photo_slots = []
+	if net == null or not net.feature_on(BLOCKS_FEATURE) or not edition.get("layout") is Dictionary:
+		return layout(edition, bought)
+	var made: Variant = block_pages(edition, bought, _photo_pictures)
+	if not made is Dictionary or String((made as Dictionary).get("problem", "?")) != "":
+		blocks_problem = String((made as Dictionary).get("problem", "?")) if made is Dictionary else "the blocks failed"
+		hood.log_info("herald_blocks: the plain layout (%s)" % blocks_problem, "hood_rp")
+		return layout(edition, bought)
+	_photo_slots = (made as Dictionary)["slots"]
+	return (made as Dictionary)["pages"]
+
+
+## The block pages of an edition: {pages, blocks, slots, problem} (views/newspaper_flow.gd). Also used by
+## parts/selftest_heraldblocks.gd.
+func block_pages(edition: Dictionary, bought: String, pictures: Dictionary = {}) -> Variant:
+	var dir := (get_script() as Script).resource_path.get_base_dir()
+	var T: Variant = load(dir.path_join("newspaper_templates.gd"))
+	var Flow: Variant = load(dir.path_join("newspaper_flow.gd"))
+	if not T is GDScript or not Flow is GDScript:
+		return {"problem": "the block scripts are missing"}
+	var stands: Variant = net.shared("herald_stands", {}) if net != null else {}
+	var price := int((stands as Dictionary).get("price", 0)) if stands is Dictionary else 0
+	return (Flow as GDScript).pages(T, edition, {"bought": bought, "date": long_date(String(edition.get("date", ""))),
+		"price": "$%d" % price if price > 0 else "", "photos": pictures})
+
+
+## For herald_photos: puts a picture into a photo slot of the paper, by the edition's photo id (edition.photos[].id,
+## set in the layout with herald_layout.gd set_photo) or by a slot key "<page>.<block>.<photo>" (photo_slots). The page
+## is drawn again at once; the words and the layout never move (decision 42). True when the slot is in the edition
+## held now; the picture is kept for the next time that edition is opened either way.
+func put_photo(id: String, picture: Texture2D) -> bool:
+	if id == "" or picture == null:
+		return false
+	_photo_pictures[id] = picture
+	var known := false
+	for slot: Dictionary in _photo_slots:
+		known = known or String(slot["id"]) == id or String(slot["key"]) == id
+	if known and not _edition.is_empty():
+		var page := _page
+		_pages = pages_for(_edition, _bought)
+		_page = clampi(page, 0, maxi(0, _pages.size() - 1))
+		if is_open():
+			_show_page()
+	return known
+
+
+## The photo slots of the edition held now: [{key, id, page, rect}] (rect in page pixels).
+func photo_slots() -> Array:
+	return _photo_slots.duplicate(true)
+
+
+# ------------------------------------------------------------------ herald_lead (row 11): the banner class on the plain sheet
+# The server decides the class (hood_rp_server/data/herald_lead.gd) and puts the head's size and lines into the
+# edition's `lead` only while herald_lead is on; without them the lead's head is SIZE_LEAD, as before.
+
+const HEAD_RATIO := 1.4         # the lead's head is at least this many times any other head on the page
+const HEAD_MIN := 24            # a head is never fitted under this
+
+
+## The lead's head size: edition.lead.size (96, 78, 64, 54 or 44 by class), made smaller until the head takes no more
+## than edition.lead.lines lines. SIZE_LEAD when the edition has no size for it.
+static func lead_head_size(edition: Dictionary, head: String, width: float, font: Font) -> int:
+	var lead: Variant = edition.get("lead")
+	if not lead is Dictionary:
+		return SIZE_LEAD
+	var want: Variant = (lead as Dictionary).get("size")
+	if not (want is int or want is float):
+		return SIZE_LEAD
+	var size := clampi(int(want), HEAD_MIN, 150)
+	var lines_v: Variant = (lead as Dictionary).get("lines", 3)
+	var lines := clampi(int(lines_v) if (lines_v is int or lines_v is float) else 3, 1, 4)
+	while size > HEAD_MIN and _height(head, width, size, font) > font.get_height(size) * lines + 1.0:
+		size -= 2
+	return maxi(size, HEAD_MIN)

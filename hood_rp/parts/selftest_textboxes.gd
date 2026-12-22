@@ -1,5 +1,5 @@
 extends Node
-## Tester check for parts/text_boxes.gd (J86), run by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE).
+## Tester check for parts/text_boxes.gd (J86), run by parts/selftest.gd. MIT, by Rekington.
 ## Same shape as parts/selftest_npcexits.gd. Inert for players: it only answers run_check() in a game started with
 ## --hood-rp-selftest.
 ##

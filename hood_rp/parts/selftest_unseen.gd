@@ -1,5 +1,5 @@
 extends Node
-## Tester checks for unseen spawns (J75; server modules/unseen_spawns.gd), run by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE).
+## Tester checks for unseen spawns (J75; server modules/unseen_spawns.gd), run by parts/selftest.gd. MIT, by Rekington.
 ## Same shape as parts/selftest_tilt.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers

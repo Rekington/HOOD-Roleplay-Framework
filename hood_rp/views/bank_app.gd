@@ -1,6 +1,6 @@
 extends Node
 ## The phone's Economy app on HOOD RP servers, on the phone kit (J55: docs/phone_kit.md, docs/phone_redesign.md section 2).
-## Copyright (c) 2026 Rekington. All rights reserved (private test build, see LICENSE). Design and test lists: docs/vault_bank.md "The Economy app",
+## Copyright (c) 2026 Rekington. MIT licence. Design and test lists: docs/vault_bank.md "The Economy app",
 ## docs/market.md, docs/stocks.md "On the phone".
 ## On an RP server the vanilla Bank icon is hidden (views/phone_layout.gd HIDDEN_ON_RP) and this app takes its place,
 ## with the vanilla Bank glyph, so the phone keeps nine icons. Off RP the Bank icon and its vanilla page are back.
@@ -16,6 +16,9 @@ extends Node
 ## - "market" (home): the legal market; views/market.gd draws its screens and takes its own steps back.
 ## - "auctions" (market, J54, docs/auctions.md): views/auctions.gd draws its screens and takes its own steps back.
 ## - "stocks" (home): your shares, the companies, then the news, one row per company per day.
+##   F10.3 (switch `exchanges`): the two exchanges in place of the companies, each with its index; one is "exchange".
+## - "exchange" (stocks): an exchange, its index as a graph (key "co:ix_<id>", in points) and its companies. A company
+##   opened here goes back here.
 ## - "stock" (stocks): a company: its graph (1D, 3D, 7D, ALL), your shares or short, then one row per day.
 ## - "day" (stock): one day of a company: the price, the move, about what made it (news, buying and selling, market
 ##   drift: the server's by_* figures, the running week only) and that day's stories.
@@ -76,6 +79,8 @@ const REDRAW_EVERY := 0.5       # the distance to the nearest ATM
 const MARKET_EVERY := 1.0       # the market's timers
 const CONFIRM_SECONDS := 4.0    # "Pay $80?" waits this long for the second press
 const AFTER_PAY := 0.8          # the owning module has answered by then
+const SENT_WAIT := 6.0          # seconds "Sent..." waits for that answer at most
+const ANSWER_WAIT_MS := 5000    # after that long without an answer a screen says Information unavailable
 const STOCK_NEWS_SHOWN := 6     # company days under News on the Stock market screen
 const VAULT_FLAT := 6           # more slots in use than this: a button per kind first
 ## Channels a bill may name: the owning modules' existing pay messages. Anything else is not sent.
@@ -95,7 +100,7 @@ const WHAT := {"deposit": "Deposit", "withdraw": "Withdrawal", "pay": "Pay, pock
 	"car": "Car between players", "auction": "Auction",
 	"loan": "Loan"}
 const TITLES := {"home": "Economy", "banking": "Banking", "history": "Transaction history", "vault": "Vault",
-	"market": "Market", "stocks": "Stock market", "stock": "Stock market", "day": "Stock market",
+	"market": "Market", "stocks": "Stock market", "stock": "Stock market", "day": "Stock market", "exchange": "Stock market",
 	"agreements": "Agreements", "invoices": "Bills", "leases": "Leases", "deposits": "Deposits",
 	"contracts": "Courier contracts", "insurance": "Insurance", "ins_cover": "Your cover", "ins_policy": "Your cover",
 	"ins_claims": "Claims", "ins_claim": "Claim", "ins_cars": "Insure a car", "ins_car": "Insure a car",
@@ -103,7 +108,7 @@ const TITLES := {"home": "Economy", "banking": "Banking", "history": "Transactio
 	"auctions": "Auctions",
 	"credit": "Loans"}
 const BACK_TO := {"banking": "home", "history": "banking", "vault": "banking", "market": "home", "stocks": "home",
-	"stock": "stocks", "day": "stock", "agreements": "home", "invoices": "agreements", "leases": "agreements",
+	"stock": "stocks", "exchange": "stocks", "day": "stock", "agreements": "home", "invoices": "agreements", "leases": "agreements",
 	"deposits": "agreements", "contracts": "agreements", "insurance": "agreements", "ins_cover": "insurance",
 	"ins_policy": "ins_cover", "ins_claims": "insurance", "ins_claim": "ins_claims", "ins_cars": "insurance",
 	"ins_car": "ins_cars", "ins_homes": "insurance", "ins_home": "ins_homes",
@@ -143,12 +148,17 @@ var _finance := {}                   # the last car_finance_state
 var _fin_id := ""                    # the agreement open on "fin_deal"
 var _stock_id := ""                  # the company on "stock" and "day"
 var _stock_day := 0                  # the day on "day"
+var _exchange_id := ""               # F10.3: the exchange on "exchange", and where "stock" goes back to ("" = the market)
 var _vault_kind := ""                # the kind open on "vault", "" = the kinds
 var _stocks_poll := 0.0
 var _mode := "home"
 var _confirm := ""                   # the bill waiting for its second press ("kind:id"), "" = none
 var _confirm_left := 0.0
 var _reask_left := -1.0              # seconds to a re-ask after a payment, < 0 = none
+var _sent := ""                      # the bill or button that was sent and has no new state yet: nothing else is sent
+var _sent_channel := ""              # which state ends it: insurance, car_finance, else the bills
+var _sent_left := 0.0
+var _hires_ms := -1                  # when the courier contracts were first asked for, -1 = not since they last answered
 var _poll := 0.0
 var _redraw_left := 0.0
 var _market_left := 0.0
@@ -202,8 +212,13 @@ func _forget() -> void:
 	_finance = {}
 	_fin_id = ""
 	_stock_id = ""
+	_exchange_id = ""
 	_vault_kind = ""
 	_confirm = ""
+	_sent = ""
+	_sent_channel = ""
+	_reask_left = -1.0
+	_hires_ms = -1
 
 
 ## The vanilla Bank icon (hidden on RP): Economy while RP is on, the game's own page otherwise.
@@ -235,11 +250,11 @@ func _search_rows() -> Array:
 	var pages: Array = [["bank_banking", "Banking", "banking", "bank account balance money vault cash"],
 		["bank_history", "Transaction history", "history", "last moves bank statement"],
 		["bank_vault", "Vault", "vault", "bank items"]]
-	if _market() != null:
+	if _market() != null and _shown("economy_market"):
 		pages.append(["bank_market", "Market", "market", "buy sell trade"])
 	if _auctions() != null and net.feature_on("auctions"):
 		pages.append(["bank_auctions", "Auctions", "auctions", "auction bid lot sell car seized"])
-	if net.feature_on(STOCKS_FEATURE):
+	if net.feature_on(STOCKS_FEATURE) and _shown("economy_stocks"):
 		pages.append(["bank_stocks", "Stock market", "stocks", "shares prices news"])
 	pages.append(["bank_agreements", "Agreements", "agreements", "contracts deposits"])
 	if net.feature_on(INVOICES_FEATURE):
@@ -248,7 +263,7 @@ func _search_rows() -> Array:
 		pages.append(["bank_insurance", "Insurance", "insurance", "cover policy premium claim stolen wreck burglary"])
 	if net.feature_on(FINANCE_FEATURE):
 		pages.append(["bank_finance", "Car finance", "finance", "car loan payment instalment owed bank dealer"])
-	if _business() != null:
+	if _business() != null and _shown("economy_business"):
 		pages.append(["bank_business", "Business", "business", "shop owner till staff stock contracts company"])
 	if _credit() != null:
 		pages.append(["bank_loans", "Loans", "credit", "loan borrow lend credit owe debt record bank"])
@@ -327,7 +342,7 @@ func _on_back(_page: Control, _phone) -> bool:
 	if _mode == "vault" and _vault_kind != "":
 		_vault_kind = ""
 	else:
-		_mode = String(BACK_TO.get(_mode, "home"))
+		_mode = "exchange" if _mode == "stock" and _exchange_id != "" else String(BACK_TO.get(_mode, "home"))
 	if _mode == "home":
 		_ask()
 	_refresh(true)
@@ -351,6 +366,15 @@ func _process(delta: float) -> void:
 		if _reask_left < 0.0:
 			_ask()
 			_ask_invoices()
+			if _sent_channel == "insurance":
+				_ask_insurance()
+			elif _sent_channel == "car_finance":
+				_ask_finance()
+	if _sent != "":
+		_sent_left -= delta
+		if _sent_left <= 0.0:
+			_sent = ""
+			_refresh()
 	if _market_left <= 0.0:
 		_market_left = MARKET_EVERY
 		var market = _market()
@@ -370,11 +394,14 @@ func _process(delta: float) -> void:
 				_ask_invoices()
 			"vault":
 				_ask_vault()
+			"contracts":
+				if _cases() != null and (_cases().call(&"hires_state") as Dictionary).is_empty():
+					_ask_contracts()
 		if INSURANCE_MODES.has(_mode):
 			_ask_insurance()
 		if FINANCE_MODES.has(_mode):
 			_ask_finance()
-	if ["stocks", "stock", "day"].has(_mode) and _stocks_poll >= STOCKS_POLL:
+	if ["stocks", "exchange", "stock", "day"].has(_mode) and _stocks_poll >= STOCKS_POLL:
 		_ask_stocks()
 	if _mode == "banking":
 		_update_atm()
@@ -427,7 +454,27 @@ func _on_insurance(data: Variant) -> void:
 	if _held or not data is Dictionary:
 		return
 	_insurance = data
+	_answered("insurance")
 	_refresh()
+
+
+## The state asked for after a payment is here: the buttons work again. One sent before the payment doesn't count.
+func _answered(channel: String) -> void:
+	if _reask_left < 0.0 and _sent != "" and channel == (_sent_channel if ["insurance", "car_finance"].has(_sent_channel) else ""):
+		_sent = ""
+
+
+## A payment or a choice leaves: "Sent..." until the new state, and no second press.
+func _send(key: String, channel: String, data: Dictionary) -> void:
+	if _sent != "":
+		return
+	if not _held:
+		if not net.request(channel, data):
+			return
+		_reask_left = AFTER_PAY
+	_sent = key
+	_sent_channel = "" if key.begins_with("bill:") else channel
+	_sent_left = SENT_WAIT
 
 
 func _ask_finance() -> void:
@@ -439,6 +486,7 @@ func _on_finance(data: Variant) -> void:
 	if _held or not data is Dictionary:
 		return
 	_finance = data
+	_answered("car_finance")
 	_refresh()
 
 
@@ -454,6 +502,8 @@ func _on_insurance_result(data: Variant) -> void:
 func _ask_contracts() -> void:
 	var cases := _cases()
 	if cases != null and not _held:
+		if _hires_ms < 0:
+			_hires_ms = Time.get_ticks_msec()
 		cases.call(&"ask_hires")
 
 
@@ -485,6 +535,7 @@ func _on_invoices(data: Variant) -> void:
 		return
 	_invoices = data
 	_invoices_ms = Time.get_ticks_msec()
+	_answered("")
 	_refresh()
 
 
@@ -572,15 +623,15 @@ func _refresh(force := false) -> void:
 
 
 func _fill(entry: Dictionary) -> void:
-	var key: Array = [_mode, net.active, _confirm, _stock_id, _stock_day, _vault_kind, net.feature_on(INVOICES_FEATURE),
+	var key: Array = [_mode, net.active, _confirm, _sent, _stock_id, _stock_day, _exchange_id, _vault_kind, net.feature_on(INVOICES_FEATURE),
 		net.feature_on(STOCKS_FEATURE), _state.duplicate(), _bills_key(), _stocks.duplicate()]
 	match _mode:
 		"home":
-			key.append_array([_market_part(), _business_text()])
+			key.append_array([_market_part(), _business_text(), _shown_key()])
 		"vault":
 			key.append(_vault_list.duplicate())
 		"agreements", "leases", "contracts":
-			key.append_array([_my_leases(), _contracts().duplicate(true)])
+			key.append_array([_my_leases(), _contracts().duplicate(true), _contracts_wait_text()])
 	if _mode == "agreements" or INSURANCE_MODES.has(_mode):
 		key.append_array([_insurance.duplicate(true), _ins_id, net.feature_on(INSURANCE_FEATURE)])
 	if _mode == "agreements" or FINANCE_MODES.has(_mode):
@@ -650,6 +701,8 @@ func _fill(entry: Dictionary) -> void:
 				list.add_child(_Row.para(hood.t("No loans on this server yet.")))
 		"stocks":
 			_fill_stocks(list)
+		"exchange":
+			_fill_exchange(entry)
 		"stock":
 			_fill_stock(entry)
 		"day":
@@ -663,7 +716,7 @@ func _fill(entry: Dictionary) -> void:
 		inside = String(_auctions().screen_of())
 	elif _mode == "business" and _business() != null:
 		inside = String(_business().screen_of())
-	var screen := "%s/%s/%d/%s/%s/%s/%s" % [_mode, _stock_id, _stock_day, _vault_kind, inside, _ins_id, _fin_id]
+	var screen := "%s/%s/%d/%s/%s/%s/%s/%s" % [_mode, _stock_id, _stock_day, _vault_kind, inside, _ins_id, _fin_id, _exchange_id]
 	if String(entry["screen"]) != screen:
 		entry["screen"] = screen
 		_to_top(list)
@@ -698,13 +751,27 @@ func _fill_home(list: VBoxContainer) -> void:
 		{"id": "Market", "title": hood.t("Market"), "press": _open_market, "parts": _market_part()},
 		{"id": "Stocks", "title": hood.t("Stock market"), "press": _go.bind("stocks"), "parts": [_shares_part()]},
 		{"id": "Agreements", "title": hood.t("Agreements"), "press": _go.bind("agreements"), "parts": _owed_parts()},
-	], {"columns": 2}))
-	if _business() == null:
+	].filter(func(e: Dictionary) -> bool: return _shown({"Market": "economy_market", "Stocks": "economy_stocks"}.get(e["id"], ""))),
+		{"columns": 2}))
+	if not _shown("economy_business"):   # F12.1: the player hid it (Services, Settings and statistics)
+		pass
+	elif _business() == null:
 		list.add_child(_Row.row(hood.t("Business management"), hood.t("Coming soon"), PhoneWindow.DIM))
 	else:
 		var row: Control = _Row.row(hood.t("Business management"), _business_text(), GOOD, _open_business)
 		row.name = "Business"
 		list.add_child(row)
+
+
+## F12.1: does this part of the app show (parts/phone_settings.gd)? Always while the switch is off.
+func _shown(id: String) -> bool:
+	var prefs: Variant = Engine.get_meta(&"hood_rp_phone_settings") if Engine.has_meta(&"hood_rp_phone_settings") else null
+	return id == "" or not prefs is Object or bool((prefs as Object).call(&"shown", id))
+
+
+func _shown_key() -> String:
+	var prefs: Variant = Engine.get_meta(&"hood_rp_phone_settings") if Engine.has_meta(&"hood_rp_phone_settings") else null
+	return String((prefs as Object).call(&"key")) if prefs is Object else ""
 
 
 func _bank_ok() -> bool:
@@ -872,7 +939,7 @@ func _fill_history(list: VBoxContainer) -> void:
 		var its_day := at / DAY + 1   # day 1 is the first in-game day, as GameState.clock() counts
 		if its_day != day:
 			day = its_day
-			list.add_child(_Row.head(hood.t("Day %d") % day))
+			list.add_child(_Row.head(_cdate().day(day, hood.t("Day %d") % day)))
 		var minutes := (at % DAY) / 60
 		var amount := int(row.get("amount", 0))
 		var line: Control = _Row.row("%02d:%02d  %s" % [minutes / 60, minutes % 60,
@@ -978,7 +1045,8 @@ func _fill_agreements(list: VBoxContainer) -> void:
 		for row: Dictionary in _invoice_rows("deposit"):
 			held += int(row.get("owed", 0))
 		buttons.append({"id": "Deposits", "title": hood.t("Deposits"), "press": _go.bind("deposits"),
-			"parts": [[_money(held) if held > 0 else hood.t("None held"), PLAIN if held > 0 else PhoneWindow.DIM]]})
+			"parts": [[_money(held) if held > 0 else ("..." if _invoices.is_empty() else hood.t("None held")),
+				PLAIN if held > 0 else PhoneWindow.DIM]]})
 	var leases := _my_leases().size()
 	buttons.append({"id": "Leases", "title": hood.t("Leases"), "press": _go.bind("leases"),
 		"parts": [[str(leases) if leases > 0 else hood.t("None"), PLAIN if leases > 0 else PhoneWindow.DIM]]})
@@ -986,7 +1054,7 @@ func _fill_agreements(list: VBoxContainer) -> void:
 		var running := _contracts().filter(func(c: Dictionary) -> bool:
 			return ["posted", "active"].has(String(c.get("state", "")))).size()
 		buttons.append({"id": "Contracts", "title": hood.t("Courier contracts"), "press": _go.bind("contracts"),
-			"parts": [[hood.t("%d running") % running if running > 0 else hood.t("None"),
+			"parts": [[hood.t("%d running") % running if running > 0 else ("..." if _contracts_wait_text() != "" else hood.t("None")),
 				PLAIN if running > 0 else PhoneWindow.DIM]]})
 	if net.feature_on(INSURANCE_FEATURE):
 		buttons.append({"id": "Insurance", "title": hood.t("Insurance"), "press": _go.bind("insurance"),
@@ -1050,7 +1118,10 @@ func _invoice_row(row: Dictionary) -> Control:
 	var value := _money(owed) if owed > 0 else ""
 	var colour := BAD if bool(row.get("warrant", false)) else OWED
 	var press := Callable()
-	if not pay.is_empty():
+	if _sent == "bill:" + key:
+		value = hood.t("Sent...")
+		colour = PhoneWindow.DIM
+	elif not pay.is_empty() and _sent == "":
 		press = _press_invoice.bind(key, pay)
 		if _confirm == key:
 			value = hood.t("Pay %s?") % _money(owed)
@@ -1062,6 +1133,8 @@ func _invoice_row(row: Dictionary) -> Control:
 
 ## First press: "Pay $80?". Second press within CONFIRM_SECONDS: the owning module's own message.
 func _press_invoice(key: String, pay: Dictionary) -> void:
+	if _sent != "":
+		return
 	if _confirm != key:
 		_confirm = key
 		_confirm_left = CONFIRM_SECONDS
@@ -1070,9 +1143,8 @@ func _press_invoice(key: String, pay: Dictionary) -> void:
 	_confirm = ""
 	var channel := String(pay.get("channel", ""))
 	var data: Variant = pay.get("data", {})
-	if not _held and PAY_CHANNELS.has(channel) and data is Dictionary:
-		net.request(channel, data)
-		_reask_left = AFTER_PAY
+	if PAY_CHANNELS.has(channel) and data is Dictionary:
+		_send("bill:" + key, channel, data)
 	_refresh()
 
 
@@ -1134,8 +1206,25 @@ func _contracts() -> Array:
 	return (rows as Array).filter(func(c: Variant) -> bool: return c is Dictionary) if rows is Array else []
 
 
+## Why there is no list of contracts yet, "" once the server has answered: "none" is only said after an answer.
+func _contracts_wait_text() -> String:
+	if _cases() == null or not net.feature_on(HIRES_FEATURE):
+		return hood.t("Courier deliveries are off on this server.")
+	var state: Dictionary = _cases().call(&"hires_state")
+	if not state.is_empty():
+		_hires_ms = -1
+		return "" if bool(state.get("on", true)) else hood.t("Courier deliveries are off on this server.")
+	if _hires_ms >= 0 and Time.get_ticks_msec() - _hires_ms > ANSWER_WAIT_MS:
+		return hood.t("Information unavailable.")
+	return hood.t("Asking...")
+
+
 ## Bank deliveries of cases, yours or the ones you carry. Booking and cancelling stay where they are.
 func _fill_contracts(list: VBoxContainer) -> void:
+	var wait := _contracts_wait_text()
+	if wait != "":
+		list.add_child(_Row.para(wait))
+		return
 	var rows := _contracts()
 	if rows.is_empty():
 		list.add_child(_Row.para(hood.t("No courier contracts.")))
@@ -1385,20 +1474,29 @@ func _fill_offer(entry: Dictionary, key: String, kind: String) -> void:
 ## A button that asks first: a second press within CONFIRM_SECONDS sends `data`.
 func _ins_action(list: VBoxContainer, what: String, text: String, ask: String, data: Dictionary) -> void:
 	var key := "ins:%s:%s" % [what, _ins_id]
+	if _sent != "":
+		list.add_child(_sent_row(text, key))
+		return
 	var btn: Button = _Row.action(ask if _confirm == key else text, _press_ins.bind(key, data),
 		GOOD if _confirm == key else PLAIN)
 	btn.name = "Ins_" + what
 	list.add_child(btn)
 
 
+## In place of a button while something is on its way: which one was sent, and nothing to press.
+func _sent_row(text: String, key: String) -> Control:
+	return _Row.row(text, hood.t("Sent...") if _sent == key else "", PhoneWindow.DIM)
+
+
 func _press_ins(key: String, data: Dictionary, channel := "insurance") -> void:
+	if _sent != "":
+		return
 	if _confirm != key:
 		_confirm = key
 		_confirm_left = CONFIRM_SECONDS
 	else:
 		_confirm = ""
-		if not _held:
-			net.request(channel, data)
+		_send(key, channel, data)
 	_refresh()
 
 
@@ -1482,6 +1580,9 @@ func _fill_deal(entry: Dictionary) -> void:
 ## Pay once, or all of it: the first press asks, the second sends the amount that was shown.
 func _fin_action(list: VBoxContainer, op: String, text: String, amount: int) -> void:
 	var key := "fin:%s:%s:%d" % [op, _fin_id, amount]
+	if _sent != "":
+		list.add_child(_sent_row(text, key))
+		return
 	var btn: Button = _Row.action(hood.t("Pay %s?") % _money(amount) if _confirm == key else text,
 		_press_ins.bind(key, {"op": op, "id": _fin_id, "amount": amount}, "car_finance"), GOOD if _confirm == key else PLAIN)
 	btn.name = "Fin_" + op
@@ -1528,30 +1629,98 @@ func _fill_stocks(list: VBoxContainer) -> void:
 		return
 	if _holds_any():
 		list.add_child(_Row.chart("shares", {"title": hood.t("Your shares"), "value": int(_stocks.get("total", 0))}))
-	list.add_child(_Row.head(hood.t("Market day %d") % int(_stocks.get("day", 0))))
-	for c: Dictionary in _companies():
-		var id := String(c.get("id", ""))
-		var change := float(c.get("change", 0.0))
-		var detail: String = hood.t("%s today") % _move_text(change)
-		if int(c.get("held", 0)) > 0:
-			detail += hood.t(", you hold %s") % _shares_text(int(c["held"]))
-		elif int(c.get("short", 0)) > 0:
-			detail += hood.t(", you are short %s") % _shares_text(int(c["short"]))
-		if bool(c.get("danger", false)):
-			detail += hood.t(", near its floor")
-		var row: Control = _Row.row(String(c.get("name", id)), _price(float(c.get("price", 0.0))), _move_colour(change),
-			_open_stock.bind(id), detail)
-		row.set_meta(&"rp_row", "company")
-		list.add_child(row)
+	list.add_child(_Row.head(_cdate().today(hood.t("Market day %d") % int(_stocks.get("day", 0)))))
+	if not _exchanges().is_empty():
+		for ex: Dictionary in _exchanges():   # F10.3: the two exchanges, each opens to its companies
+			var change := float(ex.get("change", 0.0))
+			var detail: String = hood.t("%s today, %d companies") % [_move_text(change), (ex.get("companies", []) as Array).size()]
+			var held := _held_in(String(ex.get("id", "")))
+			if held > 0:
+				detail += hood.t(", you hold shares in %d") % held
+			var row: Control = _Row.row(String(ex.get("name", "")), _points(float(ex.get("index", 0.0))), _move_colour(change),
+				_open_exchange.bind(String(ex.get("id", ""))), detail)
+			row.set_meta(&"rp_row", "exchange")
+			list.add_child(row)
+	else:
+		for c: Dictionary in _companies():
+			list.add_child(_company_row(c))
 	list.add_child(_Row.head(hood.t("News")))
 	var days := _news_days()
 	if days.is_empty():
 		list.add_child(_Row.para(hood.t("No news yet.")))
 	for d: Array in days.slice(0, STOCK_NEWS_SHOWN):
-		var line := _day_row(hood.t("%s, day %d") % [String(d[2]), int(d[1])], _day_of(String(d[0]), int(d[1])), String(d[0]))
+		var line := _day_row(hood.t("%s, %s") % [String(d[2]), _market_day(int(d[1]), hood.t("day %d") % int(d[1]))], _day_of(String(d[0]), int(d[1])), String(d[0]))
 		line.set_meta(&"rp_row", "news")
 		list.add_child(line)
 	list.add_child(_Row.para(hood.t("Buy and sell with the clerk at the bank counter."), PhoneWindow.DIM))
+
+
+## A company as a row of the market or of an exchange: its price, the day's move and your position.
+func _company_row(c: Dictionary) -> Control:
+	var id := String(c.get("id", ""))
+	var change := float(c.get("change", 0.0))
+	var detail: String = hood.t("%s today") % _move_text(change)
+	if int(c.get("held", 0)) > 0:
+		detail += hood.t(", you hold %s") % _shares_text(int(c["held"]))
+	elif int(c.get("short", 0)) > 0:
+		detail += hood.t(", you are short %s") % _shares_text(int(c["short"]))
+	if bool(c.get("danger", false)):
+		detail += hood.t(", near its floor")
+	var row: Control = _Row.row(String(c.get("name", id)), _price(float(c.get("price", 0.0))), _move_colour(change),
+		_open_stock.bind(id), detail)
+	row.set_meta(&"rp_row", "company")
+	return row
+
+
+## F10.3: the server's exchanges (dictionaries only), [] while it has none.
+func _exchanges() -> Array:
+	var rows: Variant = _stocks.get("exchanges", [])
+	return (rows as Array).filter(func(e: Variant) -> bool: return e is Dictionary) if rows is Array else []
+
+
+func _exchange_of(id: String) -> Dictionary:
+	for ex: Dictionary in _exchanges():
+		if String(ex.get("id", "")) == id:
+			return ex
+	return {}
+
+
+## How many companies of an exchange you hold shares in or are short.
+func _held_in(ex: String) -> int:
+	var n := 0
+	for c: Dictionary in _companies():
+		if String(c.get("exchange", "")) == ex and (int(c.get("held", 0)) > 0 or int(c.get("short", 0)) > 0):
+			n += 1
+	return n
+
+
+## One exchange: its index as a graph, then its companies.
+func _fill_exchange(entry: Dictionary) -> void:
+	var list: VBoxContainer = entry["list"]
+	var wait := _stocks_wait_text()
+	var ex := _exchange_of(_exchange_id)
+	if wait == "" and ex.is_empty():
+		wait = hood.t("This exchange is not open.")
+	if wait != "":
+		list.add_child(_Row.para(wait))
+		return
+	_Row.set_header(entry["head"], String(ex.get("name", "")))
+	var change := float(ex.get("change", 0.0))
+	list.add_child(_Row.chart("co:ix_" + _exchange_id, {"title": hood.t("%s index, %s today") % [String(ex.get("tag", "")),
+		_move_text(change)], "unit": "points", "value": float(ex.get("index", 0.0))}))
+	list.add_child(_Row.head(hood.t("Companies")))
+	for c: Dictionary in _companies():
+		if String(c.get("exchange", "")) == _exchange_id:
+			list.add_child(_company_row(c))
+	if String(ex.get("about", "")) != "":
+		list.add_child(_Row.head(hood.t("About")))
+		list.add_child(_Row.para(String(ex["about"])))
+	list.add_child(_Row.para(hood.t("The index is 100 when every company stands at its usual price."), PhoneWindow.DIM))
+
+
+## An index in points: "103.4".
+static func _points(value: float) -> String:
+	return "%.1f" % value
 
 
 func _news() -> Array:
@@ -1657,9 +1826,9 @@ func _fill_stock(entry: Dictionary) -> void:
 	if days.is_empty():
 		list.add_child(_Row.para(hood.t("No past days yet.")))
 	for d: Dictionary in days:
-		var title: String = hood.t("Day %d") % int(d.get("day", 0))
+		var title: String = _market_day(int(d.get("day", 0)), hood.t("Day %d") % int(d.get("day", 0)))
 		if not (d["stories"] as Array).is_empty():
-			title = hood.t("Day %d, news") % int(d.get("day", 0))
+			title = (_market_day(int(d.get("day", 0)), "") + hood.t(", news")) if bool(_cdate().on()) else hood.t("Day %d, news") % int(d.get("day", 0))
 		var row := _day_row(title, d, _stock_id)
 		row.set_meta(&"rp_row", "day")
 		list.add_child(row)
@@ -1679,7 +1848,7 @@ func _fill_day(entry: Dictionary) -> void:
 	if wait != "":
 		list.add_child(_Row.para(wait))
 		return
-	_Row.set_header(entry["head"], hood.t("%s, day %d") % [String(c.get("name", "")), _stock_day])
+	_Row.set_header(entry["head"], hood.t("%s, %s") % [String(c.get("name", "")), _market_day(_stock_day, hood.t("day %d") % _stock_day)])
 	if float(d.get("price", -1.0)) >= 0.0:
 		list.add_child(_Row.row(hood.t("Price"), _price(float(d["price"]))))
 	if bool(d.get("bailout", false)):
@@ -1727,12 +1896,23 @@ static func _shares_text(milli: int) -> String:
 
 
 func _open_stock(id: String) -> void:
+	if _mode == "stocks":
+		_exchange_id = ""   # opened from the market itself: back goes there
 	_stock_id = id
 	_mode = "stock"
 	_refresh(true)
 
 
+## F10.3: one exchange and its companies.
+func _open_exchange(id: String) -> void:
+	_exchange_id = id
+	_mode = "exchange"
+	_refresh(true)
+
+
 func _open_day(id: String, day: int) -> void:
+	if _mode == "stocks":
+		_exchange_id = ""   # a news row of the market itself
 	_stock_id = id
 	_stock_day = day
 	_mode = "day"
@@ -1853,3 +2033,13 @@ func _home_line() -> void:
 		var line: Variant = phone.get(&"_home_bank")
 		if line is Label:
 			(line as Label).text = text
+
+
+## ../city_date.gd: the city's date while `city_date` is on (docs/city_date.md).
+func _cdate() -> GDScript:
+	return load((get_script() as Script).resource_path.get_base_dir().get_base_dir().path_join("city_date.gd"))
+
+
+## A market day as the city's date: a market day is a game day (stocks.gd's default), counted back from today's.
+func _market_day(market_day: int, off: String) -> String:
+	return _cdate().day(int(GameState.day) - (int(_stocks.get("day", 0)) - market_day), off)

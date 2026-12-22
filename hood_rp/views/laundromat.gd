@@ -1,8 +1,8 @@
 extends Node
-## The laundromat, client side (J37, features `laundromat` and `laundromat_laundering`; docs/laundromat.md). All rights reserved, by
+## The laundromat, client side (J37, features `laundromat` and `laundromat_laundering`; docs/laundromat.md). MIT, by
 ## Rekington. The server (modules/laundromat.gd) decides everything: prices, shares, times, who may do what.
 ##
-## 1. Dirty clothes: the shared value `laundry_soil` {"<peer>": {"<slot>": 1 dirty, 2 heavily soiled, 3 blood}} tints the
+## 1. Dirty clothes: the shared value `laundry_soil` {"<peer>": {"<slot>": 1 dirty, 2 heavily soiled, 3 blood, 4 smells of the bins (no tint)}} tints the
 ##    worn body and leg pieces of every player here, and takes the tint off again when it is gone.
 ## 2. The LAUNDRY slice on the Quick menu, only inside the laundromat, and the manager's "Do my laundry": one window.
 ##    Its pages: home (your clothes, your wash), run (staff: prices, linen), back (the owner's back room).
@@ -23,7 +23,7 @@ const LOOK_EVERY := 0.5
 const POLL := 3.0
 const ASK_WAIT_MS := 4000
 const TINTS := {1: Color(0.8, 0.71, 0.58), 2: Color(0.52, 0.43, 0.33), 3: Color(0.76, 0.4, 0.36)}
-const LEVELS := ["clean", "dirty", "heavily soiled", "blood on it"]
+const LEVELS := ["clean", "dirty", "heavily soiled", "blood on it", "smells of the bins"]
 const STEPS := {"wash": "Loading the machine", "fold": "Folding", "linen_load": "Loading linen", "linen_fold": "Folding linen",
 	"agree": "Counting it out", "fetch": "Getting your bag"}
 
@@ -299,7 +299,7 @@ func _draw_home() -> void:
 	_line("Machines", hood.t("%d of %d machines running") % [int(_data.get("busy", 0)), int(_data.get("machines", 0))])
 	var clothes: Array = _data.get("clothes", [])
 	for i: int in range(clothes.size()):
-		_line("Piece%d" % i, "%s: %s" % [String(clothes[i].get("name", "?")), hood.t(String(LEVELS[clampi(int(clothes[i].get("level", 0)), 0, 3)]))])
+		_line("Piece%d" % i, "%s: %s" % [String(clothes[i].get("name", "?")), hood.t(String(LEVELS[clampi(int(clothes[i].get("level", 0)), 0, 4)]))])
 	if clothes.is_empty():
 		_line("Nothing", hood.t("Nothing to wash on you."))
 	var wash := _part("wash")

@@ -10,6 +10,9 @@ extends Node
 ##   setup      a place you lease (J71, feature lease_setups): Save setup and Load setup. The server remembers what is
 ##              placed there (lease_setup {op: "save"}) and rebuilds it from your vaults for a price (op "load"); the
 ##              screen asks lease_setup {op: "info"} and shows what was saved, the price and what your vaults are missing
+##   stored     a place you lease (step 6, feature house_list): every storage box there and how many things it holds,
+##              "Everything" on top; a tap opens one (`box`: what is in it, added up). The server reads the boxes
+##              (house_list {op: "list"}); the setup screen then also fills the boxes back (op "fill", "stop")
 ##   shops      the city's businesses by what they are (SHOP_KINDS); they can't be leased yet, and it says so
 ##   shop_list  the shops of one kind with their area; a tap marks one on your map
 ## The phone's back button steps back through these screens (loader api/phone.gd `on_back`).
@@ -17,7 +20,8 @@ extends Node
 ## Requests: `lease` / `renew` {property_id, days} and `door_lock` {property_id, locked}. The server checks
 ## everything and answers `lease_result` {ok, reason}. Days are in-game days (12 real minutes each); time left is read
 ## from the game clock the server syncs (game_state.gd `clock()`).
-## Shared tables read: `listings`, `leases`, `city_shops` (server modules/leases.gd).
+## Shared tables read: `listings`, `leases`, `city_shops` (server modules/leases.gd), `hardware_stock`
+## (modules/home_computer.gd: a home of yours says where its computer is sold).
 ##
 ## Nothing here names a property: categories come from each listing's `kind`, so new places or kinds the server
 ## lists appear without changes here. Unknown kinds get their kind as the name.
@@ -57,9 +61,16 @@ var _pid := ""                       # the place shown in "place" and "setup"
 var _shops_of := ""                  # the kind of shop shown in "shop_list"
 var _redraw_left := 0.0
 var _pay_ready_ms := 0               # Time.get_ticks_msec() when the next payment may be sent
+const HOME_PC := &"hood_rp_pc_hearth"
+const SETUP_TYPES := {"power": "Power wires", "water": "Water pipes", "network": "Network cables", "tack": "Wall tacks"}
 var _setup := {}                     # the last lease_setup_state (J71), for _setup_pid
 var _setup_pid := ""
+var _pc := {}                        # the last home_pc_state: the computers of one home
+var _pc_asked_ms := -100000
 var _setup_asked_ms := -100000
+var _house := {}                     # the last house_list_state (step 6), for its property_id
+var _house_asked_ms := -100000
+var _box := ""                       # the key of the box shown in "box"; "*" is everything
 
 
 func setup(api, net_in: Node) -> void:
@@ -83,7 +94,19 @@ func setup(api, net_in: Node) -> void:
 	net.shared_changed.connect(_on_shared_changed)
 	net.on("lease_result", _on_result)
 	net.on("lease_setup_state", _on_setup_state)
+	net.on("home_pc_state", func(data: Variant) -> void:
+		if data is Dictionary:
+			_pc = data
+			_refresh())
 	net.on("lease_setup_result", _on_setup_result)
+	net.on("house_list_state", func(data: Variant) -> void:
+		if data is Dictionary:
+			_house = (data as Dictionary).duplicate(true)
+			_refresh())
+	net.on("house_list_result", func(data: Variant) -> void:   # parts/house_list.gd shows the toast
+		if data is Dictionary:
+			_status = str((data as Dictionary).get("text", ""))
+			_refresh())
 	_add_to_search.call_deferred()   # views/phone_search.gd loads after this view
 
 
@@ -95,6 +118,10 @@ func _process(delta: float) -> void:
 	for entry: Dictionary in _pages:
 		if is_instance_valid(entry["page"]) and (entry["page"] as Control).is_visible_in_tree():
 			_fill(entry)
+			if _mode == "place" or _mode == "computer":
+				_ask_pc()
+			if ["place", "setup", "stored", "box"].has(_mode):
+				_ask_house()
 
 
 # ------------------------------------------------------------------ phone hooks
@@ -117,8 +144,10 @@ func _on_open(_page: Control, _phone) -> void:
 ## Back steps out one screen; on the first screen the phone goes back to its menu.
 func _on_back(_page: Control, _phone) -> bool:
 	match _mode:
-		"setup":
+		"setup", "computer", "stored", "keys":
 			_mode = "place"
+		"box":
+			_mode = "stored"
 		"place":
 			_mode = "places" if _kind != "" else "kinds"
 		"shop_list":
@@ -199,6 +228,14 @@ func _title() -> String:
 			return String((_listings().get(_pid, {}) as Dictionary).get("name", hood.t("Leases")))
 		"setup":
 			return hood.t("Setup")
+		"computer":
+			return hood.t("Home computer")
+		"stored":
+			return hood.t("Stored here")
+		"keys":
+			return hood.t("Keys")
+		"box":
+			return hood.t("Everything") if _box == "*" else _box
 		"shops":
 			return hood.t("Businesses")
 		"shop_list":
@@ -211,10 +248,16 @@ func _rows() -> Array:
 	if not net.active:
 		return [_Row.para(hood.t("Leases work on HOOD RP servers only."))]
 	var listings := _listings()
-	if (_mode == "place" or _mode == "setup") and not listings.has(_pid):
+	if (_mode == "place" or _mode == "setup" or _mode == "computer") and not listings.has(_pid):
 		_mode = "kinds"
 	if _mode == "setup" and not (net.is_mine(_holder(_pid)) and net.feature_on("lease_setups")):
 		_mode = "place"   # the lease ended while its setup was open
+	if _mode == "computer" and (not net.is_mine(_holder(_pid)) or _computers().is_empty()):
+		_mode = "place"
+	if (_mode == "stored" or _mode == "box") and not (listings.has(_pid) and net.is_mine(_holder(_pid)) and net.feature_on("house_list")):
+		_mode = "kinds" if not listings.has(_pid) else "place"
+	if _mode == "keys" and not (listings.has(_pid) and net.is_mine(_holder(_pid)) and _keys() != null):
+		_mode = "kinds" if not listings.has(_pid) else "place"   # M9: the lease ended while its keys were open
 	var out: Array = []
 	if _status != "":
 		out.append(_Row.para(_status, CHIP_RANGE))
@@ -225,6 +268,14 @@ func _rows() -> Array:
 			out.append_array(_fill_place(listings))
 		"setup":
 			out.append_array(_fill_setup())
+		"computer":
+			out.append_array(_fill_computer())
+		"stored":
+			out.append_array(_fill_stored())
+		"box":
+			out.append_array(_fill_box())
+		"keys":
+			out.append_array(_keys().call(&"fill_keys", _pid, _Row))
 		"shops":
 			out.append_array(_fill_shops())
 		"shop_list":
@@ -346,6 +397,11 @@ func _fill_place(listings: Dictionary) -> Array:
 		out.append(_Row.row(hood.t("Door"), _door_text(_pid)))
 		if net.feature_on("lease_setups"):
 			out.append(_Row.row(hood.t("Saved setup"), _setup_text(), CHIP_MINE, _open_setup))
+		if net.feature_on("house_list"):
+			out.append(_Row.row(hood.t("Stored here"), _house_text(), CHIP_MINE, _open_stored, hood.t("Every box and what is in it")))
+		if _keys() != null:   # M9 house keys (parts/house_keys.gd)
+			out.append(_Row.row(hood.t("Keys"), String(_keys().call(&"keys_text", _pid)), CHIP_MINE, _open_keys, hood.t("Keys out, new locks")))
+		out.append_array(_computer_row(String(row.get("kind", ""))))
 	out.append(_Row.row(hood.t("Type"), _kind_name(String(row.get("kind", "")))))
 	if String(row.get("area", "")) != "":
 		out.append(_Row.row(hood.t("Area"), String(row["area"])))
@@ -353,6 +409,71 @@ func _fill_place(listings: Dictionary) -> Array:
 	out.append(_Row.row(hood.t("Your cash"), _money(_cash())))
 	if holder == "" or mine:
 		out.append(_Row.para(hood.t("A day is 12 real minutes. Pay again to add more days, up to 28."), PhoneWindow.DIM))
+	return out
+
+
+## J56: where a home gets its computer and what it costs, at a home of yours while the server has the hardware store sell
+## one (shared `hardware_stock`, empty while the switch is off). A tap marks the store on your map.
+func _computer_row(kind: String) -> Array:
+	var stock: Variant = net.shared("hardware_stock", [])
+	if not _computers().is_empty():
+		var on := _computers().filter(func(one: Dictionary) -> bool: return bool(one.get("power", false))).size()
+		var here: Control = _Row.row(hood.t("Home computer"), hood.t("On") if on > 0 else hood.t("No power"),
+			CHIP_AFFORD if on > 0 else CHIP_SHORT, _open_computer, hood.t("Tap to see what it has"))
+		here.set_meta(&"rp_row", "home_computer")
+		return [here]
+	if kind == "garage" or not net.feature_on("home_computer") or not stock is Array or (stock as Array).is_empty():
+		return []
+	var item := ItemDB.get_item(HOME_PC) if (stock as Array).has(String(HOME_PC)) else null
+	if item == null:
+		return []
+	var shops := _shops()
+	var store := ""
+	for id: String in shops:
+		if id.begins_with("hardware"):
+			store = id
+	var row: Control = _Row.row(hood.t("Home computer"), _money(Npc.vendor_price(item, &"hardware_vendor")), CHIP_MINE,
+		_mark_shop.bind(store) if store != "" else Callable(),
+		hood.t("Hardware store, Downtown, on the Computers tab") + ("\n" + hood.t("Tap to mark it on your map") if store != "" else ""))
+	row.set_meta(&"rp_row", "home_computer")
+	return [row]
+
+
+## The computers standing in the place that shows, as the server told last.
+func _computers() -> Array:
+	return _pc.get("computers", []) if String(_pc.get("pid", "")) == _pid and _pc.get("computers") is Array else []
+
+
+func _ask_pc() -> void:
+	if Time.get_ticks_msec() - _pc_asked_ms < 2000 or not net.feature_on("home_computer") or not net.is_mine(_holder(_pid)):
+		return
+	_pc_asked_ms = Time.get_ticks_msec()
+	net.request("home_pc", {"pid": _pid})
+
+
+func _open_computer() -> void:
+	_mode = "computer"
+	_status = ""
+	_refresh()
+
+
+## The computers of this home: is each one on, its network, and what it has in it.
+func _fill_computer() -> Array:
+	var out: Array = []
+	for one: Dictionary in _computers():
+		var on := bool(one.get("power", false))
+		var word: String = hood.t("No power") if not on else (hood.t("In use") if bool(one.get("used", false)) else hood.t("On"))
+		out.append(_Row.row(String(one.get("name", "")), word, CHIP_AFFORD if on else CHIP_SHORT))
+		if not on:
+			out.append(_Row.para(hood.t("Run a wire from a splitter to the back of it."), PhoneWindow.DIM))
+		out.append(_Row.row(hood.t("Internet"), hood.t("Online") if bool(one.get("online", false)) else hood.t("Offline")))
+		if int(one.get("racks", -1)) >= 0:
+			out.append(_Row.row(hood.t("Racks it reads"), str(int(one["racks"]))))
+		out.append(_Row.row(hood.t("Memory"), hood.t("64 MB, as bought")))
+		out.append(_Row.row(hood.t("Disk"), hood.t("320 MB, as bought")))
+		out.append(_Row.row(hood.t("Expansion card"), hood.t("None")))
+		if float(one.get("boost", 0.0)) > 0.0:
+			out.append(_Row.row(hood.t("Overclock"), "%d%%" % roundi(float(one["boost"]))))
 	return out
 
 
@@ -416,6 +537,10 @@ func _fill_setup() -> Array:
 	out.append(_Row.row(hood.t("Saved"), hood.t("%d items") % int(_setup.get("items", 0))))
 	out.append(_Row.row(hood.t("In place"), str(int(_setup.get("standing", 0)))))
 	out.append(_Row.row(hood.t("In your vaults"), str(int(_setup.get("have", 0)))))
+	for row: Variant in _setup.get("types", []) if _setup.get("types") is Array else []:   # only the kinds this layout has
+		if row is Dictionary and SETUP_TYPES.has(row.get("id")):
+			var open := int(row.get("open", 0))
+			out.append(_Row.row(hood.t(SETUP_TYPES[row["id"]]), str(int(row.get("n", 0))) if open == 0 else hood.t("%d, %d to put in") % [int(row.get("n", 0)), open]))
 	var missing: Array = _setup.get("missing", []) if _setup.get("missing") is Array else []
 	var parts := PackedStringArray()
 	for row: Variant in missing:
@@ -423,8 +548,148 @@ func _fill_setup() -> Array:
 			parts.append("%dx %s" % [int(row.get("count", 0)), String(row.get("name", ""))])
 	if not parts.is_empty():
 		out.append(_Row.row(hood.t("Missing"), ", ".join(parts), CHIP_SHORT))
-	out.append(_Row.para(hood.t("Loading takes the items from your vault and stash. Nothing missing is made up."), PhoneWindow.DIM))
+	out.append(_Row.para(hood.t("Loading takes the items, wires, pipes and cables from your vault and stash. Nothing missing is made up."), PhoneWindow.DIM))
+	out.append_array(_fill_house_setup())
 	return out
+
+
+## Step 6: what the server last read of this place's boxes, {} until it answers.
+func _house_now() -> Dictionary:
+	return _house if String(_house.get("property_id", "")) == _pid else {}
+
+
+## The row on a place's page: how many things in how many boxes.
+func _house_text() -> String:
+	var house := _house_now()
+	if house.is_empty():
+		_ask_house()
+		return "..."
+	if bool(house.get("away", false)):
+		return hood.t("Not loaded")
+	var boxes: Array = house.get("boxes", []) if house.get("boxes") is Array else []
+	var all: Dictionary = house.get("all", {}) if house.get("all") is Dictionary else {}
+	return hood.t("%d things, %d boxes") % [int(all.get("count", 0)), boxes.size()]
+
+
+## Every box of the place with how many things it holds, Everything on top. A tap opens one.
+func _fill_stored() -> Array:
+	var house := _house_now()
+	if house.is_empty():
+		_ask_house()
+		return [_Row.para(hood.t("Loading..."))]
+	if bool(house.get("away", false)):
+		return [_Row.para(hood.t("Nobody is near this place, so its boxes can't be read now."))]
+	var out: Array = []
+	var all: Dictionary = house.get("all", {}) if house.get("all") is Dictionary else {}
+	out.append(_Row.row(hood.t("Everything"), hood.t("%d things") % int(all.get("count", 0)), CHIP_MINE, _open_box.bind("*")))
+	for box: Variant in house.get("boxes", []) if house.get("boxes") is Array else []:
+		if not box is Dictionary:
+			continue
+		var count := int((box as Dictionary).get("count", 0))
+		var cash := _cash_in(box)
+		var word: String = hood.t("Not opened") if bool((box as Dictionary).get("fresh", false)) else hood.t("%d things") % count
+		if cash > 0:
+			word += ", " + _money(cash)
+		out.append(_Row.row(str((box as Dictionary).get("name", "")), word, CHIP_MINE if count > 0 or cash > 0 else PhoneWindow.DIM,
+			_open_box.bind(str((box as Dictionary).get("key", "")))))
+	if out.size() == 1:
+		out.append(_Row.para(hood.t("No boxes here.")))
+	out.append(_Row.para(hood.t("Read only. To take something, walk to the box."), PhoneWindow.DIM))
+	return out
+
+
+func _cash_in(box: Variant) -> int:
+	if not box is Dictionary:
+		return 0
+	for thing: Variant in (box as Dictionary).get("things", []) if (box as Dictionary).get("things") is Array else []:
+		if thing is Dictionary and bool((thing as Dictionary).get("cash", false)):
+			return int((thing as Dictionary).get("count", 0))
+	return 0
+
+
+## One box, or Everything: each thing with how many.
+func _fill_box() -> Array:
+	var house := _house_now()
+	var shown: Dictionary = {}
+	if _box == "*":
+		shown = house.get("all", {}) if house.get("all") is Dictionary else {}
+	else:
+		for box: Variant in house.get("boxes", []) if house.get("boxes") is Array else []:
+			if box is Dictionary and str((box as Dictionary).get("key", "")) == _box:
+				shown = box
+	var out: Array = []
+	for thing: Variant in shown.get("things", []) if shown.get("things") is Array else []:
+		if not thing is Dictionary:
+			continue
+		var count := int((thing as Dictionary).get("count", 0))
+		out.append(_Row.row(str((thing as Dictionary).get("name", "")),
+			_money(count) if bool((thing as Dictionary).get("cash", false)) else "x%d" % count))
+	if out.is_empty():
+		out.append(_Row.para(hood.t("Not opened yet: the box is decided when somebody opens it.") if bool(shown.get("fresh", false)) else hood.t("Empty.")))
+	return out
+
+
+## Under the setup: what the saved boxes hold, what the vault lacks, and FILL BOXES (or STOP while it runs).
+func _fill_house_setup() -> Array:
+	if not net.feature_on("house_list"):
+		return []
+	var house := _house_now()
+	var saved: Dictionary = house.get("saved", {}) if house.get("saved") is Dictionary else {}
+	var out: Array = []
+	if saved.is_empty():
+		out.append(_Row.row(hood.t("Box contents"), hood.t("None saved")))
+		out.append(_Row.para(hood.t("Save setup also remembers what is in each box."), PhoneWindow.DIM))
+		return out
+	var running := bool(house.get("filling", false))
+	var bar: Variant = Engine.get_meta(&"hood_rp_house_list") if Engine.has_meta(&"hood_rp_house_list") else null
+	if bar is Object and is_instance_valid(bar) and (bar as Object).has_method(&"filling"):
+		running = bool((bar as Object).call(&"filling"))
+	out.append(_Row.grid([{"id": "Fill", "title": hood.t("Stop filling") if running else hood.t("Fill boxes"),
+		"press": _house_op.bind("stop" if running else "fill")}], {"columns": 1}))
+	out.append(_Row.row(hood.t("Box contents"), hood.t("%d things, %d boxes") % [int(saved.get("things", 0)), int(saved.get("boxes", 0))]))
+	out.append(_Row.row(hood.t("Boxes to fill now"), str(int(saved.get("ready", 0)))))
+	if int(saved.get("away", 0)) > 0:
+		out.append(_Row.row(hood.t("Boxes not in place"), str(int(saved["away"])), CHIP_SHORT))
+	var parts := PackedStringArray()
+	for row: Variant in saved.get("missing", []) if saved.get("missing") is Array else []:
+		if row is Dictionary:
+			parts.append("%dx %s" % [int((row as Dictionary).get("count", 0)), str((row as Dictionary).get("name", ""))])
+	if not parts.is_empty():
+		out.append(_Row.row(hood.t("Not in your vault"), ", ".join(parts), CHIP_SHORT))
+	out.append(_Row.para(hood.t("Filling takes each thing from your bank vault, box by box. Stay home while it runs."), PhoneWindow.DIM))
+	return out
+
+
+func _open_stored() -> void:
+	_mode = "stored"
+	_status = ""
+	_ask_house(true)
+	_refresh()
+
+
+func _open_box(key: String) -> void:
+	_box = key
+	_mode = "box"
+	_status = ""
+	_refresh()
+
+
+## Asks the server for this place's boxes, at most once every 2 s (it answers one in 0.8 s).
+func _ask_house(now := false) -> void:
+	if not net.feature_on("house_list") or not net.is_mine(_holder(_pid)) or _pid == "":
+		return
+	var ms := Time.get_ticks_msec()
+	if not now and ms - _house_asked_ms < 2000:
+		return
+	_house_asked_ms = ms
+	net.request("house_list", {"op": "list", "property_id": _pid})
+
+
+func _house_op(op: String) -> void:
+	_status = hood.t("One moment...")
+	if not net.request("house_list", {"op": op, "property_id": _pid}):
+		_status = hood.t("Not connected to an RP server.")
+	_refresh()
 
 
 ## The city's businesses, by what they are. The server lists them (shared `city_shops`); none can be leased yet.
@@ -469,6 +734,19 @@ func _open_place(pid: String) -> void:
 	_pid = pid
 	_setup_pid = ""
 	_mode = "place"
+	_status = ""
+	_refresh()
+	_ask_pc()
+
+
+## M9 house keys: parts/house_keys.gd while its switch is on, else null.
+func _keys() -> Object:
+	var part: Variant = Engine.get_meta(&"hood_rp_house_keys") if Engine.has_meta(&"hood_rp_house_keys") else null
+	return part if part is Object and is_instance_valid(part) and bool((part as Object).call(&"is_on")) else null
+
+
+func _open_keys() -> void:
+	_mode = "keys"
 	_status = ""
 	_refresh()
 

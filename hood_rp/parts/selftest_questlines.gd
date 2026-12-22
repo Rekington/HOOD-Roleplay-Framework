@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the KASTEL questlines and the Guide (server modules/questlines.gd, views/contacts.gd), run by
-## parts/selftest.gd. Copyright (c) 2026 Rekington. Inert for players: it only answers run_check() in a game
+## parts/selftest.gd. MIT License, Copyright (c) 2026 Rekington. Inert for players: it only answers run_check() in a game
 ## started with --hood-rp-selftest.
 ##
 ##   quest_engine    the server's own checks on scratch data (data/questline_checks.gd): every stage of every path is ticked off

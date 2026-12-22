@@ -1,6 +1,6 @@
 extends Node
 ## Steam voice for HOOD RP voice (parts/voice.gd): capture, compress and decode through the game's own GodotSteam.
-## By Rekington. All rights reserved (private test build, see LICENSE). Design: docs/research/voice_radio_admin.md, part A 1.1.
+## MIT, by Rekington. Design: docs/research/voice_radio_admin.md, part A 1.1.
 ##
 ## Every Steam call of the voice feature is in this file, made with Steam.call(&"name", ...) after Steam.has_method:
 ## a GodotSteam update that renames a method or changes its arguments then only turns voice off (listen only), it

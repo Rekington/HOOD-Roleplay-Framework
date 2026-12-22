@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the job core of the jobs rework (server modules/job_levels.gd, job_tools.gd, job_depots.gd,
-## data/job_kinds.gd), run by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Design:
+## data/job_kinds.gd), run by parts/selftest.gd. MIT, by Rekington. Design:
 ## docs/research/jobs_rework/7-build-contract.md, "B4 Job core". Same shape as parts/selftest_calls.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
@@ -27,18 +27,27 @@ extends Node
 ##   jobcore_skill_engine (J36) `job_skills_selftest`: the server's engine checks all pass (skills_curve, skills_names,
 ##                        skills_migrate, skills_sources, skills_duplicate, skills_api; skills_every_bag: each bag 4
 ##                        XP, five 20; skills_first_task: nothing finished is level 0; skills_pick_same_lock and
-##                        skills_pick_hour: a lock once a day, 10 an hour; skills_perks: the street radio at
+##                        skills_pick_hour: a lock once a day, any number an hour; skills_perks: the street radio at
 ##                        Engineering 3).
 ##   jobcore_skill_perk   `job_levels` skills: Engineering names the street radio perk, how it is earned, and `held`
 ##                        exactly from its level 3; no other skill has a perk. Scavenging's and the others' lists are empty.
+##   jobcore_skills_two   (step 5, server modules/job_levels.gd, data/job_skills.gd, data/persuade.gd; client
+##                        parts/gun_steady.gd, views/jobs_levels.gd) with `skills_two` on, `job_levels` carries Persuasion
+##                        and Gun Proficiency after the five, with job "" and a level on the curve; the Jobs app has a look
+##                        and a page text for both; the hand sway share is 1 - 0.1 x the Gun Proficiency level. With it
+##                        off: neither is sent and the sway is the game's own.
 const CHECKS := ["jobcore_titles", "jobcore_scrap_board", "jobcore_scrap_text", "jobcore_duty_opens", "jobcore_skills",
 	"jobcore_skill_engine",
-	"jobcore_skill_perk"]
+	"jobcore_skill_perk",
+	"jobcore_skills_two"]
 const SKILLS := {"engineering": ["Engineering", "scrap"], "scavenging": ["Scavenging", "trash"],
 	"lockwork": ["Lockwork", "locksmith"], "driving": ["Driving", "taxi"], "logistics": ["Logistics", "courier"]}
 const ENGINE_CHECKS := ["skills_curve", "skills_names", "skills_migrate", "skills_sources", "skills_duplicate",
 	"skills_api", "skills_every_bag", "skills_first_task", "skills_pick_same_lock", "skills_pick_hour", "skills_perks",
-	"jobs_kept_shift", "jobs_first_run", "jobs_extras", "jobs_trash_own_van"]
+	"jobs_kept_shift", "jobs_first_run", "jobs_extras", "jobs_trash_own_van",
+	"skills_gun_xp", "skills_two_sources", "skills_persuade"]
+## Step 5: the two skills no job earns (switch skills_two), sent after the five with job "".
+const SKILLS_TWO := {"persuasion": "Persuasion", "guns": "Gun Proficiency"}
 const SELFTEST_ARG := "--hood-rp-selftest="
 const TITLES := {
 	"scrap": ["Maintenance Trainee", "Maintenance Worker", "Maintenance Chief"],
@@ -91,6 +100,8 @@ func run_check(check: String) -> Dictionary:
 			return await _check_skill_perk()
 		"jobcore_skill_engine":
 			return await _check_skill_engine()
+		"jobcore_skills_two":
+			return await _check_skills_two()
 	return _fail("no job core check named " + check)
 
 
@@ -180,6 +191,9 @@ func _check_skills() -> Dictionary:
 	if curve != [0, 0, 500, 1500]:
 		return _fail("xp_for_level is %s, want [0, 0, 500, 1500]" % str(last.get("xp_for_level")), last)
 	var skills: Variant = last.get("skills")
+	if skills is Array:   # step 5: Persuasion and Gun Proficiency (skills_two) are jobcore_skills_two's
+		skills = (skills as Array).filter(func(s: Variant) -> bool:
+			return not (s is Dictionary and SKILLS_TWO.has(String((s as Dictionary).get("id", "")))))
 	if not skills is Array or (skills as Array).size() != SKILLS.size():
 		return _fail("job_levels has no list of %d skills" % SKILLS.size(), {"skills": skills})
 	var seen: Array = []
@@ -206,6 +220,9 @@ func _check_skills() -> Dictionary:
 			return _fail("the %s job row does not carry its %s skill at level %d" % [SKILLS[id][1], id, level],
 				{"row": row, "skill": sk})
 		seen.append("%s %d (%d XP)" % [sk.get("name"), level, xp])
+	var under: Array = skills.map(func(s: Dictionary) -> String: return String(s.get("job", "")))
+	if under != ["courier", "scrap", "trash", "locksmith", "taxi"]:
+		return _fail("the skills do not stand under their jobs: %s" % str(under), {"skills": skills})
 	return _pass("skills: " + ", ".join(PackedStringArray(seen)), {"skills": skills})
 
 
@@ -261,6 +278,48 @@ func _check_skill_engine() -> Dictionary:
 		if not names.has(want):
 			return _fail("the server did not run " + want, d)
 	return _pass("the server's skill checks all pass: " + ", ".join(PackedStringArray(names)), d)
+
+
+func _check_skills_two() -> Dictionary:
+	if (await _ask_levels()).is_empty():
+		return _fail("no job_levels answer with levels within %d s (is job_levels on?)" % int(WAIT))
+	var on := bool(net.feature_on("skills_two"))
+	var skills: Array = (_levels[-1] as Dictionary).get("skills") if (_levels[-1] as Dictionary).get("skills") is Array else []
+	var found := {}
+	for i in skills.size():
+		var sk: Dictionary = skills[i] if skills[i] is Dictionary else {}
+		var id := String(sk.get("id", ""))
+		if not SKILLS_TWO.has(id):
+			continue
+		if i < SKILLS.size():
+			return _fail("%s comes before the five job skills" % id, {"skills": skills})
+		var level := int(sk.get("level", -1))
+		var xp := int(sk.get("xp", -1))
+		var want := 3 if xp >= 1500 else (2 if xp >= 500 else (1 if xp > 0 else 0))
+		if String(sk.get("name", "")) != String(SKILLS_TWO[id]) or String(sk.get("job", "?")) != "" or level != want:
+			return _fail("%s is wrong: %s" % [id, sk], sk)
+		found[id] = level
+	if not on:
+		if not found.is_empty():
+			return _fail("skills_two is off but the server sent %s" % str(found.keys()), {"skills": skills})
+	elif found.size() != SKILLS_TWO.size():
+		return _fail("skills_two is on but only %s came" % str(found.keys()), {"skills": skills})
+	var jobs := _jobs_view()
+	if on and jobs != null:
+		var consts: Dictionary = (jobs.get_script() as Script).get_script_constant_map()
+		for id: String in SKILLS_TWO:
+			if not (consts.get("LOOKS", {}) as Dictionary).has(id) or not (consts.get("SKILL_HOW", {}) as Dictionary).has(id) \
+					or not (consts.get("SKILL_DOES", {}) as Dictionary).has(id):
+				return _fail("the Jobs app has no look or text for " + id, {})
+	var steady: Variant = Engine.get_meta(&"hood_rp_gun_steady") if Engine.has_meta(&"hood_rp_gun_steady") else null
+	if not steady is Object:
+		return _fail("no gun steady part (parts/gun_steady.gd)")
+	var share := float((steady as Object).call(&"factor"))
+	var share_want: float = 1.0 - 0.1 * int(found.get("guns", 0)) if on else 1.0
+	if absf(share - share_want) > 0.001:
+		return _fail("the hand sway share is %.2f, want %.2f" % [share, share_want], {"found": found})
+	return _pass(("Persuasion %d, Gun Proficiency %d, sway x%.1f" % [int(found["persuasion"]), int(found["guns"]), share])
+		if on else "skills_two is off: neither skill is sent, the game's own sway", {"found": found, "on": on})
 
 
 ## Asks the server for our levels and waits for the answer: the levels dictionary, or {} (none, or the feature off).

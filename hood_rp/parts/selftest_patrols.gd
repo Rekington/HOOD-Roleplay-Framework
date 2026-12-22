@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the Harbour Boys on patrol (J77; server modules/gang_patrols.gd, docs/gang_patrols.md), run by
-## parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Same shape as parts/selftest_harbourcalm.gd.
+## parts/selftest.gd. MIT, by Rekington. Same shape as parts/selftest_harbourcalm.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
 ## The server's checks use scratch groups and spawn nobody, so they also run while `gang_patrols` is off.

@@ -1,12 +1,13 @@
 extends Node
-## HOOD RP voice, client side (Phase 2: transport and proximity voice; server feature `voice`). By Rekington. All rights reserved (private test build, see LICENSE).
+## HOOD RP voice, client side (Phase 2: transport and proximity voice; server feature `voice`). MIT, by Rekington.
 ## Design: docs/research/voice_radio_admin.md, part A. The server (hood_rp_server modules/voice.gd) decides who hears
 ## whom; this file only captures, sends, receives and plays.
 ##
 ## Transport: our own node /root/HoodRPVoice with exactly two RPC methods, frozen, the same as the server's:
 ##   _v(p) any_peer, unreliable: client -> server. p = seq u16 | codec u8 | flags u8 | payload. Never runs here.
 ##   _h(p) authority, unreliable: server -> client, and only from peer 1. p = speaker i32 | seq u16 | codec u8 |
-##         route u8 | payload. Route bits 1 PROX, 2 RADIO, 4 CALL, 8 ECHO_TEST.
+##         route u8 | payload. Route bits 1 PROX, 2 RADIO, 4 CALL, 8 ECHO_TEST. speaker is a peer id only with PROX;
+##         radio and call audio alone carries a negative alias that names nobody (a new one per transmission and call).
 ## Control on the HOOD RP mod channel `voice` through net.gd: hello {v, enc, dec} once RP is on and the feature is
 ## on; audio is sent only after the server's hello answer says on (part A 2.4).
 ##
@@ -15,8 +16,9 @@ extends Node
 ## while views/radio.gd says the server gave us a talk channel (radio_can_talk), and those packets carry flags bit 0
 ## (FLAG_RADIO): the server then relays them on our talk channel as well as nearby. Never while a text field has
 ## focus, the phone is typing, the game window is unfocused, or the local player is dead.
-## Per speaker radio volume: views/radio.gd puts a dB value per speaker in radio_gain_db (from the channel they talk on);
-## the flat radio player of that speaker plays at it. For other parts: Engine.get_meta(&"hood_rp_voice") is this node.
+## Per speaker radio volume: views/radio.gd puts a dB value per talker alias in radio_gain_db (from the channel they talk
+## on), and the newest one under 0 for a talker who also stands near; the flat radio player of that speaker plays at it.
+## For other parts: Engine.get_meta(&"hood_rp_voice") is this node.
 ## Capture and codec: Steam voice (parts/voice_steam.gd). Without Steam voice: listen only, one log line. The Godot
 ## microphone + ADPCM fallback (part A 1.2) is a stub behind ADPCM_FALLBACK, off.
 ## Steam sends nothing during silence; we gather what it gives and send every SEND_EVERY s, at most SELF_CAP packets a
@@ -37,7 +39,7 @@ extends Node
 ## and on which route, mic_level() is our own input level (Steam's compressed voice decoded here at LEVEL_RATE only to
 ## measure it; never played), heard() lists who we heard in the last HEARD_KEEP_MS and on which routes, with their
 ## level. set_mic_test(true) records and measures without sending anything (the mic test in F5 > CONTROLS). Echoed
-## test packets count as heard (by their speaker, us), so the tester sees the HUD react; they are still never played.
+## test packets count as heard (under our own id), so the tester sees the HUD react; they are still never played.
 ##
 ## Game parts used: Net (is_online, is_server, steam_available), NetUtil.player_for_peer (core/net_util.gd), the
 ## player body's CameraPivot/Head/Mouth (player/player.gd), UIManager.local_player, AudioServer. No game patch.
@@ -108,7 +110,7 @@ var stats := {"sent": 0, "sent_bytes": 0, "self_capped": 0, "recv": 0, "recv_byt
 	"echo": 0}
 ## Set by views/radio.gd: the server gave us a radio talk channel and nothing blocks talking on it.
 var radio_can_talk := false
-## Set by views/radio.gd: speaker peer -> dB of their flat radio player (the channel's volume).
+## Set by views/radio.gd: talker alias (0: the newest) -> dB of their flat radio player (the channel's volume).
 var radio_gain_db := {}
 
 var _node: Node
@@ -216,7 +218,8 @@ func mic_level() -> float:
 	return _level
 
 
-## Who we heard lately: peer -> {at (ms), routes: {ROUTE_* bit: last ms}, level 0..1}. Includes echoed test packets.
+## Who we heard lately: speaker (a peer, or a negative alias) -> {at (ms), routes: {ROUTE_* bit: last ms}, level 0..1}.
+## Includes echoed test packets.
 func heard() -> Dictionary:
 	return _heard
 
@@ -524,10 +527,11 @@ func _on_packet(p: PackedByteArray) -> void:
 	var payload := p.slice(HEAD_IN)
 	if (route & ROUTE_ECHO_TEST) != 0:
 		stats["echo"] = int(stats["echo"]) + 1
-		_note_heard(speaker, route, 0.5)
+		_note_heard(multiplayer.get_unique_id(), route, 0.5)
 		echo_received.emit(speaker, seq, codec, route, payload)
 		return   # never played
-	if codec == CODEC_TEST or not _dec.has(codec) or _blocked.has(speaker) or speaker <= 0:
+	if codec == CODEC_TEST or not _dec.has(codec) or _blocked.has(speaker) or speaker == 0 \
+			or (speaker < 0 and (route & ROUTE_PROX) != 0):
 		return
 	if Net.has_method(&"local_id") and speaker == Net.local_id():
 		return
@@ -687,7 +691,7 @@ func _flat_playback(sp: Speaker, route: int) -> AudioStreamGeneratorPlayback:
 		sp.flat_cap = sp.flat_pb.get_frames_available() if sp.flat_pb != null else 0
 	elif sp.flat.bus != bus:
 		sp.flat.bus = bus
-	var gain: float = float(radio_gain_db.get(sp.peer, 0.0)) if bus == BUS_RADIO else 0.0
+	var gain: float = float(radio_gain_db.get(sp.peer if sp.peer < 0 else 0, 0.0)) if bus == BUS_RADIO else 0.0
 	if not is_equal_approx(sp.flat.volume_db, gain):
 		sp.flat.volume_db = gain
 	return sp.flat_pb
@@ -713,7 +717,7 @@ func _mouth_of(peer: int) -> Node3D:
 ## Metres from our camera to the speaker's body; INF when either is missing.
 func _distance_to(peer: int) -> float:
 	var body := NetUtil.player_for_peer(peer) as Node3D
-	var cam := get_viewport().get_camera_3d()
+	var cam := net.camera() as Camera3D
 	if body == null or not is_instance_valid(body) or not body.is_inside_tree() or cam == null:
 		return INF
 	return cam.global_position.distance_to(body.global_position)

@@ -16,9 +16,13 @@ extends Node
 ##   - an announcement shows as the game's own toast, as the community loader does.
 ## The admin panel and voice chat are not ported.
 ##
+## The newer dedicated server (docs/server_files.md) has the same two nodes under /root/HoodServer, and its admin node has one message more.
+## So a second pair stands there, under a plain node of that name. Which server it is nobody has to know: only one of them ever speaks.
+##
 ## Game parts used: hood.ui.toast (UIManager toasts). Removed again when hood_rp is turned off.
 
 const LOADER := ^"/root/HoodModLoader"
+const SERVER := &"HoodServer"
 const MARKER_NAME := "HoodDedicatedServer"
 const ADMIN_NAME := "HoodServerAdmin"
 ## UIManager.ToastKind.INFO and how long the community loader shows an announcement.
@@ -59,9 +63,29 @@ func _install() -> void:
 		admin.owner_part = self
 		loader.add_child(admin)
 		_added.append(admin)
+	_install_newer()
 	if not _added.is_empty():
 		hood.log_info("added stand-ins for the community loader's server nodes: %s"
 			% ", ".join(PackedStringArray(_added.map(func(n: Node) -> String: return String(n.name)))), "hood_rp")
+
+
+## The pair of the newer server, under /root/HoodServer. Never on that server itself, which has its own there.
+func _install_newer() -> void:
+	var root := get_tree().root
+	if Engine.has_meta(&"hood_server") or root.get_node_or_null(NodePath(SERVER)) != null:
+		return
+	var home := Node.new()
+	home.name = SERVER
+	var marker := MarkerStub.new()
+	marker.name = MARKER_NAME
+	marker.owner_part = self
+	home.add_child(marker)
+	var admin := NewerAdminStub.new()
+	admin.name = ADMIN_NAME
+	admin.owner_part = self
+	home.add_child(admin)
+	root.add_child(home)
+	_added.append(home)
 
 
 func _exit_tree() -> void:
@@ -128,3 +152,33 @@ class AdminStub extends Node:
 	@rpc("authority", "call_remote", "reliable")
 	func _rpc_reply(_text: String, _players: Array) -> void:
 		pass   # the F9 admin panel is not ported
+
+
+## Same RPCs as the newer server's server_admin.gd (six @rpc methods).
+class NewerAdminStub extends Node:
+	var owner_part   # the dedicated_marker part; untyped so its own methods can be called
+
+	@rpc("authority", "call_local", "reliable")
+	func _rpc_announce(text: String) -> void:
+		if is_instance_valid(owner_part):
+			owner_part._announce(text)
+
+	@rpc("any_peer", "call_remote", "reliable")
+	func _rpc_hello(_key: String) -> void:
+		pass   # sent by players to the server; never runs here
+
+	@rpc("any_peer", "call_remote", "reliable")
+	func _rpc_cmd(_line: String) -> void:
+		pass   # sent by players to the server; never runs here
+
+	@rpc("authority", "call_remote", "reliable")
+	func _rpc_panel(_group: String, _players: Array) -> void:
+		pass   # the F9 admin panel is not ported
+
+	@rpc("authority", "call_remote", "reliable")
+	func _rpc_reply(_text: String, _players: Array) -> void:
+		pass   # the F9 admin panel is not ported
+
+	@rpc("authority", "call_remote", "reliable")
+	func _rpc_key(_key: String) -> void:
+		pass   # the panel's secret key: nothing of ours keeps it

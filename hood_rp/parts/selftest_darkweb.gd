@@ -1,7 +1,7 @@
 extends Node
 ## Tester checks for the Dark web contracts starting with Lenny at the old market downstairs (server modules/darkweb.gd
 ## and modules/broker_casino.gd, features `darkweb` and `broker_casino`) and for the gun markets
-## (modules/gun_markets.gd, feature `gun_markets`), run by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE).
+## (modules/gun_markets.gd, feature `gun_markets`), run by parts/selftest.gd. MIT, by Rekington.
 ## Design: docs/darkweb.md, docs/gun_markets.md. Same shape as parts/selftest_plates.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers

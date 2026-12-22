@@ -1,6 +1,6 @@
 
 
-## HOOD RP kit (hood_rp mod.json; server hood_rp_server modules/kit.gd, client views/kit.gd, docs/kit.md). All rights reserved
+## HOOD RP kit (hood_rp mod.json; server hood_rp_server modules/kit.gd, client views/kit.gd, docs/kit.md). MIT
 ## License, Copyright (c) 2026 Rekington. Civilian mode: illegal gear rides in the pockets but is stowed. The server
 ## (and, for your own player, your client) puts meta hood_rp_stow {"<slot>": "<item id>"} on the player; with none
 ## set (no RP server, kitted, nothing illegal) every helper gives the game's own answer.

@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for credit and loans (J52; server modules/credit.gd, docs/credit.md, screens and windows in views/credit.gd),
-## run by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE).
+## run by parts/selftest.gd. MIT, by Rekington.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
 ## Nothing is lent or paid: the rules run on scratch books, the windows and screens on made-up answers.

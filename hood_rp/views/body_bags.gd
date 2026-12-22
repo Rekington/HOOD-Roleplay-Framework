@@ -1,5 +1,5 @@
 extends Node
-## Body bags, client side (server: hood_rp_server modules/body_bags.gd, docs/body_bags.md). By Rekington. All rights reserved (private test build, see LICENSE).
+## Body bags, client side (server: hood_rp_server modules/body_bags.gd, docs/body_bags.md). MIT, by Rekington.
 ## Asks only; the server checks the duty, the distance and the body.
 ##
 ## - INTERACT on the Z ring at a dead NPC body (no player in front) while the server says we may bag
@@ -57,7 +57,7 @@ func _body_in_front() -> Node:
 	var me = UIManager.local_player
 	if me == null or not is_instance_valid(me) or not me is Node3D:
 		return null
-	var cam := get_viewport().get_camera_3d()
+	var cam := net.camera() as Camera3D
 	var from: Vector3 = cam.global_position if cam != null else (me as Node3D).global_position
 	var look: Vector3 = -cam.global_transform.basis.z if cam != null else -(me as Node3D).global_transform.basis.z
 	var best: Node = null

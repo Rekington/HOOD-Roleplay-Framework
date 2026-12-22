@@ -1,5 +1,5 @@
 extends Node
-## Car Pimp's garage window (J44; server hood_rp_server/modules/car_garage.gd, docs/car_tunes.md "The garage"). All rights reserved, by
+## Car Pimp's garage window (J44; server hood_rp_server/modules/car_garage.gd, docs/car_tunes.md "The garage"). MIT, by
 ## Rekington. No NPC and no new key: near a Car Pimp bay the Quick menu ring (hold Z) has a GARAGE slice.
 ## - A player mechanic picks a row and a tier for the car beside them and sends the owner an offer.
 ## - The owner gets the offer on screen with its price: ACCEPT or NO. Closing the window is a no. While another window
@@ -317,8 +317,8 @@ func _refresh() -> void:
 
 
 func _draw_offer() -> void:
-	_box.add_child(_named("OfferTitle", hood.ui.title("%s %s" % [String(_offer.get("tier", "")),
-		String(_offer.get("slot", ""))])))
+	_box.add_child(_named("OfferTitle", hood.ui.title(("%s %s" % [String(_offer.get("tier", "")),
+		String(_offer.get("slot", ""))]).strip_edges())))
 	var by := String(_offer.get("by", ""))
 	var car := String(_offer.get("car", "Car"))
 	_box.add_child(_named("OfferCar", _line(hood.t("%s, fitted by %s") % [car, by] if by != ""

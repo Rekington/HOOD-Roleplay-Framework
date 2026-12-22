@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for roulette (J59; server modules/roulette.gd, docs/roulette.md, views/roulette.gd), run by
-## parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Same shape as parts/selftest_casinotables.gd.
+## parts/selftest.gd. MIT, by Rekington. Same shape as parts/selftest_casinotables.gd.
 ##
 ## Inert for players: it only listens and answers when the game was started with --hood-rp-selftest. Skips while
 ## `roulette` is off.

@@ -1,5 +1,5 @@
 extends Node
-## Pawn box window (J8, "wholesale rid of"; server hood_rp_server/modules/pawn_box.gd, docs/pawn_box.md). All rights reserved, by
+## Pawn box window (J8, "wholesale rid of"; server hood_rp_server/modules/pawn_box.gd, docs/pawn_box.md). MIT, by
 ## Rekington. Same layout as views/vault_window.gd: the box's 9 slots on top, the player's pockets under it.
 ## No key opens it: E on the pawnbroker, "Leave things for you to sell"; the server sends pawn_box_contents with
 ## `open: true`. Walking away from the counter closes it (the server sends {closed}).

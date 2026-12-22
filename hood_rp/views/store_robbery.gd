@@ -1,6 +1,6 @@
 extends Node
 ## Store robbery, client side (J68, feature `store_robbery`; server: hood_rp_server modules/store_robbery.gd;
-## docs/store_robbery.md). By Rekington. All rights reserved (private test build, see LICENSE). Shows and asks only: the server checks the gun, the aim, the distance and
+## docs/store_robbery.md). MIT, by Rekington. Shows and asks only: the server checks the gun, the aim, the distance and
 ## every rule, and runs the robbery.
 ##
 ## - Aim a drawn gun (the game's aim, right mouse, held or toggled) at a shopkeeper and press the game's interact key

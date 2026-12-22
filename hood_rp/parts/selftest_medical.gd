@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for medical records, treatment and the EMS call history (J50; server modules/medical.gd, client
-## parts/medical.gd), run by parts/selftest.gd through has_check and run_check (prefix medical_). By Rekington. All rights reserved (private test build, see LICENSE).
+## parts/medical.gd), run by parts/selftest.gd through has_check and run_check (prefix medical_). MIT, by Rekington.
 ## Docs: docs/medical.md.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check(). The
@@ -221,6 +221,7 @@ func _check_staff() -> Dictionary:
 	var was := [view.get(&"role"), view.get(&"ops"), view.get(&"_medical"), view.get(&"page")]
 	view.set(&"role", "mod")
 	view.set(&"ops", ["announce", "ems_calls"])
+	view.set(&"held", true)
 	hood.ui.open(ADMIN_WINDOW)
 	await _wait(0.5)
 	view.set(&"role", "mod")
@@ -252,6 +253,7 @@ func _check_staff() -> Dictionary:
 	view.set(&"_medical", was[2])
 	view.set(&"page", was[3])
 	hood.ui.close(ADMIN_WINDOW)
+	view.set(&"held", false)
 	return _done(bad, "the EMS calls show in the F9 panel")
 
 

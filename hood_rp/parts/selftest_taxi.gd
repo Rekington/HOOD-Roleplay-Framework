@@ -1,7 +1,7 @@
 extends Node
 ## Tester checks for player taxis (server modules/taxi.gd, docs/taxi.md "Listings, price levels and free rides"),
 ## run by parts/selftest.gd through its has_check and run_check (prefix cabbie_; taxi_ was taken by an older check).
-## By Rekington. All rights reserved (private test build, see LICENSE). Same shape as parts/selftest_trash.gd.
+## MIT, by Rekington. Same shape as parts/selftest_trash.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check(). Nothing here changes the world: a refused request changes nothing, and anything that did go through
@@ -30,7 +30,9 @@ extends Node
 ##   cabbie_own_box             the tick box "use my own vehicle": taxi_state own {on, can, why, line}; under Cabbie
 ##                              level 2 a tick is refused with the reason, from level 2 it is kept, then put back.
 ##   cabbie_own_rule            the server's own scratch checks of the rule at Cabbie levels 1, 2 and 3, of the kept
-##                              tick and of the vans (taxi_selftest -> taxi_selftest_result).
+##                              tick and of the vans (taxi_selftest -> taxi_selftest_result); pair_hour: the city's
+##                              limit per caller and driver lasts a real hour, also over a restart; local_riders:
+##                              a fare who lives here has a reason for the ride (local_fares).
 ##   cabbie_driver_list         the caller's list: rows have peer, name, level, price, metres, busy; never ourselves;
 ##                              drivers (free) = the rows that are not busy.
 ##   cabbie_direct_call_refused a call to a named driver who isn't listed (our own peer) is refused with "isn't taking
@@ -54,7 +56,7 @@ const GAP := 0.6                      # between requests (the server takes one o
 const WAIT := 8.0
 const DEFAULT_PRICE_MULT := [1.0, 1.5, 2.0]
 const NEW_PLAYER_SECONDS := 2.0 * 3600.0   # taxi.gd DUTY_DEFAULTS new_player_hours
-const OWN_RESULTS := ["own_level_1", "own_level_2", "own_level_3", "own_kept", "own_vans"]   # taxi.gd run_selftest
+const OWN_RESULTS := ["own_level_1", "own_level_2", "own_level_3", "own_kept", "own_vans", "pair_hour", "local_riders"]   # taxi.gd run_selftest
 const STATE_KEYS := ["on", "drivers", "duty", "duty_why", "own", "price", "max_price", "price_mult",
 	"free_rides", "away_left", "list", "duty_job", "call", "ride", "offers"]
 const ROW_KEYS := ["peer", "name", "level", "price", "metres", "busy"]

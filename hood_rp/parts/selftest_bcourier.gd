@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for couriers for businesses (J21) and the firms' headquarters (J26; server modules/business_couriers.gd and
-## firm_hqs.gd, docs/business_couriers.md), run by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE).
+## firm_hqs.gd, docs/business_couriers.md), run by parts/selftest.gd. MIT, by Rekington.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
 ## Nothing is asked for, taken or paid: the rules run on scratch deliveries, the screens on made-up answers.
@@ -18,7 +18,7 @@ extends Node
 ## Uses the walking helpers of parts/selftest_phone_economy.gd (_open_app, _look, _phone, _layout, _bank).
 
 const CHECKS := ["bcour_engine", "bcour_refused", "bcour_page", "bcour_deal", "firm_engine", "firm_depots"]
-const ENGINE_CHECKS := {"bcour_engine": ["courier_paid", "courier_stops", "courier_unpaid", "courier_clock", "courier_numbers", "courier_books"],
+const ENGINE_CHECKS := {"bcour_engine": ["courier_paid", "courier_stops", "courier_unpaid", "courier_clock", "courier_numbers", "courier_books", "courier_bond", "city_pool"],
 	"firm_engine": ["firm_buildings", "firm_bays", "firm_switch"]}
 const FEATURE := "business_couriers"
 const FIRMS := "firm_hqs"
@@ -302,13 +302,14 @@ func _state(more: Dictionary) -> Dictionary:
 func _jobs(n: int) -> Array:
 	var out: Array = []
 	for i in n:
-		out.append({"id": "r%d" % i, "title": "960 x " + LONG, "boxes": 16, "from": LONG if i % 2 == 0 else "Other shop", "to": LONG, "pay": BIG, "minutes": 240})
+		out.append({"id": "r%d" % i, "title": "960 x " + LONG, "boxes": 16, "from": LONG if i % 2 == 0 else "Other shop", "to": LONG, "pay": BIG, "minutes": 240,
+			"bond": 4800 if i % 3 != 0 else 0, "bond_why": "The bond is $4800, your bank has $120." if i % 3 == 2 else ""})
 	return out
 
 
 func _run(here: bool) -> Dictionary:
 	return {"id": "r1", "title": "960 x " + LONG, "from": LONG, "to": LONG, "from_at": [0, 0, 0], "to_at": [9, 0, 9], "pay": BIG, "units": 960,
-		"done": 60, "out": 60, "boxes_left": 14, "minutes": 240, "here": here}
+		"done": 60, "out": 60, "boxes_left": 14, "minutes": 240, "here": here, "bond": 4800, "depot": here, "counter": not here}
 
 
 func _post(state: String) -> Dictionary:

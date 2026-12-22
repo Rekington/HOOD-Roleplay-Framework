@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the KASTEL Network's guide and starter quest (server modules/kastel_guide.gd, views/contacts.gd),
-## run by parts/selftest.gd. Copyright (c) 2026 Rekington. Inert for players: it only answers run_check()
+## run by parts/selftest.gd. MIT License, Copyright (c) 2026 Rekington. Inert for players: it only answers run_check()
 ## in a game started with --hood-rp-selftest. Needs a phone in hand (the call_ checks take the free first one).
 ##
 ##   guide_engine   the server's own checks on scratch data: the sums come to $1,000, an account is never paid more,

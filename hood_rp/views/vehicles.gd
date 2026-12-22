@@ -19,6 +19,8 @@ extends Node
 ##   car       one of your cars: where it is and what to do (the attendant, Pay and get it back, Move it), its doors,
 ##             the stolen report, and buttons to its upgrades, plates and keys
 ##   upgrades  what is fitted, read only
+##   gadgets   what changed with remote locks and trackers (parts/car_gadgets.gd news_rows), told once: home has a row
+##             for it while the state says `gadget_news`
 ##   nearby    officer on duty: player-owned cars around you; Ticket, the time left (tap: the server refuses with the
 ##             time), or Impound once it ran out; a car whose owner is away shows how long until it is put away (a
 ##             ticketed one is towed to the pound then)
@@ -290,6 +292,8 @@ func _title() -> String:
 			return hood.t("Upgrades")
 		"nearby":
 			return hood.t("Parked cars")
+		"gadgets":
+			return hood.t("New at Car Pimp")
 	if _mode.begins_with("keys") and _plates_view() != null:
 		return String(_plates_view().call(&"car_title", _mode))
 	return hood.t("Vehicles")
@@ -320,6 +324,9 @@ func _rows(page: Control) -> Array:
 			out.append_array(_upgrade_rows(_my_car(_node)))
 		"nearby":
 			out.append_array(_nearby_rows())
+		"gadgets":
+			if _gadgets() != null:
+				out.append_array(_gadgets().call(&"news_rows"))
 		_:
 			if _mode.begins_with("keys") and _plates_view() != null:   # car keys screens (views/plates.gd)
 				out.append_array(_plates_view().call(&"car_screen", page, _mode))
@@ -332,6 +339,9 @@ func _home_rows() -> Array:
 	var out: Array = []
 	if bool(_state.get("officer", false)):
 		out.append(_Row.row(hood.t("Parked cars nearby"), str(_nearby().size()), WHITE, _go.bind("nearby", "")))
+	if bool(_state.get("gadget_news", false)) and _gadgets() != null:
+		out.append(_Row.row(hood.t("New at Car Pimp"), hood.t("Read"), YELLOW, _read_news,
+			hood.t("Remote locks and trackers")))
 	var plates := _plates_view()
 	if plates != null:   # a car of yours you saw is gone, to report
 		out.append_array(plates.call(&"stolen_rows"))
@@ -409,6 +419,8 @@ func _car_rows(car: Dictionary) -> Array:
 	if plates != null:   # its doors, plates and spare keys (views/plates.gd)
 		out.append_array(plates.call(&"door_rows", _node))
 		buttons.append_array(plates.call(&"car_buttons", _node))
+	if _gadgets() != null:   # its tracker, with Show on map (parts/car_gadgets.gd)
+		out.append_array(_gadgets().call(&"car_rows", car))
 	var fitted := _upgrades(car).size()
 	buttons.append({"id": "Upgrades", "title": hood.t("Upgrades"), "press": _go.bind("upgrades", _node),
 		"parts": [[str(fitted) if fitted > 0 else hood.t("Stock"), WHITE if fitted > 0 else PhoneWindow.DIM]]})
@@ -553,6 +565,9 @@ func _where_line(car: Dictionary) -> String:
 			if left <= 0:
 				return hood.t("Ticket ran out: it can be impounded (%s fee)") % _money(int(_state.get("fee", 0)))
 			return hood.t("Ticket: move it within %s") % _clock(left)
+	var live := String(_gadgets().call(&"live_area", String(car.get("node", "")))) if _gadgets() != null else ""
+	if live != "":   # it has a tracker
+		return hood.t("Live in %s") % live
 	var place := String(car.get("place", ""))
 	if place == "" or bool(car.get("driven", false)):
 		return hood.t("Out in the city")
@@ -610,6 +625,17 @@ func _send(op: String, node: String) -> void:
 func _plates_view() -> Object:
 	var v: Object = Engine.get_meta(&"hood_rp_plates") if Engine.has_meta(&"hood_rp_plates") else null
 	return v if v != null and is_instance_valid(v) else null
+
+
+## parts/car_gadgets.gd (remote locks and trackers), or null when it isn't loaded.
+func _gadgets() -> Object:
+	var v: Object = Engine.get_meta(&"hood_rp_car_gadgets") if Engine.has_meta(&"hood_rp_car_gadgets") else null
+	return v if v != null and is_instance_valid(v) else null
+
+
+func _read_news() -> void:
+	_gadgets().call(&"read_news")
+	_go("gadgets", "")
 
 
 func _my_car(node: String) -> Dictionary:

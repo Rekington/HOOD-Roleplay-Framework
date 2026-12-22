@@ -1,5 +1,5 @@
 extends Node
-## Writing to The Brookhatten Herald (J57): a letter, a statement or a paid advert. Copyright (c) 2026
+## Writing to The Brookhatten Herald (J57): a letter, a statement or a paid advert. MIT License, Copyright (c) 2026
 ## Rekington. Server: hood_rp_server modules/newspaper.gd and data/herald_desk.gd. Docs: docs/newspaper.md.
 ##
 ## No key opens it: at a shopkeeper who sells the paper, "More from the Herald", "Write to the Herald". The server sends
@@ -175,6 +175,11 @@ func _draw_kinds() -> void:
 		if LABELS.has(id):
 			_box.add_child(_named("DeskKind_" + id, hood.ui.button("%s  %s" % [hood.t(String(LABELS[id])),
 				_price((row as Dictionary))], _go.bind(id))))
+		elif id == "smallad" and Engine.has_meta(&"hood_rp_herald_smallads"):   # herald_smallads: the composer
+			_box.add_child(_named("DeskKind_smallad", hood.ui.button("%s  %s" % [hood.t("SMALL AD"), _price((row as Dictionary))],
+				func() -> void:
+					hood.ui.close(WINDOW)
+					Engine.get_meta(&"hood_rp_herald_smallads").open_compose())))
 	_box.add_child(hood.ui.rule())
 	_box.add_child(_named("DeskClose", hood.ui.button("CLOSE", func() -> void: hood.ui.close(WINDOW))))
 

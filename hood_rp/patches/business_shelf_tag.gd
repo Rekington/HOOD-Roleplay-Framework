@@ -1,5 +1,5 @@
 ## HOOD RP (hood_rp mod.json, store_shelf.gd unpaid_tag; it runs on the server too): the game gives away everything in a shop
-## "the crew" bought. On RP a shop belongs to one player and everybody pays, the owner too. By Rekington. All rights reserved (private test build, see LICENSE).
+## "the crew" bought. On RP a shop belongs to one player and everybody pays, the owner too. MIT, by Rekington.
 if business != &"" and Stores.owned(business):
 	if Engine.get_main_loop().root.get_node_or_null(^"/root/HoodRP") != null:
 		return String(business)

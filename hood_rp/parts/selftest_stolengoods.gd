@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for stolen goods at the pawn shop (J49; server modules/stolen_goods.gd, docs/stolen_goods.md), run by
-## parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Same shape as parts/selftest_pawnbox.gd. No window of its own, so no window
+## parts/selftest.gd. MIT, by Rekington. Same shape as parts/selftest_pawnbox.gd. No window of its own, so no window
 ## checks: the pawnbroker answers in the game's talk sheet.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
@@ -8,14 +8,14 @@ extends Node
 ##
 ## Checks (both read one stolen_goods_selftest answer; scratch data on the server, no sale and no police call):
 ##   stolen_engine   the three answers, the cooldown, no reroll, one call, the owner, one mark per theft, the record
-##                   after a restart, the safe, worn pieces
+##                   after a restart, the safe, worn pieces, what the counter and the Market never buy
 ##   stolen_mark     the mark in real pockets: the patch is live, stacks, splits, storage, a save and a load
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
 const CHECKS := {
 	"stolen_engine": ["stolen_three_answers", "stolen_cooldown", "stolen_no_reroll", "stolen_one_call", "stolen_owner",
-		"stolen_one_theft", "stolen_record_restart", "stolen_safe", "stolen_worn"],
+		"stolen_one_theft", "stolen_record_restart", "stolen_safe", "stolen_worn", "stolen_counter", "stolen_market_refused"],
 	"stolen_mark": ["stolen_key_patch", "stolen_stacks", "stolen_split", "stolen_storage", "stolen_save"]}
 const FEATURE := "stolen_goods"
 const SELFTEST_ARG := "--hood-rp-selftest="

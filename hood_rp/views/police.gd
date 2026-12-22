@@ -6,15 +6,15 @@ extends Node
 ## Every screen is data: screen() gives {title, status, rows} for the open `_mode`, draw() puts the rows on the kit, and
 ## _fill draws again only when something in it changed. Screens (`_mode`):
 ##   home     the duty button, calls for service (a hook of views/stats.gd), Reports (Ticket, Arrest, Search, Incident
-##            log), Lookups (Plate lookup, People and records, Warrants, Missing radios, Bank leads), Department (one
+##            log), Lookups (Plate lookup, People and records, Warrants, Missing radios), Department (one
 ##            button per category, DRILL_SECTIONS), Your own (My tickets, My record, Join), and at the bottom the
 ##            Station: the police car, the gear and the bank on the map. home_plan() is the same as data. A player who
 ##            is not an officer sees only Your own.
 ##   section  one category's page (_section_id: dispatch, bodycam, jobs, career, record or a hook id). Back: home
 ##   desk_kind, desk_who  a dispatcher (Sergeant and up, dispatch mode on) sends officers to a caller: what it is, then who
 ##   join     how long you sign up for, then the button
-##   warrants, radios, bank_leads  the lookups' lists; a list over LIST_MAX opens by category first (_grouped, `_group`).
-##            radios has Kill on each (op radio_kill) and New radio frequency with a second tap to confirm (radio_freq)
+##   warrants, radios  the lookups' lists; a list over LIST_MAX opens by category first (_grouped, `_group`).
+##            radios has Kill on each (op radio_kill), Report my radio (radio_lost) and New radio frequency with a second tap to confirm (radio_freq)
 ##   ticket, arrest, search, incident  players near the officer; pick one. ticket goes on to offence, then fine. search
 ##            needs cause (the server says) and opens found; incident goes on to incident_text (type it, Log it)
 ##   found    what the search turned up: Seize on each (op seize {search, row}). Nothing is taken unless the officer taps
@@ -135,6 +135,7 @@ const CHIP_BAD := Color(0.86, 0.33, 0.30)
 const CHIP_YELLOW := Color(0.98, 0.80, 0.16)
 const CHIP_WHITE := Color(0.93, 0.92, 0.86)
 const FREQ_CONFIRM_MS := 6000
+const LIST_WAIT_MS := 5000   # after that long without an answer a list says Information unavailable
 ## The home screen's sections, in order: [id]. Other views add theirs with add_section (below).
 const SECTIONS := [["report"], ["database"], ["dispatch"], ["jobs"], ["bodycam"], ["career"], ["ems"]]
 ## The id of the Services app's "Calls for service" section (views/stats.gd calls add_section with it).
@@ -166,7 +167,7 @@ var _nearby: Array = []              # last police_nearby players
 var _ranges := {"ticket_range": 5.0, "arrest_range": 3.0}   # metres, from police_nearby
 var _mode := "home"
 var _target := {}                    # the player picked for a ticket or arrest
-var _found := {}                     # the last police_search: {id, kind, who, rows: [{row, item, name, count, where, why, kind, seized}], left}
+var _found := {}                     # the last police_search: {id, kind, who, rows: [{row, item, name, count, where, why, kind, seized, serial (guns)}], left}
 var _offence := {}                   # the offence picked
 var _status := ""
 var _restricted := false
@@ -191,9 +192,10 @@ var _nearby_left := 0.0
 var _redraw_left := 0.0
 var _hooks: Array = []                # add_section: {id, title, rows_fn, after}
 var _warrant_rows: Array = []         # last police_warrants rows
-var _radio_rows: Array = []           # last police_radios rows (stolen radios)
+var _list_ms := -1                    # when the warrants or radios on show were asked for, -1 = answered
+var _list_why := ""                   # why the server gave no list
+var _radio_rows: Array = []           # last police_radios rows (radios reported lost)
 var _freq_armed_ms := -100000         # the first tap on New radio frequency (the second within FREQ_CONFIRM_MS sends it)
-var _lead_rows: Array = []            # last police_bank_leads rows
 var _incident_target := {}            # the player picked for an incident log ({} = nobody)
 var _incident_text := ""
 var _bodycam_key := ""                # the bodycam incident open on the "bodycam" page (_fine_key)
@@ -244,7 +246,6 @@ func setup(api, net_in: Node) -> void:
 	net.on("police_roster", _on_roster)
 	net.on("police_warrants", _on_warrants)
 	net.on("police_radios", _on_radios)
-	net.on("police_bank_leads", _on_bank_leads)
 
 
 func _process(delta: float) -> void:
@@ -300,7 +301,7 @@ func _on_back(_page: Control, _phone) -> bool:
 		"offence":
 			_go_nearby("ticket")
 			return true
-		"ticket", "arrest", "search", "mine", "warrants", "radios", "bank_leads", "incident", "found", "section", "join":
+		"ticket", "arrest", "search", "mine", "warrants", "radios", "incident", "found", "section", "join":
 			_mode = "home"
 		"desk_who":
 			_mode = "desk_kind"
@@ -428,7 +429,7 @@ func _on_state(data: Variant) -> void:
 		_device_hold = _device_locked   # a check is coming: switch apps at its flip step, not now
 		_await_until = Time.get_ticks_msec() + int(AWAIT_CHECK * 1000.0)
 	var officer_only: bool = _mode in ["ticket", "offence", "fine", "arrest", "search", "found", "ranks", "roster",
-			"promote", "promos", "promo", "teams", "team", "team_pick", "warrants", "radios", "bank_leads", "incident", "incident_text",
+			"promote", "promos", "promo", "teams", "team", "team_pick", "warrants", "radios", "incident", "incident_text",
 			"incident_logs", "jobs_done", "bodycam", "desk_kind", "desk_who"] or _mode.begins_with("ems") or _mode.begins_with("orders") or _mode.begins_with("invest") \
 			or (_mode == "section" and _section_id != "record")
 	if not bool(_state.get("officer", false)) and officer_only:
@@ -491,6 +492,10 @@ func _on_result(data: Variant) -> void:
 	_status = String((data as Dictionary).get("reason", ""))
 	if _status != "":
 		_toast(_status, 1 if bool((data as Dictionary).get("ok", false)) else 2)
+		if _list_ms >= 0 and ["warrants", "radios"].has(_mode) and not bool((data as Dictionary).get("ok", false)):
+			_list_why = _status   # stays in place of the list
+			_list_ms = -1
+			_status = ""
 	_refresh()
 
 
@@ -910,8 +915,6 @@ func screen() -> Dictionary:
 			return _warrants_page()
 		"radios":
 			return _radios_page()
-		"bank_leads":
-			return _leads_page()
 		"incident_text":
 			return _incident_text_page()
 		"incident_logs":
@@ -1097,11 +1100,12 @@ func _home_line() -> String:
 ##   after     the id of the section it follows (one of SECTIONS or another hook); "" puts it after the last section,
 ##             and the calls for service right under the duty button: someone is waiting.
 ## The section draws on duty and off duty alike: rows_fn decides what an officer off duty sees.
-func add_section(id: String, title: String, rows_fn: Callable, after: String = "") -> bool:
+##   public    also shown to a player who is not an officer, above Your own (F12.3: the service record)
+func add_section(id: String, title: String, rows_fn: Callable, after: String = "", public: bool = false) -> bool:
 	if id == "" or not rows_fn.is_valid() or SECTIONS.any(func(s: Array) -> bool: return s[0] == id):
 		return false
 	remove_section(id)
-	_hooks.append({"id": id, "title": _sentence(title), "rows_fn": rows_fn, "after": after})
+	_hooks.append({"id": id, "title": _sentence(title), "rows_fn": rows_fn, "after": after, "public": public})
 	_refresh()
 	return true
 
@@ -1148,6 +1152,17 @@ func home_plan() -> Array:
 				out.append({"id": id, "title": "", "drill": true, "rows": [_category_row(section)]})
 			else:
 				out.append(section)
+	if not officer:   # public sections for everybody else (F12.3)
+		for h: Dictionary in _hooks:
+			if not bool(h.get("public", false)):
+				continue
+			var shown := _section(String(h["id"]))
+			if shown.is_empty() or (shown["rows"] as Array).is_empty():
+				continue
+			if _drills(String(h["id"]), shown["rows"]):
+				out.append({"id": shown["id"], "title": "", "drill": true, "rows": [_category_row(shown)]})
+			else:
+				out.append(shown)
 	out.append({"id": "mine", "title": "Your own", "grid": true, "rows": _own_rows()})
 	if officer:
 		out.append({"id": "station", "title": "Station", "rows": _station_rows()})
@@ -1318,7 +1333,6 @@ func _database_rows() -> Array:
 		out.append(_with_id(_row(hood.t("Investigations"), "", PhoneWindow.FG, Callable(_invest_view(), &"open")), "Investigations"))
 	out.append(_with_id(_row(hood.t("Warrants"), "", PhoneWindow.FG, _open_warrants), "Warrants"))
 	out.append(_with_id(_row(hood.t("Missing radios"), "", PhoneWindow.FG, _open_radios), "Radios"))
-	out.append(_with_id(_row(hood.t("Bank leads"), "", PhoneWindow.FG, _open_bank_leads), "Leads"))
 	return out
 
 
@@ -1842,9 +1856,6 @@ func _nearby_page() -> Dictionary:
 		var colour := PhoneWindow.DIM
 		if bool(p.get("jailed", false)):
 			value = hood.t("Jailed")
-		elif bool(p.get("caught", false)):
-			value = hood.t("Caught")
-			colour = CHIP_BAD
 		elif int(p.get("warrants", 0)) > 0:
 			value = hood.t("Warrant")
 			colour = CHIP_BAD
@@ -1871,6 +1882,8 @@ func _found_page() -> Dictionary:
 		var n := int(r.get("count", 1))
 		var title := String(r.get("name", "?")) if n == 1 else "%d %s" % [n, String(r.get("name", "?"))]
 		var line := "%s, %s" % [hood.t(String(r.get("where", ""))), hood.t(String(r.get("why", "")))]
+		if r.get("serial") is String and String(r["serial"]) != "":
+			line += ", " + hood.t(String(r["serial"]))   # M13: a gun's serial, as the server reads it
 		if bool(r.get("seized", false)):
 			rows.append(_row(title, hood.t("Seized"), PhoneWindow.DIM, Callable(), line))
 		elif not bool(r.get("can_seize", true)):   # legal kit: shown, never taken
@@ -1927,7 +1940,27 @@ func _mine_page() -> Dictionary:
 
 # ------------------------------------------------------------------ lookups
 
+func _ask_list() -> void:
+	_list_ms = Time.get_ticks_msec()
+	_list_why = ""
+
+
+func _list_answered() -> void:
+	_list_ms = -1
+	_list_why = ""
+
+
+## What an empty list says: "none" (`empty`) only after the server's answer.
+func _list_words(empty: String) -> String:
+	if _list_why != "":
+		return hood.t(_list_why)
+	if _list_ms < 0:
+		return hood.t(empty)
+	return hood.t("Asking...") if Time.get_ticks_msec() - _list_ms < LIST_WAIT_MS else hood.t("Information unavailable.")
+
+
 func _open_warrants() -> void:
+	_ask_list()
 	_warrant_rows = []
 	net.request("police", {"op": "warrants"})
 	_show("warrants")
@@ -1936,6 +1969,7 @@ func _open_warrants() -> void:
 func _on_warrants(data: Variant) -> void:
 	if data is Dictionary and (data as Dictionary).get("rows") is Array:
 		_warrant_rows = data["rows"]
+		_list_answered()
 		_refresh()
 
 
@@ -1951,10 +1985,11 @@ func _warrants_page() -> Dictionary:
 			r["detail"] = hood.t(String(w.get("offence", ""))) + (hood.t(", in the city now") if online else "")
 		r["group"] = hood.t("In the city now") if online else hood.t("Not in the city")
 		rows.append(r)
-	return _page(_group if _group != "" else "Warrants", _grouped(rows) if not rows.is_empty() else [_para(hood.t("No open warrants."))])
+	return _page(_group if _group != "" else "Warrants", _grouped(rows) if not rows.is_empty() else [_para(_list_words("No open warrants."))])
 
 
 func _open_radios() -> void:
+	_ask_list()
 	_radio_rows = []
 	_freq_armed_ms = -100000
 	net.request("police", {"op": "radios"})
@@ -1964,23 +1999,25 @@ func _open_radios() -> void:
 func _on_radios(data: Variant) -> void:
 	if data is Dictionary and (data as Dictionary).get("rows") is Array:
 		_radio_rows = data["rows"]
+		_list_answered()
 		_refresh()
 
 
 func _radios_page() -> Dictionary:
 	var armed := Time.get_ticks_msec() - _freq_armed_ms < FREQ_CONFIRM_MS
 	var out: Array = [_row(hood.t("New radio frequency"), hood.t("Sure?") if armed else "", CHIP_BAD, _new_frequency,
-		hood.t("Tap again to confirm") if armed else hood.t("Cuts off all lost police radios"))]
+		hood.t("Tap again to confirm") if armed else hood.t("Cuts off all lost police radios")),
+		_row(hood.t("Report my radio"), "", PhoneWindow.FG, _report_radio, hood.t("Lost or robbed"))]
 	if _radio_rows.is_empty():
-		out.append(_para(hood.t("No radio is missing.")))
+		out.append(_para(_list_words("No radio is reported.")))
 		return _page("Missing radios", out)
-	out.append(_para(hood.t("They can hear us. Kill one, or change the frequency."), PhoneWindow.DIM))
+	out.append(_para(hood.t("Someone may listen in. Kill one, or change the frequency."), PhoneWindow.DIM))
 	var rows: Array = []
 	for r: Dictionary in _radio_rows:
 		var serial := int(r.get("serial", 0))
 		var ems := String(r.get("kind", "")) == "ems"
 		var title: String = hood.t("EMS radio #%d") if ems else hood.t("Police radio #%d")
-		var line: String = hood.t("Issued to %s, stolen %s ago") % [String(r.get("name", "?")), _real_time(int(r.get("ago", 0)))]
+		var line: String = hood.t("Issued to %s, reported %s ago") % [String(r.get("name", "?")), _real_time(int(r.get("ago", 0)))]
 		if bool(r.get("cut", false)):
 			line = hood.t("No signal. ") + line
 		var row := _row(title % serial, hood.t("Kill"), CHIP_BAD, _kill_radio.bind(serial), line)
@@ -2000,37 +2037,15 @@ func _new_frequency() -> void:
 	_refresh()
 
 
+## Our own radio is gone: only now is it on this list.
+func _report_radio() -> void:
+	_status = ""
+	net.request("police", {"op": "radio_lost"})
+
+
 func _kill_radio(serial: int) -> void:
 	_status = ""
 	net.request("police", {"op": "radio_kill", "serial": serial})
-
-
-func _open_bank_leads() -> void:
-	_lead_rows = []
-	net.request("police", {"op": "bank_leads"})
-	_show("bank_leads")
-
-
-func _on_bank_leads(data: Variant) -> void:
-	if data is Dictionary and (data as Dictionary).get("rows") is Array:
-		_lead_rows = data["rows"]
-		_refresh()
-
-
-func _leads_page() -> Dictionary:
-	if _lead_rows.is_empty():
-		return _page("Bank leads", [_para(hood.t("No open leads."))])
-	var out: Array = [_para(hood.t("Leads, not proof. Investigate before you act."), PhoneWindow.DIM)]
-	var rows: Array = []
-	for l: Dictionary in _lead_rows:
-		var why: String = hood.t(String(l.get("why", "")))
-		var r := _row(String(l.get("name", "?")), GameState.format_money(int(l.get("unexplained_week", 0))), CHIP_YELLOW, Callable(),
-			hood.t("%s. Unexplained this week, next to %s known income. %d flags, last %s ago") % [why,
-				GameState.format_money(int(l.get("income_week", 0))), int(l.get("flags", 0)), _time(int(l.get("ago", 0)))])
-		r["group"] = why
-		rows.append(r)
-	out.append_array(_grouped(rows))
-	return _page("Bank leads", out)
 
 
 # ------------------------------------------------------------------ bodycam
@@ -2079,7 +2094,7 @@ func _bodycam_page() -> Dictionary:
 		rows.append(_row(hood.t("Your bank ran dry"), GameState.format_money(fine - taken)))
 	var at := int(fine_row.get("at", 0))
 	if at > 0:
-		rows.append(_row(hood.t("Filed"), Time.get_datetime_string_from_unix_time(at, true).left(16)))
+		rows.append(_row(hood.t("Filed"), _cdate().unix_day(at, Time.get_datetime_string_from_unix_time(at, true).left(16))))
 	var how := String(BODYCAM_HOW.get(String(fine_row.get("detail", "")), ""))
 	if how != "":
 		rows.append(_row(hood.t("How"), hood.t(how)))
@@ -2311,3 +2326,8 @@ func _time(seconds: int) -> String:
 	if h > 0:
 		return "%dh" % h
 	return "%dm" % maxi(seconds / 60, 1)
+
+
+## ../city_date.gd: the city's date while `city_date` is on (docs/city_date.md).
+func _cdate() -> GDScript:
+	return load((get_script() as Script).resource_path.get_base_dir().get_base_dir().path_join("city_date.gd"))

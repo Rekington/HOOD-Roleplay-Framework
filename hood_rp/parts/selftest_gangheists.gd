@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for gang headquarters and the heists that take them (J31: server modules/gang_heists.gd,
-## views/gang_heists.gd), run by parts/selftest.gd. Copyright (c) 2026 Rekington. Docs: docs/gang_heists.md.
+## views/gang_heists.gd), run by parts/selftest.gd. MIT License, Copyright (c) 2026 Rekington. Docs: docs/gang_heists.md.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
 ## The switch is off by default, so windows and screens are drawn from made-up data (views/gang_heists.gd preview), which
@@ -12,7 +12,7 @@ extends Node
 ##   gangheist_window   the window of a free, a rival and an own building and the open stash: every button there, visible,
 ##                      with a size and on the screen; a heist and a war ask for a second press.
 ##   gangheist_hud      the clock of both sides in every phase, on the screen.
-##   gangheist_phone    the Headquarters screens with the longest names: whole, Back one at a time, two taps to declare war
+##   gangheist_phone    the Headquarters screens with the longest names: whole, Back one at a time, a question before war
 ##                      or give up.
 ##   gangheist_hidden   switched off, on a police phone and on somebody else's phone there is none of it.
 
@@ -20,6 +20,7 @@ const CHECKS := ["gangheist_engine", "gangheist_refused", "gangheist_window", "g
 	"gangheist_hidden"]
 const SERVER_CHECKS := ["hq_engine", "hq_engine_lost", "hq_engine_any_spot", "hq_start_rules", "hq_take_free", "hq_one_each",
 	"hq_safe_72_hours", "hq_war_first", "hq_defenders_online", "hq_contested", "hq_rest_and_peace", "hq_taken_over", "hq_lease",
+	"hq_one_record", "hq_called_off", "hq_two_defenders",
 	"hq_stash_cash", "hq_stash_in_person", "hq_stash_refuses", "hq_give_up", "hq_disbanded", "hq_secret"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const CONTACTS := "hood_rp_contacts"
@@ -274,7 +275,7 @@ func _walk_screens(view: Object, hq: Object, phone: Object, kit: Node, bad: Arra
 			phone.call(&"_back_step")
 			await _frames(4)
 			kit.call(&"_look", view, want, bad, walked)
-	for pick: Array in [["hq_site", "theirs", "Declare war", "hq_war"], ["hqs", "ours", "Give it up", "hq_give_up"]]:
+	for pick: Array in [["hq_site", "theirs", "Declare war"], ["hqs", "ours", "Give it up"]]:
 		_set_up(view, hq, kit, _made_up(pick[1], true))
 		hq.set(&"_site", "here")
 		view.call(&"_go", pick[0])
@@ -285,16 +286,20 @@ func _walk_screens(view: Object, hq: Object, phone: Object, kit: Node, bad: Arra
 			continue
 		btn.pressed.emit()
 		await _frames(4)
-		kit.call(&"_look", view, pick[0], bad, walked)
-		if String(view.get(&"_confirm")) != pick[3] or _row(kit, view, "Tap again: " + String(pick[2])) == null:
-			bad.append("'%s' does not ask for a second tap" % pick[2])
+		kit.call(&"_look", view, "sure", bad, walked)
+		if _row(kit, view, "YES") == null or _row(kit, view, "NO") == null:
+			bad.append("'%s' does not ask first" % pick[2])
+		phone.call(&"_back_step")
+		await _frames(3)
+		if String(view.get(&"_mode")) != String(pick[0]):
+			bad.append("Back from the question of '%s' shows '%s'" % [pick[2], view.get(&"_mode")])
 	_set_up(view, hq, kit, _made_up("theirs", false))
 	hq.set(&"_site", "here")
 	view.call(&"_go", "hq_site")
 	await _frames(3)
 	if _row(kit, view, "Declare war") != null:
 		bad.append("a member who doesn't lead gets Declare war")
-	return "%d screens whole, Back goes one at a time, war and giving up take two taps" % walked.size()
+	return "%d screens whole, Back goes one at a time, war and giving up ask first" % walked.size()
 
 
 func _walk_hidden(view: Object, hq: Object, layout: Object, kit: Node, bad: Array[String]) -> String:

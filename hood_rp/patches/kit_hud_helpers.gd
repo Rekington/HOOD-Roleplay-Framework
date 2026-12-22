@@ -1,6 +1,6 @@
 
 
-## HOOD RP kit (hood_rp mod.json; views/kit.gd, docs/kit.md). Copyright (c) 2026 Rekington.
+## HOOD RP kit (hood_rp mod.json; views/kit.gd, docs/kit.md). MIT License, Copyright (c) 2026 Rekington.
 ## While Engine meta hood_rp_kit says you are kitted, the game's own wanted meter shows your suspicion level (J2,
 ## level_title() and level_color() there: DISGUISED - LOW SUSPICION green, INVESTIGATE - MEDIUM SUSPICION amber,
 ## WANTED - HIGH SUSPICION red), full, for as long as it lasts, and one line under it (same title font and colour,

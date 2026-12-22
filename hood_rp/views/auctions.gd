@@ -1,5 +1,5 @@
 extends Node
-## Auctions on the phone (J54; server hood_rp_server/modules/auctions.gd, docs/auctions.md). By Rekington. All rights reserved (private test build, see LICENSE). Its screens
+## Auctions on the phone (J54; server hood_rp_server/modules/auctions.gd, docs/auctions.md). MIT, by Rekington. Its screens
 ## are drawn in the Economy app, from a button on the Market (views/bank_app.gd calls fill, back, key and button here), with
 ## the phone kit (docs/phone_kit.md). No icon of its own.
 ##

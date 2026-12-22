@@ -115,7 +115,7 @@ const CHIP_LATER := Color(0.66, 0.66, 0.62)
 ## The five roadmap states (views/roadmap.gd): name, colour, and what it means (under the state on an entry's page).
 ## The bot says the same in #coming-soon (comingsoon.py STATES).
 const STATES := {
-	"complete": {"text": "Complete", "color": CHIP_COMPLETE, "what": "Proven in play."},
+	"complete": {"text": "Complete", "color": CHIP_COMPLETE, "what": "Live; the rest only adds to it."},
 	"playable": {"text": "Playable", "color": CHIP_PLAYABLE, "what": "Live in the city now."},
 	"testing": {"text": "Being checked", "color": CHIP_TESTING, "what": "Built, being checked before it is switched on."},
 	"in_development": {"text": "In development", "color": CHIP_IN_DEVELOPMENT, "what": "Being built."},

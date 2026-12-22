@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for stolen cars and the car pins (J97; server modules/car_theft.gd, client parts/car_pins.gd, the
-## Vehicles app), run by parts/selftest.gd through its has_check and run_check (prefix cartheft_). By Rekington. All rights reserved (private test build, see LICENSE).
+## Vehicles app), run by parts/selftest.gd through its has_check and run_check (prefix cartheft_). MIT, by Rekington.
 ## Docs: docs/vehicles.md "Stolen cars". Same shape as parts/selftest_chopshop.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().

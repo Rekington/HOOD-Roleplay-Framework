@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the key redesign (J81; parts/binds.gd, hood_rp/keys.json, patches/aim_toggle.gd; docs/keys.md),
-## run by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Same shape as parts/selftest_menu.gd.
+## run by parts/selftest.gd. MIT, by Rekington. Same shape as parts/selftest_menu.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check(). Every check that changes keys puts the player's own binds.json back afterwards.

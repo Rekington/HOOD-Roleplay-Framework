@@ -12,7 +12,8 @@ extends Node
 ##   3. Your Gang: the gang screen (feature `gangs`): members ONLY by gang nickname (phones get stolen), ranks,
 ##      invites, nicknames. A member's file has Call: `call_dial {gang: key}`, the server finds their phone and the
 ##      number never reaches this client (views/calls.gd dial_gang). The boss puts the gang in the gang directory here, or
-##      takes it out. Rivals (pacts) and History are drawn by views/gang_deals.gd on this page. Last, coming soon:
+##      takes it out. Rivals (pacts) and History are drawn by views/gang_deals.gd on this page, front cards (and the gangs
+##      whose card you carry, a home row of its own) by views/front_cards.gd. Last, coming soon:
 ##      Territory and the biggest gang (GANG_SOON, read only); with the switch `territory` on both are rows of their own.
 ##   4. KASTEL Network: the network's thread (`kastel_thread`), only the messages it really sent, with the open
 ##      step's reply options, questions and tour settings (`kastel_reply {option}`); the starter quest runs on it (server
@@ -99,10 +100,12 @@ var hood
 var net: Node
 var _pages: Array[Dictionary] = []   # one per built phone: {page, ui, list, status, status_box, head}
 ## home, recent, friends, friend_add, number, kastel, guide, desk, firmware, directory, dial, gang, gang_members, gang_member,
-## gang_create, gang_ranks, gang_rank, rank_name, nick, players, player, and the screens of views/gang_deals.gd and territory.gd (MODES)
+## gang_create, gang_ranks, gang_rank, rank_name, nick, players, player, sure (ask_sure), and the screens of views/gang_deals.gd,
+## territory.gd and front_cards.gd (MODES)
 var _mode := "home"
 var _status := ""
 var _confirm := ""    # the action waiting for a second tap
+var _question := {}   # sure: {title, lines, yes: Callable, offer, from: the screen it was asked on}
 var _gang := {}       # the last gang_state from the server
 var _member := ""     # gang_member: the member's key
 var _peer := 0        # player: their peer id
@@ -176,9 +179,11 @@ func setup(api, net_in: Node) -> void:
 ## With `questlines` on the Guide is hidden too, and the firmware goes: the Desk Sergeant is there instead.
 const POLICE_HIDDEN_ROWS := ["kastel", "gang", "directory"]
 const POLICE_HIDDEN_MODES := ["kastel", "directory", "gang", "gang_members", "gang_member", "gang_create", "gang_ranks",
-	"gang_rank", "rank_name", "nick", "rivals", "rivals_in", "rival", "rival_ask", "gang_log", "gang_log_in",
+	"gang_rank", "rank_name", "nick", "rivals", "rivals_in", "rival", "rival_ask", "rival_harbour", "gang_log", "gang_log_in",
 	"turf", "turf_supply", "turf_mine", "turf_claim", "turf_city", "turf_group", "turf_area",
-	"hqs", "hq_site", "hq_lease"]
+	"turf_building", "turf_floor", "turf_garages",
+	"hqs", "hq_site", "hq_lease", "sure", "fronts", "front_name", "front_print", "front_list", "front_who",
+	"front_one", "cards", "card", "hired", "hired_pay", "hired_one", "hired_where", "hired_area"]
 
 
 ## Rows and screens a police phone hides now.
@@ -286,6 +291,8 @@ func _on_back(_page: Control, _phone) -> bool:
 				_ask_lists()
 		"gang_members", "gang_create", "gang_ranks", "players":
 			_go("gang")
+		"sure":
+			_answer(false)
 		"gang_member":
 			_go("gang_members")
 		"gang_rank":
@@ -347,13 +354,17 @@ func _on_gang_state(data: Variant) -> void:
 		_deals().gang_is("" if bool(_gang.get("seized", false)) else _my_gang_id())
 	if _turf() != null:
 		_turf().gang_is("" if bool(_gang.get("seized", false)) else _my_gang_id())
+	if _hired() != null:
+		_hired().gang_is("" if bool(_gang.get("seized", false)) else _my_gang_id())
+	if _fronts() != null:
+		_fronts().ask_state()
 	if _mode == "gang_member" and _member_row(_member).is_empty():
 		_mode = "gang_members"
 	if _mode == "gang_members" and (_gang.get("gang", {}) as Dictionary).is_empty():
 		_mode = "gang"
 	if _mode == "gang_create" and not (_gang.get("gang", {}) as Dictionary).is_empty():
 		_mode = "gang"
-	if _mode in ["gang_ranks", "gang_rank", "rank_name"] and (_gang.get("gang", {}) as Dictionary).is_empty():
+	if _mode in ["gang_ranks", "gang_rank", "rank_name", "sure"] and (_gang.get("gang", {}) as Dictionary).is_empty():
 		_mode = "gang"
 	if _mode == "gang_rank" and not _rank_exists(_rank):
 		_mode = "gang_ranks"
@@ -421,6 +432,8 @@ func _ask_server() -> void:
 			_deals().ask_state()
 		if _turf() != null:
 			_turf().ask_state()
+	if _fronts() != null:   # a shop's card works without gangs
+		_fronts().ask_state()
 
 
 # ------------------------------------------------------------------ drawing
@@ -430,6 +443,8 @@ func _go(mode: String) -> void:
 	_mode = mode
 	_status = ""
 	_confirm = ""
+	if mode != "sure":
+		_question = {}
 	_refresh(true)
 
 
@@ -449,6 +464,8 @@ func _fill(entry: Dictionary) -> void:
 		_mode = "home"   # a police phone has no Kastel thread or gang screens
 	if _kastel_only and not _mode in ["home", "kastel", "guide", "firmware"]:
 		_mode = "home"
+	if _mode == "sure" and _question.is_empty():
+		_mode = "gang"
 	var list: VBoxContainer = entry["list"]
 	for child: Node in list.get_children():
 		list.remove_child(child)
@@ -457,7 +474,7 @@ func _fill(entry: Dictionary) -> void:
 		_say(entry, hood.t("Contacts work on HOOD RP servers only."))
 		return
 	if _mode in ["gang", "gang_members", "gang_member", "gang_create", "gang_ranks", "gang_rank", "rank_name", "nick",
-			"directory"] and not net.feature_on(FEATURE):
+			"directory", "sure"] and not net.feature_on(FEATURE):
 		_Row.set_header(entry["head"], _screen_title())
 		_say(entry, hood.t("Gangs are switched off on this server."))
 		return
@@ -487,6 +504,8 @@ func _fill(entry: Dictionary) -> void:
 			_fill_nick(entry)
 		"gang":
 			_fill_gang(entry)
+		"sure":
+			_fill_sure(entry)
 		"gang_members":
 			_fill_members(entry)
 		"gang_member":
@@ -521,7 +540,7 @@ func _screen_title() -> String:
 		"friends":
 			return hood.t("Your Friends")
 		"citizens":
-			return hood.t("Citizens")
+			return hood.t(_citizens_word())
 		"friend_add":
 			return hood.t("Save a number")
 		"number":
@@ -543,6 +562,8 @@ func _screen_title() -> String:
 		"gang":
 			var gang := String((_gang.get("gang", {}) as Dictionary).get("name", ""))
 			return gang if gang != "" else String(hood.t("Your Gang"))
+		"sure":
+			return String(_question.get("title", ""))
 		"gang_members":
 			return hood.t("Members")
 		"gang_member":
@@ -579,9 +600,21 @@ func _turf():
 	return found if found is Object and is_instance_valid(found) else null
 
 
+## The screens of hired people (parts/gang_people.gd), null when that part is missing.
+func _hired():
+	var found: Variant = Engine.get_meta(&"hood_rp_gang_people") if Engine.has_meta(&"hood_rp_gang_people") else null
+	return found if found is Object and is_instance_valid(found) else null
+
+
+## The front card screens (views/front_cards.gd), null when that view is missing.
+func _fronts():
+	var found: Variant = Engine.get_meta(&"hood_rp_front_cards") if Engine.has_meta(&"hood_rp_front_cards") else null
+	return found if found is Object and is_instance_valid(found) else null
+
+
 ## The view that draws the screen _mode is on, null when it is one of this file's own.
 func _other_view():
-	for view in [_deals(), _turf()]:
+	for view in [_deals(), _turf(), _fronts(), _hired()]:
 		if view != null and view.has_mode(_mode):
 			return view
 	return null
@@ -666,6 +699,8 @@ func _home_entries() -> Array:
 		var on := bool(_directory.get("on", true))
 		rows.append({"id": "directory", "title": hood.t("Gang directory"),
 			"value": str(_listed_gangs().size()) if on else String(hood.t("Off")), "colour": CHIP_GREY, "press": _open_directory})
+	if _fronts() != null:
+		rows.append_array(_fronts().home_rows())
 	if police_phone():
 		rows = rows.filter(func(r: Dictionary) -> bool: return not _hidden_for_police(String(r["id"])))
 	var this_phone := _this_phone_row()
@@ -674,6 +709,7 @@ func _home_entries() -> Array:
 		if not this_phone.is_empty():
 			kept.append(this_phone)   # snapping is your own hands, not the network: it works downstairs too
 		return kept
+	rows = rows.filter(_shown_row)   # F12.1: what the player hid (never downstairs, never calls or texts)
 	if _calls() != null:
 		rows.append({"id": "dial", "title": hood.t("Dial a number"), "value": "", "colour": CHIP_WHITE, "press": _open_dial})
 	var texts = _texts()
@@ -689,6 +725,22 @@ func _home_entries() -> Array:
 	if not this_phone.is_empty():
 		rows.push_front(this_phone)   # at the top, where a player looks for it (G9)
 	return rows
+
+
+## F12.1 (parts/phone_settings.gd): a row the player hid stays away, unless something waits there for them.
+func _shown_row(r: Dictionary) -> bool:
+	var prefs: Variant = Engine.get_meta(&"hood_rp_phone_settings") if Engine.has_meta(&"hood_rp_phone_settings") else null
+	if not prefs is Object or bool((prefs as Object).call(&"shown", "contacts_" + String(r.get("id", "")))):
+		return true
+	match String(r.get("id", "")):
+		"gang":
+			var invite: Variant = _gang.get("invite")
+			return invite is Dictionary and not (invite as Dictionary).is_empty()
+		"kastel":
+			return int(_kastel.get("unread", 0)) > 0
+		"guide":
+			return int(_guide.get("unread", 0)) > 0
+	return false
 
 
 ## The Snap phone row: My phone in views/texts.gd (Snap with a confirm tap, or getting your own). {} while phones or texts
@@ -854,7 +906,7 @@ func _fill_friends(entry: Dictionary) -> void:
 		_note(entry, hood.t("Nobody saved on this phone yet."))
 	var citizens := _saved_people(true)
 	if not citizens.is_empty():   # J70: the city's people, a list of their own
-		_line(entry, hood.t("Citizens"), str(citizens.size()), CHIP_GREY, _go.bind("citizens"))
+		_line(entry, hood.t(_citizens_word()), str(citizens.size()), CHIP_GREY, _go.bind("citizens"))
 	_saved_rows(entry, _saved_people(false), "friends")
 
 
@@ -866,6 +918,11 @@ func _fill_citizens(entry: Dictionary) -> void:
 	_saved_rows(entry, citizens, "citizens")
 
 
+## The switch `locals` calls them Locals.
+func _citizens_word() -> String:
+	return "Locals" if net.feature_on("locals") else "Citizens"
+
+
 func _saved_people(citizens: bool) -> Array:
 	return _friends.filter(func(r: Dictionary) -> bool: return bool(r.get("citizen", false)) == citizens)
 
@@ -874,8 +931,10 @@ func _saved_rows(entry: Dictionary, rows: Array, from: String) -> void:
 	for row: Dictionary in rows:
 		var number := String(row.get("number", ""))
 		var out := bool(row.get("out", false))
+		if bool(row.get("service", false)):   # the cashier, the bank: a name, no number
+			number = hood.t("Texts only")
 		_line(entry, String(row.get("name", "")), hood.t("Out of service") if out else number, CHIP_BAD if out else CHIP_GREY,
-			_open_file.bind(number, String(row.get("name", "")), true, from))
+			_open_file.bind(String(row.get("number", "")), String(row.get("name", "")), true, from))
 
 
 ## Save a number: type it (unless `number` is given: a file's Save / Rename), then a name.
@@ -967,11 +1026,17 @@ func _fill_number(entry: Dictionary) -> void:
 	if String(_file.get("name", with)) != with:
 		_line(entry, hood.t("Number"), with)
 	var citizen := _saved_people(true).any(func(r: Dictionary) -> bool: return String(r.get("number", "")) == with)
-	_reach(entry, Callable() if citizen else _call_number.bind(with), func(texts) -> void: texts.open_thread(phone, with))
+	var service := _friends.any(func(r: Dictionary) -> bool: return bool(r.get("service", false)) and String(r.get("number", "")) == with)
+	_reach(entry, Callable() if citizen or service else _call_number.bind(with), func(texts) -> void: texts.open_thread(phone, with))
 	if _deals() != null:
 		_deals().number_rows(self, entry, with)
 	if net.feature_on(TEXTS_FEATURE):
-		_act(entry, hood.t("Rename") if saved else hood.t("Save as a friend"), _open_friend_add.bind(with))
+		var local := citizen or service or _recent.any(func(r: Variant) -> bool:
+			return r is Dictionary and bool(r.get("local", false)) and String(r.get("with", "")) == with)
+		if not local:
+			_act(entry, hood.t("Rename") if saved else hood.t("Save as a friend"), _open_friend_add.bind(with))
+		elif not saved:   # a local goes by their own name: the server knows it
+			_act(entry, hood.t("Save as a friend"), func() -> void: net.request("text_contact", {"with": with, "name": "Local"}))
 		if saved:
 			_danger(entry, _confirm_label("forget", hood.t("Forget this number")), func() -> void:
 				if _confirmed("forget"):
@@ -1371,7 +1436,7 @@ func _fill_dial(entry: Dictionary) -> void:
 	list.add_child(_Row.grid(keys, {"columns": 3}))
 	_act(entry, hood.t("Call"), func() -> void: _call_number(_draft))
 	for c: Dictionary in _friends:
-		if not bool(c.get("out", false)):
+		if not bool(c.get("out", false)) and not bool(c.get("service", false)):
 			_line(entry, String(c.get("name", "")), String(c.get("number", "")), CHIP_GREY,
 				_call_number.bind(String(c.get("number", ""))))
 	_show_name()
@@ -1439,7 +1504,7 @@ func _clock(game_seconds: int) -> String:
 	var minutes := (game_seconds % 86400) / 60
 	var hm := "%02d:%02d" % [minutes / 60, minutes % 60]
 	var today := int(GameState.clock()) + 1
-	return hm if day == today else "D%d %s" % [day, hm]
+	return hm if day == today else _cdate().stamp(day, hm, "D%d %s" % [day, hm])
 
 
 # ------------------------------------------------------------------ gang
@@ -1474,8 +1539,12 @@ func _fill_gang(entry: Dictionary) -> void:
 	_line(entry, hood.t("Ranks"), str(_rank_rows().size() + 1), CHIP_WHITE, _go.bind("gang_ranks"))
 	if _deals() != null:
 		_deals().gang_rows(self, entry)
+	if _fronts() != null:
+		_fronts().gang_rows(self, entry)
 	if _turf() != null:
 		_turf().gang_rows(self, entry)
+	if _hired() != null:
+		_hired().gang_rows(self, entry)
 	_line(entry, hood.t("You go by"), String(_gang.get("nick", "")), CHIP_WHITE,
 		Callable() if seized else _open_nick.bind("own", ""))
 	if bool(_gang.get("nick_auto", false)):
@@ -1484,7 +1553,7 @@ func _fill_gang(entry: Dictionary) -> void:
 	_marked_lines(entry, int(gang.get("traitor_left", 0)))
 	if gang.has("public"):
 		var listed := bool(gang["public"])
-		_line(entry, _confirm_label("public", hood.t("Gang directory")), hood.t("Public") if listed else hood.t("Private"),
+		_line(entry, hood.t("Gang directory"), hood.t("Public") if listed else hood.t("Private"),
 			CHIP_GOOD if listed else CHIP_GREY, _switch_public if _can("directory") else Callable())
 	var texts = _texts()
 	if texts != null and texts.has_method(&"open_gang"):
@@ -1496,19 +1565,16 @@ func _fill_gang(entry: Dictionary) -> void:
 	if _can("invite"):
 		_act(entry, hood.t("Invite someone"), _open_players)
 	if _can("radio"):
-		_act(entry, _confirm_label("radio_freq", hood.t("New radio frequency")), func() -> void:
-			if _confirmed("radio_freq"):
-				_ask({"op": "radio_freq"}))
+		_act(entry, hood.t("New radio frequency"), ask_sure.bind(hood.t("New radio frequency"),
+			[hood.t("Lost and stolen radios are cut off.")], _ask.bind({"op": "radio_freq"})))
 	if seized:
 		_note(entry, hood.t("Not your phone: read only."))
 	elif int(_gang.get("level", -1)) == 0:
-		_danger(entry, _confirm_label("disband", hood.t("Disband the gang")), func() -> void:
-			if _confirmed("disband"):
-				_ask({"op": "disband"}))
+		_danger(entry, hood.t("Disband the gang"), ask_sure.bind(hood.t("Disband the gang"),
+			[hood.t("The gang is gone for good, for everyone in it.")], _ask.bind({"op": "disband"})))
 	else:
-		_danger(entry, _confirm_label("leave", hood.t("Leave the gang")), func() -> void:
-			if _confirmed("leave"):
-				_ask({"op": "leave"}))
+		_danger(entry, hood.t("Leave the gang"), ask_sure.bind(hood.t("Leave the gang"),
+			[hood.t("You can only come back with a new invite.")], _ask.bind({"op": "leave"})))
 	_gang_soon(entry)
 
 
@@ -1527,12 +1593,37 @@ func _left_text(seconds: int) -> String:
 	return hood.t("%d h left") % hours if hours < 24 else hood.t("%d d %d h left") % [hours / 24, hours % 24]
 
 
-## The boss: private at once, public after a second tap (everyone gets the number).
+## The boss: private at once, public after the question (everyone gets the number). Front cards are the quiet way.
 func _switch_public() -> void:
 	if bool((_gang.get("gang", {}) as Dictionary).get("public", false)):
 		_ask({"op": "public", "on": false})
-	elif _confirmed("public", hood.t("Everyone will see your gang's name and your number. Tap again to go public.")):
-		_ask({"op": "public", "on": true})
+	else:
+		var lines := [hood.t("Others see your gang's name and your number, so they can reach you."),
+			hood.t("Police don't see it. You can leave any time.")]
+		var quiet: Dictionary = _fronts().offer() if _fronts() != null else {}
+		ask_sure(hood.t("Gang directory"), lines, _ask.bind({"op": "public", "on": true}), quiet)
+
+
+## ARE YOU SURE? on a screen of its own (phone_row.gd question). YES goes back to the screen it was asked on, then does
+## `yes`; NO and Back only go back. offer: {text, press}. Also for the views that draw on this page (gang_deals.gd,
+## gang_heists.gd, front_cards.gd).
+func ask_sure(title: String, lines: Array, yes: Callable, offer := {}) -> void:
+	_question = {"title": title, "lines": lines, "yes": yes, "offer": offer, "from": _mode}
+	_go("sure")
+
+
+func _fill_sure(entry: Dictionary) -> void:
+	_Row.question(entry["list"], {"ask": hood.t("ARE YOU SURE?"), "yes": hood.t("YES"), "no": hood.t("NO")},
+		_question["lines"], _answer.bind(true), _answer.bind(false), _question["offer"])
+
+
+func _answer(yes: bool) -> void:
+	var asked := _question
+	if asked.is_empty():
+		return
+	_go(String(asked["from"]))
+	if yes:
+		(asked["yes"] as Callable).call()
 
 
 func _fill_members(entry: Dictionary) -> void:
@@ -1581,13 +1672,12 @@ func _fill_member(entry: Dictionary) -> void:
 	if bool(row.get("demote", false)):
 		_act(entry, hood.t("Demote to %s") % _level_name(level + 1), _ask.bind({"op": "demote", "key": key}))
 	if int(_gang.get("level", -1)) == 0:
-		_act(entry, _confirm_label("leader", hood.t("Make %s") % _level_name(0)), func() -> void:
-			if _confirmed("leader"):
-				_ask({"op": "leader", "key": key}))
+		_act(entry, hood.t("Make %s") % _level_name(0), ask_sure.bind(hood.t("Make %s") % _level_name(0),
+			[hood.t("%s leads the gang from now on. Only they can give it back.") % String(row.get("name", ""))],
+			_ask.bind({"op": "leader", "key": key})))
 	if bool(row.get("kick", false)):
-		_danger(entry, _confirm_label("kick", hood.t("Remove from the gang")), func() -> void:
-			if _confirmed("kick"):
-				_ask({"op": "kick", "key": key}))
+		_danger(entry, hood.t("Remove from the gang"), ask_sure.bind(hood.t("Remove from the gang"),
+			[hood.t("%s is out of the gang at once.") % String(row.get("name", ""))], _ask.bind({"op": "kick", "key": key})))
 
 
 ## The name box, styled like the game's chat box (ui/hud_chat.gd `_field`): flat, the phone's font and colours. A
@@ -1716,7 +1806,7 @@ func _fill_rank(entry: Dictionary) -> void:
 	var id := String(rank.get("id", ""))
 	_line(entry, hood.t("Level"), hood.t("%d of %d") % [level, count])
 	var edits := _can("ranks")
-	for perm: String in ["invite", "kick", "promote"]:
+	for perm: String in ["invite", "kick", "promote", "machines", "stash"] + (["crew"] if net.feature_on("gang_people") else []):
 		var on := bool(rank.get(perm, false))
 		_line(entry, _perm_title(perm), hood.t("On") if on else hood.t("Off"), CHIP_GOOD if on else CHIP_GREY,
 			_ask.bind({"op": "rank_perm", "rank": id, "perm": perm, "on": not on}) if edits else Callable())
@@ -1727,10 +1817,8 @@ func _fill_rank(entry: Dictionary) -> void:
 		if level < count:
 			_act(entry, hood.t("Move down"), _ask.bind({"op": "rank_move", "rank": id, "dir": 1}))
 		if count > 1:
-			_danger(entry, _confirm_label("rank_delete", hood.t("Delete the rank")), func() -> void:
-				if _confirmed("rank_delete"):
-					_ask({"op": "rank_delete", "rank": id}))
-			_note(entry, hood.t("Its members move one rank down (up, if it is the lowest)."))
+			_danger(entry, hood.t("Delete the rank"), ask_sure.bind(hood.t("Delete the rank"),
+				[hood.t("Its members move one rank down (up, if it is the lowest).")], _ask.bind({"op": "rank_delete", "rank": id})))
 	_people_lines(entry, rank.get("people", []))
 
 
@@ -1741,6 +1829,10 @@ func _fill_leader_rank(entry: Dictionary) -> void:
 	_line(entry, hood.t("Rights"), hood.t("Every right"))
 	if _can("ranks"):
 		_act(entry, hood.t("Rename"), _open_rank_name.bind(LEADER_RANK))
+	var acting: Variant = _gang.get("acting", {})
+	if acting is Dictionary and bool((acting as Dictionary).get("take", false)):   # the boss is gone for a month
+		_act(entry, hood.t("Take the lead"), ask_sure.bind(hood.t("Take the lead"),
+			[hood.t("You lead the gang from now on.")], _ask.bind({"op": "take_lead"})))
 	_people_lines(entry, (top as Dictionary).get("people", []) if top is Dictionary else [])
 
 
@@ -1830,6 +1922,12 @@ func _rights_text(rank: Dictionary) -> String:
 		parts.append(hood.t("remove"))
 	if bool(rank.get("promote", false)):
 		parts.append(hood.t("promote"))
+	if bool(rank.get("machines", false)):
+		parts.append(hood.t("computers"))
+	if bool(rank.get("stash", false)):
+		parts.append(hood.t("stash"))
+	if bool(rank.get("crew", false)) and net.feature_on("gang_people"):
+		parts.append(hood.t("hire"))
 	if parts.is_empty():
 		return hood.t("No extra rights")
 	var text := ", ".join(parts)
@@ -1842,12 +1940,18 @@ func _perm_title(perm: String) -> String:
 			return hood.t("Can invite")
 		"kick":
 			return hood.t("Can remove lower ranks")
+		"machines":
+			return hood.t("Looks after the computers")
+		"stash":
+			return hood.t("Can take from the stash")
+		"crew":
+			return hood.t("Can hire and post people")
 		_:
 			return hood.t("Can promote lower ranks")
 
 
 func _typing_screen() -> bool:
-	return _mode in ["gang_create", "rank_name", "nick", "dial", "friend_add"]
+	return _mode in ["gang_create", "rank_name", "nick", "dial", "friend_add", "front_name"]
 
 
 # ------------------------------------------------------------------ gang and rank name typing (parts/phone_keys.gd)
@@ -1914,6 +2018,8 @@ func _name_key(event: InputEventKey) -> void:
 				_send_rank_name()
 			elif _mode == "nick":
 				_send_nick()
+			elif _mode == "front_name" and _fronts() != null:
+				_fronts().send_name(_draft)
 			else:
 				_create()
 			return
@@ -1963,6 +2069,8 @@ func _placeholder() -> String:
 			return hood.t("Rank name")
 		"nick":
 			return hood.t("Gang nickname")
+		"front_name":
+			return hood.t("Front name")
 	return hood.t("Gang name")
 
 
@@ -2093,7 +2201,7 @@ func _texts():
 	return texts if is_instance_valid(texts) else null
 
 
-## Destructive actions take two taps.
+## An action that takes two taps on its own button (forgetting a number). Gang actions ask on a screen: ask_sure.
 func _confirmed(action: String, text := "") -> bool:
 	if _confirm == action:
 		_confirm = ""
@@ -2106,3 +2214,8 @@ func _confirmed(action: String, text := "") -> bool:
 
 func _confirm_label(action: String, text: String) -> String:
 	return hood.t("Tap again: %s") % text if _confirm == action else text
+
+
+## ../city_date.gd: the city's date while `city_date` is on (docs/city_date.md).
+func _cdate() -> GDScript:
+	return load((get_script() as Script).resource_path.get_base_dir().get_base_dir().path_join("city_date.gd"))

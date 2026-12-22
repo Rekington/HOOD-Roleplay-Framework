@@ -1,10 +1,13 @@
 extends Node
-## Car pins on the game's map and compass on an RP server (J97, docs/vehicles.md "Stolen cars"). By Rekington. All rights reserved (private test build, see LICENSE).
+## Car pins on the game's map and compass on an RP server (J97, docs/vehicles.md "Stolen cars"). MIT, by Rekington.
 ##
 ## The game pins every bought car for everybody, with the buyer's name ("Crew car"). Here a player sees only the cars
 ## they bought, and each stands at its last known place, not where the car is: the server says it in `car_places`
 ## {cars: {node: {at, name, live, keep}}} (hood_rp_server modules/car_theft.gd). `live`: a key holder drives it, the pin
 ## follows the car. `keep`: pinned even when the car is wrecked or gone, so a theft isn't given away.
+##
+## With the server's `car_gadgets` on: `off` = no pin, and a car with a tracker stands where it is now, for its owner and
+## who holds a spare key (set_tracks, from parts/car_gadgets.gd).
 ##
 ## patches/car_pins.gd hands CompassCatalog.owned_car_marks (ui/compass_catalog.gd) to marks(): the map, its moving pins
 ## (MapWindow.refresh_car_pins), the compass and place marks all read that one list, the only place the game shows a
@@ -15,6 +18,8 @@ const META := &"hood_rp_car_pins"
 var hood
 var net: Node
 var _places := {}   # node name -> {at: Vector3 (INF: follow the car), keep, name}
+var _tracks := {}   # node name -> {at: Vector3, area, name, mine}: a tracker's live place
+var _compass := 200.0   # metres: a tracked car is on the compass from here
 var _stands := {}   # node name -> Node3D standing in for a car that is gone: the map needs a node per pin
 
 
@@ -25,7 +30,8 @@ func setup(api, net_in: Node) -> void:
 	net.on("car_places", _on_places)
 	net.active_changed.connect(func(on: bool) -> void:
 		if not on:
-			set_places({}))
+			set_places({})
+			set_tracks({}, _compass))
 
 
 func _exit_tree() -> void:
@@ -54,9 +60,19 @@ func set_places(cars: Dictionary) -> void:
 		if at is Array and (at as Array).size() == 3:
 			held = Vector3(float(at[0]), float(at[1]), float(at[2]))
 		_places[String(key)] = {"at": held, "keep": bool((row as Dictionary).get("keep", false)),
-			"name": String((row as Dictionary).get("name", "Car"))}
+			"name": String((row as Dictionary).get("name", "Car")), "off": bool((row as Dictionary).get("off", false))}
+	_drop_stands()
+
+
+func set_tracks(cars: Dictionary, compass: float) -> void:
+	_tracks = cars
+	_compass = compass
+	_drop_stands()
+
+
+func _drop_stands() -> void:
 	for key: String in _stands.keys():
-		if not _places.has(key) or not bool(_places[key]["keep"]):
+		if not _tracks.has(key) and (not _places.has(key) or not bool(_places[key]["keep"])):
 			(_stands[key] as Node).queue_free()
 			_stands.erase(key)
 
@@ -79,8 +95,10 @@ func marks(tree: SceneTree, from: Vector3 = Vector3.INF, reach: float = INF) -> 
 		if car == null or not CompassCatalog.shows_car_pin(car) or not is_mine(car):
 			continue
 		var key := String(car.name)
+		if _tracks.has(key):
+			continue   # below
 		seen[key] = true
-		if car == riding:
+		if car == riding or _places.has(key) and bool(_places[key]["off"]):
 			continue
 		var at: Vector3 = car.global_position
 		if _places.has(key) and _places[key]["at"] != Vector3.INF:
@@ -90,15 +108,28 @@ func marks(tree: SceneTree, from: Vector3 = Vector3.INF, reach: float = INF) -> 
 		var mark := CompassCatalog.car_mark(car)
 		mark["world"] = at
 		out.append(mark)
+	for key: String in _tracks:
+		if riding == null or String(riding.name) != key:
+			out.append(_tracked(key, _tracks[key]))   # whatever the reach: the compass fades it at `far`
 	for key: String in _places:
 		var row: Dictionary = _places[key]
-		if seen.has(key) or not bool(row["keep"]) or row["at"] == Vector3.INF or _beyond(row["at"], from, reach):
+		if seen.has(key) or _tracks.has(key) or not bool(row["keep"]) or row["at"] == Vector3.INF or _beyond(row["at"], from, reach):
 			continue
-		out.append({"id": StringName(key), "kind": CompassCatalog.OWNED_CAR, "color": CompassCatalog.CAR_COLOR,
-			"glyph": &"car", "icon": null, "world": row["at"], "node": _stand(key, row["at"]),
-			"title": Loc.text(String(row["name"])), "body": Loc.text("Your car"), "mine": true,
-			"near": CompassCatalog.POI_NEAR, "far": CompassCatalog.CAR_FAR})
+		out.append(_mark(key, String(row["name"]), row["at"], "Your car", true, CompassCatalog.CAR_FAR))
 	return out
+
+
+## The pin of a car with a tracker: where the server says it is. Also one too far away to exist on this client.
+func _tracked(key: String, row: Dictionary) -> Dictionary:
+	var mine := bool(row["mine"])
+	return _mark(key, String(row["name"]), row["at"], "Your car" if mine else "You have a key", mine, _compass)
+
+
+func _mark(key: String, title: String, at: Vector3, body: String, mine: bool, far: float) -> Dictionary:
+	return {"id": StringName(key), "kind": CompassCatalog.OWNED_CAR,
+		"color": CompassCatalog.CAR_COLOR if mine else CompassCatalog.CREW_CAR_COLOR, "glyph": &"car", "icon": null,
+		"world": at, "node": _stand(key, at), "title": Loc.text(title), "body": Loc.text(body), "mine": mine,
+		"near": CompassCatalog.POI_NEAR, "far": far}
 
 
 func _stand(key: String, at: Vector3) -> Node3D:

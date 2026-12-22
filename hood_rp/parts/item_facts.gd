@@ -1,6 +1,6 @@
 extends Node
 ## Item facts on this client: HOOD RP's lines for an item (serial and registered owner, phone number, police city gear,
-## the coin a miner mines...), green for facts and legal, red for whatever makes it illegal. Copyright
+## the coin a miner mines...), green for facts and legal, red for whatever makes it illegal. MIT License, Copyright
 ## (c) 2026 Rekington. Server: hood_rp_server modules/item_facts.gd. Docs: docs/item_facts.md.
 ##
 ## The server decides every line, legal or illegal included (the same rule a police search uses). This node only asks
@@ -122,7 +122,8 @@ func _on_result(data: Variant) -> void:
 			if l is Dictionary:
 				lines.append({"t": String((l as Dictionary).get("t", "")), "bad": bool((l as Dictionary).get("bad", false))})
 		var key := key_of(String(d.get("id", "")), int(d.get("serial", 0)))
-		_cache[key] = {"lines": lines, "at": now}
+		# `far`: nothing read yet, so ask again soon: the player may pick it up
+		_cache[key] = {"lines": lines, "at": now - (CACHE_MS - ASK_AGAIN_MS if bool(d.get("far", false)) else 0)}
 		if _item != null and key == key_of(String(_item.id), serial_of(_row)):
 			refresh = true
 	if refresh and UIManager != null and UIManager.item_tip_visible():
@@ -198,7 +199,15 @@ func prompt_lines(target_id: int) -> Array:
 	if pickup.item_id == &"":
 		return []
 	var lines := lines_of(String(pickup.item_id), serial_of(pickup.instance_state))
-	return split_for_prompt(lines)
+	var out := split_for_prompt(lines)
+	var rigs: Variant = Engine.get_meta(&"hood_rp_rigs") if Engine.has_meta(&"hood_rp_rigs") else null
+	var hint := String((rigs as Object).call(&"hint", pickup)) if rigs is Object and is_instance_valid(rigs) else ""   # a rack rig: what O does
+	if hint == "":
+		return out
+	if out.is_empty():
+		out = ["", "", UITheme.GOOD]
+	out[0] = hint if String(out[0]) == "" else "%s  ·  %s" % [out[0], hint]
+	return out
 
 
 ## The prompt's two lines from the server's lines: facts joined in the detail line, the verdict ("Legal..." or every

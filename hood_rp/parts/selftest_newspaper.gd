@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for The Brookhatten Herald (J57: server modules/newspaper.gd and data/herald_*.gd, client
-## views/newspaper.gd), run by parts/selftest.gd. Copyright (c) 2026 Rekington. Docs: docs/newspaper.md.
+## views/newspaper.gd), run by parts/selftest.gd. MIT License, Copyright (c) 2026 Rekington. Docs: docs/newspaper.md.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest. Skips while `newspaper` is off.
 ##
@@ -21,13 +21,66 @@ extends Node
 ##                    hold, nothing can be handed in empty, and walking away closes it.
 ##   herald_window    that edition held up: the sheet's view fills the screen at full size, the stamp and the buttons
 ##                    are visible, have a size and are on the screen; pages turn; BACK takes it all down.
+##   herald_unfold    herald_hand: opening a copy unfolds it first: the bar is on the screen, the sheet starts folded and
+##                    pages can't turn yet; when the text comes the bar goes and the sheet is open. The paper in the hand
+##                    is the size the switch says.
+##   herald_stock_view row 9, a shop a player runs: a stack shows the owner's price, whoever stocks it is asked to put
+##                    papers out, a wrong herald_stock is not taken, and the bar of putting them out is on the screen,
+##                    fills and goes (views/newspaper_stands.gd stock_report, on made up data). The server's side is
+##                    herald_stock among the engine checks (modules/newspaper_stands.gd stock_checks).
+##   herald_modules   row 12, the newsroom's desks: a made up edition with every desk's section (business, transport,
+##                    to let, city life, puzzle corner, boxes of rows) becomes pages with every headline once, nothing off
+##                    the page or over anything else (views/newspaper.gd layout). The server's side is in herald_engine:
+##                    herald_filter_new_kinds, herald_module_* (data/herald_modules.gd, data/herald_filter_kinds.gd,
+##                    data/herald_modules_checks.gd, modules/newspaper.gd, herald_desk_front.gd, herald_desk_police.gd,
+##                    herald_desk_record.gd, herald_desk_city.gd, herald_desk_weather.gd, herald_desk_business.gd,
+##                    herald_desk_markets.gd, herald_desk_transport.gd, herald_desk_district.gd, herald_desk_life.gd,
+##                    herald_desk_puzzles.gd, herald_desk_property.gd).
 
 const CHECKS := ["herald_item", "herald_engine", "herald_refused", "herald_layout", "herald_window", "herald_desk",
 	"herald_shop_grocery_terrace", "herald_shop_gunshop", "herald_shop_gas_terrace", "herald_shop_gas_midtown",
-	"herald_shop_grocery_quay", "herald_shop_bodega", "herald_shop_bodega_narrows"]
+	"herald_shop_grocery_quay", "herald_shop_bodega", "herald_shop_bodega_narrows",
+	"herald_unfold",
+	"herald_stock_view",
+	"herald_templates_front", "herald_templates_inside", "herald_jump", "herald_no_holes",   # herald_blocks: BLOCK_CHECKS
+	"herald_lead_sizes",   # herald_lead: the plain sheet's head sizes by class (views/newspaper.gd lead_head_size), no server
+	"herald_grid",   # herald_classifieds (row 14): GRID_CHECKS
+	"herald_specials",   # herald_specials (row 15)
+	"herald_modules"]   # herald_modules (row 12)
+## herald_specials (row 15): the server's checks of the special editions and the monthly review (data/herald_specials_checks.gd).
+const SPECIAL_CHECKS := ["special_hush", "specials_pick", "specials_lead", "specials_force", "specials_off", "specials_monthly",
+	"specials_review", "specials_words"]
 const ENGINE_CHECKS := ["herald_first", "herald_shops", "herald_filter_secrets", "herald_filter_events", "herald_edition_secrets", "herald_midnight",
 	"herald_restart", "herald_stories", "herald_templates", "herald_prices", "herald_weekly", "herald_desk_words", "herald_desk_paper",
-	"herald_desk_money", "herald_copies", "herald_lists"]
+	"herald_desk_money", "herald_copies", "herald_lists",
+	"herald_week_cycle", "herald_advert_runs",
+	"herald_stock",
+	"herald_words2_grammar", "herald_words2_banks", "herald_words2_variety", "herald_words2_tags", "herald_words2_arrests",
+	"herald_blocks_tile", "herald_blocks_budget", "herald_blocks_fillers", "herald_blocks_split", "herald_blocks_fold",
+	"herald_layout_pick", "herald_layout_windows",   # herald_blocks (data/herald_layout_checks.gd)
+	"herald_lead_player_first", "herald_lead_tier_floor", "herald_lead_each_floor", "herald_lead_continuing",
+	"herald_lead_again", "herald_lead_hold", "herald_lead_special", "herald_readers_never_lead", "herald_banner_class",
+	"herald_head_ratio", "herald_quiet_front", "herald_lead_second", "herald_lead_discord", "herald_lead_file",   # herald_lead (data/herald_lead_checks.gd, data/herald_lead.gd)
+	"herald_classifieds_cells", "herald_classifieds_grid", "herald_classifieds_off", "herald_classifieds_room",   # herald_classifieds (modules/herald_classifieds.gd)
+	"herald_filter_new_kinds", "herald_never_lists", "herald_modules_length", "herald_module_isolation", "herald_module_suspend",
+	"herald_modules_variety", "herald_modules_switch_off", "herald_module_front", "herald_module_police", "herald_module_record",
+	"herald_module_city", "herald_module_weather", "herald_module_business", "herald_module_markets", "herald_module_transport",
+	"herald_module_district", "herald_module_life", "herald_module_puzzles", "herald_module_property"]   # herald_modules (data/herald_modules_checks.gd)
+## herald_blocks: the reserved blocks' sheet checks, run by parts/selftest_heraldblocks.gd on the sheet alone (no server,
+## no join); its files: selftest_heraldblocks.gd, newspaper_flow.gd, newspaper_templates.gd, herald_layout.gd.
+const BLOCK_CHECKS := ["herald_templates_front", "herald_templates_inside", "herald_jump", "herald_no_holes"]
+const BLOCK_FILES := ["selftest_heraldblocks.gd", "newspaper_flow.gd", "newspaper_templates.gd", "herald_layout.gd"]
+## herald_classifieds (row 14): the grid's sheet check, run by parts/selftest_heraldgrid.gd on the sheet alone (no server,
+## no join); its files: selftest_heraldgrid.gd, herald_classifieds.gd (views and modules), herald_desk_classifieds.gd,
+## newspaper_flow.gd, newspaper_templates.gd, herald_layout.gd.
+const GRID_CHECKS := ["herald_grid"]
+const GRID_FILES := ["selftest_heraldgrid.gd", "herald_classifieds.gd", "herald_desk_classifieds.gd", "newspaper_flow.gd",
+	"newspaper_templates.gd", "herald_layout.gd"]
+## herald_modules (row 12): the server files herald_modules and the engine's herald_module_* checks cover.
+const MODULE_FILES := ["herald_modules.gd", "herald_filter_kinds.gd", "herald_modules_checks.gd", "herald_desk_front.gd",
+	"herald_desk_police.gd", "herald_desk_record.gd", "herald_desk_city.gd", "herald_desk_weather.gd",
+	"herald_desk_business.gd", "herald_desk_markets.gd", "herald_desk_transport.gd", "herald_desk_district.gd",
+	"herald_desk_life.gd", "herald_desk_puzzles.gd", "herald_desk_property.gd"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const FEATURE := "newspaper"
 const WINDOW := &"hood_rp_newspaper"
@@ -66,6 +119,12 @@ func has_check(check: String) -> bool:
 func run_check(check: String) -> Dictionary:
 	if not _on:
 		return _skip("not a selftest run")
+	if BLOCK_CHECKS.has(check):   # herald_blocks: forwarded to parts/selftest_heraldblocks.gd
+		return await _blocks_check(check)
+	if check == "herald_lead_sizes":   # herald_lead: the sheet alone, no server needed
+		return _check_lead_sizes()
+	if GRID_CHECKS.has(check):   # herald_classifieds: forwarded to parts/selftest_heraldgrid.gd
+		return await _grid_check(check)
 	if not net.active:
 		return _skip("RP is not active")
 	if not net.feature_on(FEATURE):
@@ -87,7 +146,68 @@ func run_check(check: String) -> Dictionary:
 			return await _check_window()
 		"herald_desk":
 			return await _check_desk()
+		"herald_unfold":
+			return await _check_unfold()
+		"herald_stock_view":
+			return _check_stock_view()
+		"herald_specials":   # herald_specials (row 15)
+			return await _check_specials()
+		"herald_modules":
+			return _check_modules()   # herald_modules (row 12)
 	return _fail("no check named %s" % check)
+
+
+## Row 12: an edition with every desk's section is laid out whole (the desks' sections are plain sections to the view).
+func _check_modules() -> Dictionary:
+	var view: Variant = _view()
+	var edition := _made_up()
+	var sections: Array = edition["sections"]
+	var heads := 0
+	for row: Array in [["business", "Business", 2], ["transport", "Transport", 2], ["property", "To let", 1],
+			["life", "City life", 2], ["back", "Puzzle corner", 1]]:
+		var articles: Array = []
+		for i in int(row[2]):
+			heads += 1
+			articles.append({"story": "%s:%d" % [row[0], i], "stage": "", "head": "A desk headline %d" % heads,
+				"body": ["The desk's own first line.", "Row one: two.", "Row two: three.", "Row three: four."]})
+		sections.insert(sections.size() - 2, {"id": row[0], "title": row[1], "articles": articles})
+	edition["weather"] = "Rain for about a third of the day. Changeable. At press time: rain."
+	var pages: Array = view.layout(edition, BOUGHT)
+	var data := {"pages": pages.size()}
+	if pages.is_empty() or pages.size() > 6:
+		return _fail("%d pages" % pages.size(), data)
+	var paper := Rect2(Vector2.ZERO, view.PAGE)
+	var seen := {}
+	for page: Array in pages:
+		var boxes: Array = []
+		for item: Dictionary in page:
+			if item.has("rule"):
+				continue
+			var font: Font = item["font"]
+			var tall: float = font.get_multiline_string_size(item["text"], item["align"], item["width"], item["size"]).y
+			var box := Rect2(item["at"], Vector2(item["width"], tall))
+			if not paper.encloses(box):
+				return _fail("'%s' is off the page" % String(item["text"]).left(40), data)
+			for other: Rect2 in boxes:
+				if other.intersects(box.grow(-1.0)) and absf(other.position.y - box.position.y) > 0.5:
+					return _fail("'%s' is printed over something" % String(item["text"]).left(40), data)
+			boxes.append(box)
+			if String(item["text"]).begins_with("A desk headline"):
+				seen[item["text"]] = int(seen.get(item["text"], 0)) + 1
+	if seen.size() != heads or seen.values().any(func(v: Variant) -> bool: return int(v) != 1):
+		return _fail("%d of %d desk headlines printed once" % [seen.size(), heads], data)
+	return _pass("%d desk pieces in five desk sections on %d pages, nothing off the page or over anything else" % [heads, pages.size()], data)
+
+
+## Row 9: the stack of a player's shop here (views/newspaper_stands.gd stock_report).
+func _check_stock_view() -> Dictionary:
+	var stands: Variant = Engine.get_meta(STANDS) if Engine.has_meta(STANDS) else null
+	if stands == null or not (stands as Object).has_method(&"stock_report"):
+		return _fail("views/newspaper_stands.gd is not loaded")
+	var bad := String(stands.stock_report())
+	if bad != "":
+		return _fail(bad)
+	return _pass("the owner's price on the prompt, put papers out for those who stock it, the bar on the screen")
 
 
 func _view() -> Variant:
@@ -202,7 +322,7 @@ func _made_up() -> Dictionary:
 		"head": "A test advert", "body": ["word ".repeat(32).strip_edges()], "label": "PAID ADVERT",
 		"by": "Paid for by Night Owl"}]})
 	return {"n": 412, "date": "2026-12-16", "from": "2026-12-15", "quiet": false, "sections": sections,
-		"market": [{"name": "BRRT Rockets", "price": 81.5, "change": -0.4}, {"name": "OUT-SPEAK", "price": 40.0, "change": 1.2}],
+		"market": [{"name": "Quayside Couriers", "price": 31.5, "change": -0.4}, {"name": "Spitson Printing Co", "price": 45.0, "change": 1.2}],
 		"figures": [["Arrests", "3"], ["Tickets", "7"], ["Fines", "$1,250"]], "weather": "Rain fell on the city."}
 
 
@@ -297,6 +417,48 @@ func _check_window() -> Dictionary:
 	if bad != "":
 		return _fail(bad, data)
 	return _pass("the paper is up, its stamp and buttons are on the screen, pages turn, BACK takes it down", data)
+
+
+## herald_hand: the window as the server's {ok, unfold} opens it, then the text as it comes. Nothing is sent.
+func _check_unfold() -> Dictionary:
+	var view: Variant = _view()
+	var data := {}
+	var item := ItemDB.get_item(view.ITEM_ID)
+	var want: float = view.HAND_BIGGER if net.feature_on(view.HAND_FEATURE) else 1.0
+	if item == null or not item.hand_scale.is_equal_approx(Vector3.ONE * want):
+		return _fail("the paper in the hand is not %.1f times its size" % want)
+	if view.is_open():
+		hood.ui.close(WINDOW)
+		await _settle()
+	view.begin_unfold(6.0)
+	var opened := await _wait(view.is_open, 3.0)
+	await _settle()
+	var w: Node = UIManager.find_window(WINDOW)
+	var bad := "" if opened else "the paper did not start to unfold"
+	if bad == "":
+		bad = _shown(w, "HeraldUnfold", data)
+	if bad == "":
+		var sheet: Node3D = view._eye_sheet
+		data["folded"] = str(sheet.scale)
+		if sheet.scale.y > 0.95:
+			bad = "the sheet is open at once"
+		elif not (w.find_child("HeraldNext", true, false) as Button).disabled:
+			bad = "pages can be turned before it is open"
+	if bad == "":
+		view.show_edition(_made_up(), BOUGHT, 0)
+		await _settle()
+		data["open"] = str(view._eye_sheet.scale)
+		if (w.find_child("HeraldUnfold", true, false) as Control).visible:
+			bad = "the bar stays after it opened"
+		elif not (view._eye_sheet.scale as Vector3).is_equal_approx(Vector3.ONE):
+			bad = "the sheet stays folded"
+	hood.ui.close(WINDOW)
+	await _settle()
+	if bad == "" and view.is_open():
+		bad = "closing left the paper up"
+	if bad != "":
+		return _fail(bad, data)
+	return _pass("it unfolds with a bar first, then opens with the text; %.1f times in the hand" % want, data)
 
 
 ## The desk's window with a made up offer: nothing is sent, so no counter is needed and nothing is paid.
@@ -394,3 +556,98 @@ func _fail(detail: String, data: Variant = {}) -> Dictionary:
 
 func _skip(detail: String, data: Variant = {}) -> Dictionary:
 	return {"status": "skip", "detail": detail, "data": data}
+
+
+## herald_blocks: parts/selftest_heraldblocks.gd runs the sheet's block checks (BLOCK_CHECKS); it is a piece of main.gd.
+func _blocks_check(check: String) -> Dictionary:
+	var main_node := get_parent()
+	var views: Variant = main_node.get(&"views") if main_node != null else null
+	var node: Variant = (views as Dictionary).get("selftest_heraldblocks") if views is Dictionary else null
+	if node == null or not (node as Object).has_method(&"run_check"):
+		return _fail("parts/%s is not loaded" % BLOCK_FILES[0])
+	var out: Variant = await (node as Object).call(&"run_check", check)
+	return out if out is Dictionary else _fail("parts/%s gave no result for %s" % [BLOCK_FILES[0], check])
+
+
+## herald_lead (row 11): the plain sheet draws the lead's head at its class's size (edition.lead.size, lines), fitted to
+## its lines, and every other head at most the lead's divided by 1.4; with no size in the edition, today's 54 and 33.
+func _check_lead_sizes() -> Dictionary:
+	var view: Variant = _view()
+	if view == null:
+		return _fail("views/newspaper.gd is not loaded")
+	var seen := {}
+	for row: Array in [["", 0, 0, "Alarm at First Midtown Bank"], ["A", 96, 2, "Alarm at First Midtown Bank"],
+			["A", 96, 2, "Shops robbed four times in one day as the alarms ring all over the city again tonight"],
+			["B", 78, 2, "Shops hit four times in a day"], ["C", 64, 3, "Save-Rite Market robbed again"],
+			["D", 54, 3, "Arrest in Pier Street after shop robbery"], ["E", 44, 3, "Five lamps down in Old Brook"]]:
+		var edition := _made_up()
+		var front: Dictionary = (edition["sections"] as Array)[0]
+		(front["articles"] as Array)[0]["head"] = String(row[3])
+		if String(row[0]) != "":
+			edition["lead"] = {"id": "test", "tier": 1, "class": row[0], "size": row[1], "lines": row[2]}
+		var lead_size := -1
+		var others := 0
+		var font: Font = null
+		for page: Array in view.layout(edition, BOUGHT):
+			for item: Dictionary in page:
+				if item.has("rule"):
+					continue
+				if String(item["text"]) == String(row[3]):
+					lead_size = int(item["size"])
+					font = item["font"]
+				elif String(item["text"]).begins_with("A test headline"):
+					others = maxi(others, int(item["size"]))
+		var want := int(row[1]) if String(row[0]) != "" else int(view.SIZE_LEAD)
+		if lead_size < 0 or font == null:
+			return _fail("class '%s': the lead's head is not on the sheet" % row[0])
+		if lead_size > want or lead_size < 24:
+			return _fail("class '%s': the head is %d, the class says %d" % [row[0], lead_size, want])
+		if String(row[0]) == "" and (lead_size != int(view.SIZE_LEAD) or others != int(view.SIZE_HEAD)):
+			return _fail("no class: the heads are %d and %d, not today's" % [lead_size, others])
+		if String(row[0]) != "":
+			var tall: float = font.get_multiline_string_size(String(row[3]), HORIZONTAL_ALIGNMENT_LEFT, view.PAGE.x - view.MARGIN * 2.0, lead_size).y
+			if tall > font.get_height(lead_size) * int(row[2]) + 1.0:
+				return _fail("class %s: the head takes more than %d lines" % [row[0], row[2]])
+		if float(lead_size) < 1.4 * float(others):
+			return _fail("class '%s': the lead's head %d is under 1.4 times %d" % [row[0], lead_size, others])
+		seen["%s %s" % [row[0], row[3].left(12)]] = [lead_size, others]
+	return _pass("the lead's head by class on the plain sheet, the others under it by 1.4", seen)
+## herald_classifieds (row 14): parts/selftest_heraldgrid.gd runs the grid's sheet check (GRID_CHECKS); a piece of main.gd.
+func _grid_check(check: String) -> Dictionary:
+	var main_node := get_parent()
+	var views: Variant = main_node.get(&"views") if main_node != null else null
+	var node: Variant = (views as Dictionary).get("selftest_heraldgrid") if views is Dictionary else null
+	if node == null or not (node as Object).has_method(&"run_check"):
+		return _fail("parts/%s is not loaded" % GRID_FILES[0])
+	var out: Variant = await (node as Object).call(&"run_check", check)
+	return out if out is Dictionary else _fail("parts/%s gave no result for %s" % [GRID_FILES[0], check])
+## herald_specials (row 15): the server's special and monthly checks all pass (they run on scratch data whatever the switch
+## says), and the sheet's number line says "Monthly No." and "SPECIAL EDITION" for the new editions only.
+func _check_specials() -> Dictionary:
+	var view: Variant = _view()
+	var lines := {"monthly": "", "special": "", "plain": ""}
+	if view != null and (view as Object).has_method(&"number_line"):
+		lines["monthly"] = str(view.number_line({"n": 7, "weekly": true, "monthly": true}))
+		lines["special"] = str(view.number_line({"n": 9, "special": "wave", "special_of": "wave"}))
+		lines["plain"] = str(view.number_line({"n": 9}))
+	var bad := PackedStringArray()
+	if not String(lines["monthly"]).begins_with("Monthly No. 7") or not String(lines["special"]).contains("SPECIAL EDITION") \
+			or String(lines["plain"]) != "No. 9":
+		bad.append("the number line: %s" % str(lines))
+	if _engine.is_empty():
+		net.request("herald_selftest", {})
+		if not await _wait(func() -> bool: return not _engine.is_empty()):
+			return _fail("no herald_selftest_result")
+	var d: Dictionary = _engine.back()
+	var seen := {}
+	for r: Variant in d.get("results", []):
+		if r is Dictionary:
+			seen[String(r.get("name", ""))] = r
+	for want: String in SPECIAL_CHECKS:
+		if not seen.has(want):
+			bad.append("the server did not run %s" % want)
+		elif not bool((seen[want] as Dictionary).get("ok", false)):
+			bad.append("%s: %s" % [want, (seen[want] as Dictionary).get("detail", "")])
+	if not bad.is_empty():
+		return _fail("; ".join(bad), lines)
+	return _pass("the server's %d special and monthly checks pass, the number line says so" % SPECIAL_CHECKS.size(), lines)

@@ -1,6 +1,6 @@
 extends Node
 ## The line graph every numeric screen shares (J89): the number big at the top, what it did over the period, the line,
-## its high and low, and the period selector 1D, 3D, 7D, ALL. Copyright (c) 2026 Rekington.
+## its high and low, and the period selector 1D, 3D, 7D, ALL. MIT License, Copyright (c) 2026 Rekington.
 ## Docs: docs/phone_charts.md. Server: hood_rp_server modules/number_history.gd.
 ##
 ## Screens draw it with phone_row.gd chart(key, opts) (it finds this node through Engine.get_meta(&"hood_rp_charts"));
@@ -9,15 +9,15 @@ extends Node
 ## never rebuilt for it, so a list keeps its scroll and a text box its text. A page that is rebuilt for its own reasons
 ## gets the same graph back at once from what is kept here. The line is painted again only when it is another line.
 ##
-## chart(key, opts): key as in number_history.gd ("vault", "co:mvidiyar", "xp:taxi" ...). opts, all optional:
+## chart(key, opts): key as in number_history.gd ("vault", "co:qcr", "co:ix_inner", "xp:taxi" ...). opts, all optional:
 ##   title   the dim line over the number. Without it there is no big number (a graph under a row that shows it)
 ##   value   the number as the screen knows it now: shown big, and the end of the line
-##   unit    "money" (default), "price", "coins", "rigs", "xp" or "count"
+##   unit    "money" (default), "price", "coins", "rigs", "xp", "points" (an exchange's index, F10.3) or "count"
 ##   tag     written after a "coins" number
 ##   neutral true: up is not good and down not bad (money spent, supply), so no green or red
 ##   height  of the line itself (HEIGHT)
 ## The period is one for all graphs and stays until it is changed or the game closes.
-## A number with fewer than two points shows "No history yet".
+## A number with fewer than two points shows "No history yet"; without an answer, or refused, "Information unavailable."
 ##
 ## Tester: set_period(p), period(), feed("test:...", line) (a made up line, never asked for), state_of(chart) -> {key,
 ##   points, paints, message, high, low, note}.
@@ -82,7 +82,7 @@ var _Row: GDScript
 var _period := "7D"
 var _lines := {}                     # key -> the server's last line {ok, now, points, day1, step}
 var _asked := {}                     # key -> msec of the last request
-var _first := {}                     # key -> msec of the first request without an answer yet
+var _first := {}                     # key -> msec it was first wanted, until an answer
 var _values := {}                    # key -> the last value a screen gave
 var _queue: Array = []               # keys to ask for
 var _charts: Array[Dictionary] = []  # the graphs that exist: {root, plot, key, opts, value, note, from, high, low, periods, message}
@@ -127,8 +127,6 @@ func _process(delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	for key: String in keys:
 		_asked[key] = now
-		if not _lines.has(key) and not _first.has(key):
-			_first[key] = now
 
 
 ## The graphs a player is looking at stay fresh; the ones that are gone are forgotten.
@@ -150,6 +148,8 @@ func _want(key: String, older_than: int) -> void:
 		return
 	if Time.get_ticks_msec() - int(_asked.get(key, -1000000)) >= older_than:
 		_queue.append(key)
+		if not _lines.has(key) and not _first.has(key):
+			_first[key] = Time.get_ticks_msec()
 
 
 func _on_numbers(data: Variant) -> void:
@@ -350,9 +350,13 @@ func _update(c: Dictionary) -> void:
 	var days := float(DAYS[_period])
 	var cut: Array = window(points, now, days, step)
 	if points.size() < 4 or cut.size() < 4:
-		var waiting: bool = line.is_empty() and net.active and not key.begins_with(TEST) \
-			and Time.get_ticks_msec() - int(_first.get(key, Time.get_ticks_msec())) < WAIT_MS
-		plot.set_line(PackedVector2Array(), PhoneWindow.DIM, hood.t("Loading...") if waiting else hood.t("No history yet"))
+		var message := "No history yet"   # only after an answer
+		if line.is_empty() and not key.begins_with(TEST):
+			var waiting: bool = net.active and Time.get_ticks_msec() - int(_first.get(key, Time.get_ticks_msec())) < WAIT_MS
+			message = "Asking..." if waiting else "Information unavailable."
+		elif not bool(line.get("ok", true)):
+			message = "Information unavailable."
+		plot.set_line(PackedVector2Array(), PhoneWindow.DIM, hood.t(message))
 		for part: String in ["note", "from", "high", "low"]:
 			(c[part] as Label).text = " "
 		return
@@ -366,11 +370,11 @@ func _update(c: Dictionary) -> void:
 	var first_day := floori(float(cut[0]) + 0.001) + day1
 	var over: String = hood.t("in 1 day") if _period == "1D" else hood.t("in %d days") % int(days)
 	if days <= 0.0 or float(cut[0]) > now - days + 0.5:
-		over = hood.t("since day %d") % first_day   # there is no more history than this
+		over = (hood.t("since %s") % _cdate().day(floori(float(cut[0]) + 0.001) + 1, "")) if bool(_cdate().on()) else hood.t("since day %d") % first_day   # there is no more history than this
 	var note: Label = c["note"]
 	note.text = (hood.t("No change") if flat else change_text(change, f["percent"], unit, tag)) + " " + over
 	note.add_theme_color_override("font_color", colour)
-	(c["from"] as Label).text = hood.t("Day %d") % first_day
+	(c["from"] as Label).text = _cdate().day(floori(float(cut[0]) + 0.001) + 1, hood.t("Day %d") % first_day)
 	(c["low"] as Label).text = hood.t("Low %s") % text_of(float(f["low"]), unit, "")
 	(c["high"] as Label).text = hood.t("High %s") % text_of(float(f["high"]), unit, "")
 
@@ -395,4 +399,11 @@ static func text_of(value: float, unit: String, tag: String) -> String:
 			return text if tag == "" else text + " " + tag
 		"xp":
 			return "%d XP" % roundi(value)
+		"points":
+			return "%.1f" % value
 	return str(roundi(value))
+
+
+## ../city_date.gd: the city's date while `city_date` is on (docs/city_date.md).
+func _cdate() -> GDScript:
+	return load((get_script() as Script).resource_path.get_base_dir().get_base_dir().path_join("city_date.gd"))

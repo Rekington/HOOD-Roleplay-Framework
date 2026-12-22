@@ -1,29 +1,30 @@
 extends Node
 ## Tester checks for crypto wallets (J87: client parts/crypto_wallets.gd and views/stash_window.gd, server
-## modules/crypto_wallets.gd), run by parts/selftest.gd. Copyright (c) 2026 Rekington. Docs: docs/crypto.md.
+## modules/crypto_wallets.gd), run by parts/selftest.gd. MIT License, Copyright (c) 2026 Rekington. Docs: docs/crypto.md.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest. Skips while `crypto` is off.
 ##
 ## Checks (CHECKS, normal mode):
-##   wallet_items           the three wallet items are known here, free, never stack, and are green, blue and red.
-##   wallet_banker_entry    the Lucky 14 cashier's CRYPTO offers CRYPTO WALLETS (action wallets); the bank has none.
+##   wallet_items           the three wallet items are known here, have no resale value, never stack, and are green, blue and red.
+##   wallet_banker_entry    the Lucky 14 cashier's CRYPTO offers CRYPTO WALLETS (action wallets); the bank has MY WALLETS under
+##                          VAULT AND CASES.
 ##   wallet_engine          wallet_selftest: the server's own checks on scratch data all pass (ENGINE_CHECKS): free
 ##                          issue, collecting needs the matching wallet, coins moved not copied, a wrong coin refused,
 ##                          bank and withdraw, the stash slots take only their own coin, spending converts and refuses
 ##                          when short, buying coins to spend them gains nothing, a refund returns the same coins once,
 ##                          theft keeps the balance with the item, supply unchanged, save and load.
-##   wallet_refused_away    away from the cashier, wallet_get and wallet_bank answer "Only at the Lucky 14 cashier".
+##   wallet_refused_away    away from a counter, wallet_get, wallet_bank and wallet_vault answer "Only at the bank counter".
 ##   wallet_pay_route       with a wallet switched on (the tester's own state, nothing sent) the game's shop functions
 ##                          count only the wallet: funds, split, refusal, the pay line; off again, they count cash.
 ##   wallet_window          the window really shows a card per coin in its frame colour, PAY WITH THIS, the amount
-##                          field, BANK, WITHDRAW and GET WALLET: every one visible, with a size, on the screen.
+##                          field, TOP UP, MOVE TO BLOCKCHAIN, PUT IN VAULT, a vault wallet's TAKE OUT and GET WALLET: every one visible, with a size, on the screen.
 ##   wallet_stash_slots     the Stash window (the tester's own contents) really shows three framed wallet slots.
 ## Officer mode (OFFICER_CHECKS):
 ##   wallet_police_refused  wallet_open answers ok false for police.
 
 const CHECKS := ["wallet_items", "wallet_banker_entry", "wallet_engine", "wallet_refused_away", "wallet_pay_route",
 	"wallet_window", "wallet_stash_slots", "wallet_police_refused"]
-const ENGINE_CHECKS := ["wallet_issue", "wallet_collect_needs", "wallet_collect_moves", "wallet_wrong_coin",
+const ENGINE_CHECKS := ["wallet_issue", "wallet_price", "wallet_collect_needs", "wallet_collect_moves", "wallet_wrong_coin",
 	"wallet_bank_withdraw", "wallet_vault_slots", "wallet_spend", "wallet_spend_no_gain", "wallet_refund",
 	"wallet_theft", "wallet_supply", "wallet_save_load"]
 const SELFTEST_ARG := "--hood-rp-selftest="
@@ -33,7 +34,7 @@ const COINS := ["kastelkoin", "harbourium", "chromecoin"]
 const WINDOW := &"hood_rp_wallets"
 const STASH_WINDOW := &"hood_rp_stash"
 const SELLER := &"gas_vendor"
-const AWAY := "Only at the Lucky 14 cashier"
+const AWAY := "Only at the bank counter"
 const SERIAL := 10000001
 
 var hood
@@ -130,9 +131,16 @@ func _check_entry() -> Dictionary:
 	if not (crypto.get("options", []) as Array).has("rpl_wallets") or String(entry.get("action", "")) != "wallets":
 		return _fail("the cashier's CRYPTO does not offer CRYPTO WALLETS", data)
 	for id: Variant in bank.get("nodes", {}):
-		if String(id).contains("wallet"):
+		if String(id).contains("wallet") and id != "rpb_wallets":
 			return _fail("the bank talks about wallets (%s)" % id, data)
-	return _pass("CRYPTO WALLETS is at the Lucky 14 cashier only", data)
+	data["bank"] = (bank.get("nodes", {}) as Dictionary).get("rpb_wallets", {})
+	if (data["bank"] as Dictionary).is_empty() and ((await _ask()).get("carried", []) as Array).is_empty():
+		return _skip("the cashier has CRYPTO WALLETS; the bank offers this tester none (no wallet, never met him)")
+	if String((data["bank"] as Dictionary).get("action", "")) != "wallets" \
+			or not ((bank.get("root", []) as Array).any(func(o: Variant) -> bool:
+				return String(o.get("id", "")) == "rpb_wallets" and String(o.get("group", "")) != "")):
+		return _fail("the bank's MY WALLETS is missing, or not with the vault's", data)
+	return _pass("CRYPTO WALLETS at the cashier, MY WALLETS under the bank's vault", data)
 
 
 func _check_engine() -> Dictionary:
@@ -163,8 +171,11 @@ func _check_away() -> Dictionary:
 		return _skip("no wallets for this account: %s" % state.get("reason", ""))
 	if bool(state.get("at_cashier", false)):
 		return _skip("the tester stands at the cashier")
+	if bool(state.get("at_bank", false)):
+		return _skip("the tester stands at the bank's counter")
 	var data := {}
-	for req: Array in [["wallet_get", {"coin": "kastelkoin"}], ["wallet_bank", {"op": "bank", "serial": SERIAL, "all": true}]]:
+	for req: Array in [["wallet_get", {"coin": "kastelkoin"}], ["wallet_bank", {"op": "bank", "serial": SERIAL, "all": true}],
+			["wallet_vault", {"op": "put", "serial": SERIAL}]]:
 		var from := _alerts.size()
 		net.request(String(req[0]), req[1])
 		if not await _wait(func() -> bool: return _alerts.size() > from):
@@ -175,17 +186,18 @@ func _check_away() -> Dictionary:
 	var after := await _ask()
 	if after.get("carried") != state.get("carried") or after.get("coins") != state.get("coins"):
 		return _fail("the refused requests changed something", {"before": state, "after": after})
-	return _pass("no wallet and no banking away from the cashier", data)
+	return _pass("no wallet, no top up and no vault away from a counter", data)
 
 
 ## The tester's own state: one KKN wallet with 2 coins, worth $50.
 func _fake(at_cashier: bool, paying: bool) -> Dictionary:
 	var on := {"serial": SERIAL, "coin": "kastelkoin", "name": "KastelKoin", "tag": "KKN", "worth": 50}
-	return {"ok": true, "reason": "", "at_cashier": at_cashier, "coins": [
+	return {"ok": true, "reason": "", "at_cashier": at_cashier, "at_bank": at_cashier, "price": 100, "coins": [
 		{"id": "kastelkoin", "name": "KastelKoin", "tag": "KKN", "banked": 1500000},
 		{"id": "harbourium", "name": "Harbourium", "tag": "HBR", "banked": 0},
 		{"id": "chromecoin", "name": "ChromeCoin", "tag": "CHRM", "banked": 0}],
 		"carried": [{"serial": SERIAL, "coin": "kastelkoin", "u": 2000000, "worth": 50}],
+		"vaulted": [{"serial": SERIAL + 1, "coin": "harbourium", "u": 1000000, "worth": 20}],
 		"paying": on if paying else {}}
 
 
@@ -234,16 +246,19 @@ func _check_window() -> Dictionary:
 		if bad == "":
 			bad = _frame_problem(w, "WalletCard_" + coin, part.TINTS[coin], data)
 	for control: String in ["WalletPay_%d" % SERIAL, "WalletAmount_%d" % SERIAL, "WalletBank_%d" % SERIAL,
-			"WalletWithdraw_%d" % SERIAL, "WalletGet_harbourium", "WalletGet_chromecoin"]:
+			"WalletWithdraw_%d" % SERIAL, "WalletVault_%d" % SERIAL,
+			"WalletVault_%d" % (SERIAL + 1), "WalletGet_harbourium", "WalletGet_chromecoin"]:
 		if bad == "":
 			bad = _shown(w, control, data)
 	if bad == "" and w.find_child("WalletGet_kastelkoin", true, false) != null:
 		bad = "a second KKN wallet is offered while one is carried"
+	if bad == "" and w.find_child("WalletPay_%d" % (SERIAL + 1), true, false) != null:
+		bad = "a wallet in the vault can pay"
 	hood.ui.close(WINDOW)
 	part.test_end()
 	if bad != "":
 		return _fail(bad, data)
-	return _pass("green, blue and red cards; pay, amount, bank, withdraw and get are all on the screen", data)
+	return _pass("green, blue and red cards; pay, amount, top up, blockchain, vault and get are all on the screen", data)
 
 
 func _check_stash() -> Dictionary:

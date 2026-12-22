@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for item facts (server modules/item_facts.gd, client parts/item_facts.gd and the tooltip patches),
-## run by parts/selftest.gd. Copyright (c) 2026 Rekington. Docs: docs/item_facts.md.
+## run by parts/selftest.gd. MIT License, Copyright (c) 2026 Rekington. Docs: docs/item_facts.md.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check().
@@ -23,7 +23,7 @@ const CHECKS := ["itemfacts_server", "itemfacts_lines", "itemfacts_tooltip", "it
 const SELFTEST_ARG := "--hood-rp-selftest="
 const WAIT := 8.0
 const SERVER_CHECKS := ["gun_no_serial", "city_gear_civilian", "gun_serial_unknown", "printer", "miner", "drug",
-	"legal_item", "blank_phone", "kind_lines", "reasons"]
+	"legal_item", "blank_phone", "kind_lines", "reasons", "serial_in_hand"]
 ## [id, serial, red lines, green lines]
 const CASES := [
 	["pistol", 0, ["No serial", "Illegal: no serial"], []],

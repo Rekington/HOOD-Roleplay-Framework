@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the gang plugs and the biggest gang (J35, J30: server modules/gang_plugs.gd, views/territory.gd), run
-## by parts/selftest.gd. Copyright (c) 2026 Rekington. Docs: docs/gang_plugs.md.
+## by parts/selftest.gd. MIT License, Copyright (c) 2026 Rekington. Docs: docs/gang_plugs.md.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
 ## The switch is off by default: the screens are drawn with `territory` switched on in this client only, from the made-up

@@ -1,5 +1,5 @@
 extends Node
-## Voice on screen (client only): you can see that your mic works and who you hear. By Rekington. All rights reserved (private test build, see LICENSE).
+## Voice on screen (client only): you can see that your mic works and who you hear. MIT, by Rekington.
 ## Design: docs/research/menus_voice_hud_and_kastel_quest.md section 6 and the answers from Rekington under it.
 ## Reads parts/voice.gd (sending, mic_level, heard), views/radio.gd (talkers, state), views/calls.gd (last_state)
 ## and parts/names.gd (name_of_peer, knows_peer, sees_peer). It sends nothing and decides nothing.
@@ -13,7 +13,8 @@ extends Node
 ##                     notices, and radio voice that arrives without one).
 ##   Call              "Call: Mum" while the other end of your call talks: the saved name, else the number.
 ##   Near              the names you know of the players whose voice you hear nearby, else "Stranger"; "Masked" when
-##                     their face is covered. At most NEAR_LINES.
+##                     their face is covered; "Someone" when a wall is between you (sees_peer below). At most NEAR_LINES,
+##                     one "Someone" for all of them.
 ## Over heads: a small drawn speaker icon over each player whose nearby voice is playing, pulsing with their level. A
 ## different icon (a masked head) when they wear something in the mask slot. Hidden while they crouch, past voice range
 ## (ICON_RANGE), when a wall is between you (the name tag line of sight check, names.gd sees_peer), and with the HUD
@@ -48,6 +49,7 @@ const ROUTE_CALL := 4
 ## yellow from 55 % of full scale, red from 90 %.
 const STRANGER := "Stranger"
 const MASKED := "Masked"
+const UNSEEN := "Someone"
 
 var hood
 var net: Node
@@ -218,20 +220,21 @@ func _who_lines(voice: Object) -> Array:
 	var me := multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 0
 	var heard: Dictionary = voice.call(&"heard") if voice.has_method(&"heard") else {}
 	var radio: Object = _meta(&"hood_rp_radio")
-	var radio_peers := {}
+	var radio_peers := {}   # talkers (voice ids) that have their line
 	if radio != null and radio.has_method(&"talkers"):
 		for t: Dictionary in radio.call(&"talkers"):
 			if out.size() >= RADIO_LINES:
 				break
-			radio_peers[int(t.get("peer", 0))] = true
+			radio_peers[int(t.get("talker", 0))] = true
 			out.append(_radio_line(String(t.get("short", "")), String(t.get("callsign", ""))))
 	var near: Array = []
 	var call_line := ""
 	for peer: int in heard:
 		var h: Dictionary = heard[peer]
 		var routes: Dictionary = h.get("routes", {})
+		# somebody near who also talks on our channel: their radio_talk line has another id, so no second one here
 		if now - int(routes.get(ROUTE_RADIO, -100000)) < HEARD_MS and not radio_peers.has(peer) \
-				and out.size() < RADIO_LINES:
+				and (peer < 0 or peer == me) and out.size() < RADIO_LINES:
 			radio_peers[peer] = true
 			if peer == me:   # the tester's echo: our own transmission as a listener hears it
 				out.append(_radio_line(_tx_short(), String(_radio_state().get("callsign", ""))))
@@ -240,7 +243,9 @@ func _who_lines(voice: Object) -> Array:
 		if now - int(routes.get(ROUTE_CALL, -100000)) < HEARD_MS and call_line == "":
 			call_line = hood.t("Call: %s") % _caller_name()
 		if now - int(routes.get(ROUTE_PROX, -100000)) < HEARD_MS and near.size() < NEAR_LINES:
-			near.append(_who(peer))
+			var who := _who(peer)
+			if who != hood.t(UNSEEN) or not near.has(who):
+				near.append(who)
 	if call_line != "":
 		out.append(call_line)
 	out.append_array(near)
@@ -259,11 +264,14 @@ func _title(text: String) -> String:
 	return " ".join(words)
 
 
-## The name we know for `peer`, else Stranger; Masked when their face is covered.
+## The name we know for `peer`, else Stranger; Masked when their face is covered; Someone when we don't see them.
 func _who(peer: int) -> String:
+	var names: Object = _meta(&"hood_rp_names")
+	var me := multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 0
+	if peer != me and (names == null or not names.has_method(&"sees_peer") or not bool(names.call(&"sees_peer", peer))):
+		return hood.t(UNSEEN)
 	if _masked(_body(peer)):
 		return hood.t(MASKED)
-	var names: Object = _meta(&"hood_rp_names")
 	if names != null and names.has_method(&"knows_peer") and bool(names.call(&"knows_peer", peer)):
 		var n := String(names.call(&"name_of_peer", peer))
 		if n != "" and n != "???":
@@ -318,7 +326,7 @@ func _update_icons(voice: Object) -> void:
 	var heard: Dictionary = voice.call(&"heard") if voice.has_method(&"heard") else {}
 	var hud_on := UIManager == null or not UIManager.has_method(&"is_hud_visible") or bool(UIManager.call(&"is_hud_visible"))
 	var names: Object = _meta(&"hood_rp_names")
-	var cam := get_viewport().get_camera_3d()
+	var cam := net.camera() as Camera3D
 	var want := {}
 	if hud_on and cam != null:
 		for peer: int in heard:

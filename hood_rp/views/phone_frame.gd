@@ -1,6 +1,6 @@
 extends Node
 ## The frame around every phone screen on HOOD RP (J55): a strip on top with your name, your number and the time, and a
-## bar at the bottom with Back, Home and Search. Copyright (c) 2026 Rekington. Docs: docs/phone_kit.md.
+## bar at the bottom with Back, Home and Search. MIT License, Copyright (c) 2026 Rekington. Docs: docs/phone_kit.md.
 ##
 ## No game file is changed: the game's pages all fill PhoneWindow `_screen_fx` by their anchors, so giving that node a
 ## top and bottom offset makes room, and the strip and the bar are added beside it under the screen's Root. Off RP, and

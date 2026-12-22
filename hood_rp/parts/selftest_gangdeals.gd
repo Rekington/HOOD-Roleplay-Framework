@@ -1,15 +1,15 @@
 extends Node
 ## Tester checks for gang pacts, the temporary boss and gang history (J34, J30, J92: server modules/gang_diplomacy.gd,
-## views/gang_deals.gd), run by parts/selftest.gd. Copyright (c) 2026 Rekington. Docs: docs/gangs.md.
+## views/gang_deals.gd), run by parts/selftest.gd. MIT License, Copyright (c) 2026 Rekington. Docs: docs/gangs.md.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
 ## The switches are off by default, so the screens are drawn with them switched on in this client only, from made-up
-## answers, and put back after. Nothing that sends a deal is tapped twice.
+## answers, and put back after. Nothing that sends a deal gets its YES.
 ##
 ## Checks (CHECKS, normal mode, in game with RP on):
 ##   gangdeals_engine   gang_deals_selftest: the server's checks on scratch gangs (SERVER_CHECKS), also with the switches off.
 ##   gangdeals_screens  every Rivals and History screen with the longest names the server allows: header, rows, buttons, no
-##                      cut text, Back one screen at a time; breaking a pact asks for a second tap.
+##                      cut text, Back one screen at a time; breaking a pact asks ARE YOU SURE? on a screen of its own.
 ##   gangdeals_hidden   switches off, a police phone and somebody else's phone show none of it; a member gets no deal
 ##                      buttons and a temporary boss no button to break a pact.
 ##   gangdeals_refused  the real server refuses the tester, who is in no gang: no list, no history, no deal.
@@ -18,7 +18,9 @@ const CHECKS := ["gangdeals_engine", "gangdeals_screens", "gangdeals_hidden", "g
 const SERVER_CHECKS := ["deals_intro_says_nothing", "deals_intro_only_boss", "deals_intro_limits", "deals_intro_no_is_silent",
 	"deals_meet", "deals_intro_expires", "deals_not_in_touch", "deals_offer", "deals_refused_then_rest", "deals_offer_expires",
 	"deals_allied_7_days", "deals_truce_7_days", "deals_break_marks", "deals_break_24_hours", "deals_cancel_marked_free",
-	"deals_war_one_peace_both", "deals_disbanded", "lead_offline_keeps", "lead_rank_order", "lead_limits",
+	"deals_war_one_peace_both", "deals_disbanded",
+	"harbour_starts_neutral", "harbour_real_boss_only", "harbour_war_declared", "harbour_war_for_good", "harbour_war_joined",
+	"harbour_war_disbanded", "lead_offline_keeps", "lead_rank_order", "lead_limits",
 	"lead_nobody_left", "lead_release", "history_rows", "history_private", "history_cap_restart", "history_gone_with_gang"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const CONTACTS := "hood_rp_contacts"
@@ -158,6 +160,7 @@ func _walk_screens(view: Object, deals: Object, phone: Object, kit: Node, bad: A
 	# [mode, the state, what to set on the view before it, the modes Back goes through]
 	var walks := [["gang", many, {}, ["home"]], ["rivals", few, {}, ["gang"]], ["rivals", many, {}, ["gang"]],
 		["rivals_in", many, {&"_status_in": "war"}, ["rivals", "gang"]], ["rival_ask", few, {&"_rival": "ask0"}, ["rivals"]],
+		["rival_harbour", few, {}, ["rivals", "gang"]], ["rival_harbour", many, {}, ["rivals"]],
 		["gang_log", many, {}, ["gang"]], ["gang_log_in", many, {&"_group": "deals"}, ["gang_log", "gang"]],
 		["gang_log_in", many, {&"_group": "turf"}, ["gang_log"]]]
 	for i in 8:
@@ -183,11 +186,12 @@ func _walk_screens(view: Object, deals: Object, phone: Object, kit: Node, bad: A
 	kit.call(&"_look", view, "number", bad, walked)
 	if _button(kit, view, "Introduce your gang") == null:
 		bad.append("a number's file has no Introduce your gang")
-	# one tap never breaks a pact or starts a war: it only says what the second one does
-	for pick: Array in [["g1", "Break the pact", "break"], ["g3", "Declare war", "war"], ["g0", "Offer peace", "propose_peace"]]:
+	# one tap never breaks a pact or starts a war: it opens the question
+	for pick: Array in [["g1", "Break the pact"], ["g3", "Declare war"], ["g0", "Offer peace"], ["", "Declare war"]]:
 		_set_up(view, deals, kit, few)
+		var mode := "rival" if pick[0] != "" else "rival_harbour"
 		deals.set(&"_rival", pick[0])
-		view.call(&"_go", "rival")
+		view.call(&"_go", mode)
 		await _frames(3)
 		var btn := _button(kit, view, pick[1])
 		if btn == null:
@@ -195,11 +199,14 @@ func _walk_screens(view: Object, deals: Object, phone: Object, kit: Node, bad: A
 			continue
 		btn.pressed.emit()
 		await _frames(4)
-		kit.call(&"_look", view, "rival", bad, walked)
-		if String(view.get(&"_confirm")) != pick[2] or String(view.get(&"_status")) == "" \
-				or _button(kit, view, "Tap again: " + String(pick[1])) == null:
-			bad.append("'%s' does not ask for a second tap" % pick[1])
-	return "%d screens whole, Back goes one at a time, breaking a pact takes two taps" % walked.size()
+		kit.call(&"_look", view, "sure", bad, walked)
+		if _button(kit, view, "YES") == null or _button(kit, view, "NO") == null:
+			bad.append("'%s' has no YES and NO" % pick[1])
+		phone.call(&"_back_step")
+		await _frames(3)
+		if String(view.get(&"_mode")) != mode:
+			bad.append("Back from the question of '%s' shows '%s'" % [pick[1], view.get(&"_mode")])
+	return "%d screens whole, Back goes one at a time, breaking a pact asks first" % walked.size()
 
 
 func _walk_hidden(view: Object, deals: Object, layout: Object, kit: Node, bad: Array[String]) -> String:
@@ -215,6 +222,23 @@ func _walk_hidden(view: Object, deals: Object, layout: Object, kit: Node, bad: A
 		await _frames(3)
 		if not _buttons(kit, view).is_empty():
 			bad.append("a member who doesn't lead gets buttons: %s" % str(_buttons(kit, view).keys()))
+	# the Harbour Boys: only the real boss may, at war nobody has a button, an older server or the switch off shows no row
+	for harbour: Dictionary in [{"war": false, "may": false}, {"war": true, "may": false}, {}]:
+		var state: Dictionary = few.duplicate(true)
+		state["harbour"] = harbour
+		if harbour.is_empty():
+			state.erase("harbour")
+		_set_up(view, deals, kit, state)
+		view.call(&"_go", "rivals")
+		await _frames(3)
+		if (_button(kit, view, "Harbour Boys") == null) != harbour.is_empty():
+			bad.append("Rivals with %s: the Harbour Boys row is wrong" % str(harbour))
+		view.call(&"_go", "rival_harbour")
+		await _frames(3)
+		if String(view.get(&"_mode")) != ("rivals" if harbour.is_empty() else "rival_harbour"):
+			bad.append("the Harbour Boys with %s show '%s'" % [str(harbour), view.get(&"_mode")])
+		elif not harbour.is_empty() and _button(kit, view, "Declare war") != null:
+			bad.append("the Harbour Boys with %s have a button" % str(harbour))
 	# a temporary boss
 	var temp: Dictionary = few.duplicate(true)
 	temp["break"] = false
@@ -278,7 +302,7 @@ func _made_up(count: int) -> Dictionary:
 		asks.append({"gang": "ask%d" % i, "name": NAME24, "left": 86399})
 		sent.append({"number": "555-014%d" % i, "left": 86399})
 	return {"ok": true, "reason": "", "deal": true, "break": true, "blocked_left": 0 if count <= 6 else 86399,
-		"gangs": gangs, "asks": asks, "sent": sent}
+		"gangs": gangs, "asks": asks, "sent": sent, "harbour": {"war": count > 6, "may": count <= 6}}
 
 
 func _set_up(view: Object, deals: Object, kit: Node, state: Dictionary) -> void:

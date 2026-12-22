@@ -1,5 +1,5 @@
 extends Node
-## Police, EMS and street radio, client side (Phase 3, server feature `voice_radio`). By Rekington. All rights reserved (private test build, see LICENSE).
+## Police, EMS and street radio, client side (Phase 3, server feature `voice_radio`). MIT, by Rekington.
 ## Design: docs/research/voice_radio_admin.md part B (phase 1). Server: hood_rp_server modules/radio.gd, which decides
 ## everything (who has a working radio, which channels, who may talk); this file shows and asks.
 ##
@@ -95,11 +95,12 @@ const VOLUME_DB := {"low": -10.0, "mid": 0.0, "high": 5.0}
 const VOLUME_TEXT := {"low": "LOW", "mid": "MID", "high": "HIGH"}
 const HUD_LINES := 3
 const TALK_STALE_MS := 25000      # a talker line with no end notice goes after this long
+const GAINS_KEPT := 32            # volumes of past transmissions kept (parts/voice.gd radio_gain_db)
 const KIND_NAMES := {"police": "Police radio", "ems": "EMS radio", "street": "Street radio"}
 const STATUS_TEXT := {"no_radio": "NO RADIO", "off_duty": "OFF DUTY", "dead": "DEAD", "off": "OFF", "no_body": "...",
 	"no_gang": "NO GANG", "no_signal": "NO SIGNAL"}
 const WHY_TEXT := {
-	"no_radio": "You carry no radio. Officers get one from the armoury on police duty, medics on EMS duty. Engineering level 3 earns a street radio.",
+	"no_radio": "You carry no radio. Officers and medics on duty get one at the bank. Engineering level 3 earns a street radio.",
 	"off_duty": "Your radio works only while you are on duty for its service.",
 	"dead": "This radio no longer works: the police killed it, it was replaced, or its holder left the service.",
 	"no_gang": "This radio needs a gang. Join or start one.",
@@ -119,7 +120,7 @@ var state := {}                 # the server's last radio_state
 var _volume := {}               # channel id -> "low" | "mid" | "high"
 var _box: VBoxContainer
 var _hud: VBoxContainer
-var _talkers: Array = []        # newest first: {channel, short, peer, callsign, at}
+var _talkers: Array = []        # newest first: {channel, short, talker, callsign, at}
 var _status := ""
 var _key_was := false
 var _sweep := 0.0
@@ -176,7 +177,8 @@ func holds_radio() -> bool:
 	return bool(state.get("on", false)) or ["off_duty", "dead", "no_gang", "no_signal"].has(String(state.get("why", "")))
 
 
-## Who talks on our channels now, newest first: [{channel, short, peer, callsign, at}]. Our own talk is not listed.
+## Who talks on our channels now, newest first: [{channel, short, talker, callsign, at}]. talker is the voice id of this
+## transmission (parts/voice.gd heard), never a player. Our own talk is not listed.
 func talkers() -> Array:
 	return _talkers.duplicate()
 
@@ -324,17 +326,17 @@ func _on_talk(data: Variant) -> void:
 	if not data is Dictionary:
 		return
 	var d: Dictionary = data
-	var peer := int(d.get("peer", 0))
+	var talker := int(d.get("talker", 0))
 	var channel := String(d.get("channel", ""))
-	var me := multiplayer.get_unique_id() if multiplayer.has_multiplayer_peer() else 0
-	_talkers = _talkers.filter(func(t: Dictionary) -> bool: return int(t["peer"]) != peer)
+	var own := bool(d.get("own", false))
+	_talkers = _talkers.filter(func(t: Dictionary) -> bool: return int(t["talker"]) != talker)
 	if bool(d.get("on", false)):
-		_set_gain(peer, channel)
-		if peer != me:
-			_talkers.push_front({"channel": channel, "short": String(d.get("short", channel.to_upper())), "peer": peer,
+		if not own:
+			_set_gain(talker, channel)
+			_talkers.push_front({"channel": channel, "short": String(d.get("short", channel.to_upper())), "talker": talker,
 				"callsign": String(d.get("callsign", "")), "at": Time.get_ticks_msec()})
 			_click()
-	elif peer != me:
+	elif not own:
 		_click()
 	_draw_hud()
 
@@ -346,13 +348,18 @@ func _update_voice() -> void:
 		voice.set(&"radio_can_talk", can_talk())
 
 
-func _set_gain(peer: int, channel: String) -> void:
+func _set_gain(talker: int, channel: String) -> void:
 	var voice: Object = _voice()
 	if voice == null or not (&"radio_gain_db" in voice):
 		return
 	var gains: Variant = voice.get(&"radio_gain_db")
 	if gains is Dictionary:
-		(gains as Dictionary)[peer] = float(VOLUME_DB.get(_volume_of(channel), 0.0))
+		if (gains as Dictionary).size() > GAINS_KEPT:   # every transmission has its own id
+			(gains as Dictionary).clear()
+			for t: Dictionary in _talkers:
+				(gains as Dictionary)[int(t["talker"])] = float(VOLUME_DB.get(_volume_of(String(t["channel"])), 0.0))
+		(gains as Dictionary)[talker] = float(VOLUME_DB.get(_volume_of(channel), 0.0))
+		(gains as Dictionary)[0] = (gains as Dictionary)[talker]
 
 
 # ------------------------------------------------------------------ the window
@@ -517,7 +524,7 @@ func _cycle_volume(id: String) -> void:
 	_save_settings()
 	for t: Dictionary in _talkers:
 		if String(t["channel"]) == id:
-			_set_gain(int(t["peer"]), id)
+			_set_gain(int(t["talker"]), id)
 	_refresh()
 	changed.emit()
 

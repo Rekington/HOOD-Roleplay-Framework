@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the laundromat (J37; server modules/laundromat.gd, client views/laundromat.gd, docs/laundromat.md),
-## run by parts/selftest.gd (prefix laundry_). By Rekington. All rights reserved (private test build, see LICENSE).
+## run by parts/selftest.gd (prefix laundry_). MIT, by Rekington.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
 ## Nothing is washed or paid: the rules run on scratch books and a scratch world save, the window shows made-up states and

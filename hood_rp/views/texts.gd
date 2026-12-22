@@ -342,7 +342,8 @@ func _max_len() -> int:
 ## Does the current screen have a text box?
 func _has_box() -> bool:
 	if _mode == "thread":
-		return not _thread.is_empty() and not bool(_thread.get("blocked", false)) and not bool(_thread.get("out", false))
+		return not _thread.is_empty() and not bool(_thread.get("blocked", false)) and not bool(_thread.get("out", false)) \
+			and not bool(_thread.get("set_only", false))   # a Local: set actions, no writing
 	return _mode == "new" or _mode == "save"
 
 
@@ -583,6 +584,11 @@ func _save_contact() -> void:
 	_refresh()
 
 
+## The server saves a local under their own name.
+func _save_local() -> void:
+	net.request("text_contact", {"with": String(_thread.get("with", "")), "name": "Local"})
+
+
 func _forget_contact() -> void:
 	net.request("text_contact", {"with": String(_thread.get("with", "")), "name": ""})
 
@@ -762,7 +768,7 @@ func _fill_new(entry: Dictionary) -> void:
 	for row: Dictionary in _contacts:
 		var out := bool(row.get("out", false))
 		var number := String(row.get("number", ""))
-		_put(entry, String(row.get("name", "")), hood.t("Out of service") if out else number, CHIP_BAD if out else CHIP_TIME,
+		_put(entry, String(row.get("name", "")), hood.t("Out of service") if out else "" if bool(row.get("service", false)) else number, CHIP_BAD if out else CHIP_TIME,
 			_open_with.bind(number))
 	var people: Array = []
 	if not net.feature_on("intros"):
@@ -827,9 +833,13 @@ func _fill_thread(entry: Dictionary) -> void:
 	if blocked:
 		_note(entry, hood.t("You blocked this number."))
 	_fill_asks(entry, _thread.get("asks"), blocked)
-	list.add_child(_Row.grid([
-		{"id": "Save", "title": hood.t("Rename") if bool(_thread.get("saved", false)) else hood.t("Save"), "press": _save_contact},
-		{"id": "Block", "title": hood.t("Unblock") if blocked else hood.t("Block"), "press": _toggle_block}], {"columns": 2}))
+	var local := bool(_thread.get("local", false))   # a local goes by their own name: no Rename
+	var both: Array = []
+	if not local or not bool(_thread.get("saved", false)):
+		both.append({"id": "Save", "title": hood.t("Rename") if bool(_thread.get("saved", false)) else hood.t("Save"),
+			"press": _save_local if local else _save_contact})
+	both.append({"id": "Block", "title": hood.t("Unblock") if blocked else hood.t("Block"), "press": _toggle_block})
+	list.add_child(_Row.grid(both, {"columns": 2}))
 
 
 ## J70: what this phone can ask a citizen (server modules/npc_identities.gd): each button sends its words as a text.
@@ -864,4 +874,9 @@ func _clock(game_seconds: int) -> String:
 	var minutes := (game_seconds % 86400) / 60
 	var hm := "%02d:%02d" % [minutes / 60, minutes % 60]
 	var today := int(GameState.clock()) + 1
-	return hm if day == today else "D%d %s" % [day, hm]
+	return hm if day == today else _cdate().stamp(day, hm, "D%d %s" % [day, hm])
+
+
+## ../city_date.gd: the city's date while `city_date` is on (docs/city_date.md).
+func _cdate() -> GDScript:
+	return load((get_script() as Script).resource_path.get_base_dir().get_base_dir().path_join("city_date.gd"))

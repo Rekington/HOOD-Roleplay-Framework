@@ -1,6 +1,6 @@
 extends Node
 ## The stack of The Brookhatten Herald at the counters of the gas stations and grocery shops (J57).
-## Copyright (c) 2026 Rekington. Server: hood_rp_server modules/newspaper_stands.gd. Docs: docs/newspaper.md
+## MIT License, Copyright (c) 2026 Rekington. Server: hood_rp_server modules/newspaper_stands.gd. Docs: docs/newspaper.md
 ## "The stack". Shows and asks only.
 ##
 ## - The server shares where the stacks are, how many papers lie on each and the price (`herald_stands`), so somebody who
@@ -11,6 +11,10 @@ extends Node
 ##   parts/power_lines.gd): the game's own interact RPC finds no node on the server and stops.
 ## - The price is put on the item, so the game's "Buy Items [$]" says what the server takes.
 ## - Does nothing on a server that isn't ours: no shared value, no stack, no price.
+## - A shop a player runs (row 9): its stack shows only the papers its people put out, at the owner's price (`price` of
+##   the shop's row). Whoever may stock it hears `herald_stock` {shops: {id: papers in the back}}; at such a stack the
+##   prompt says so and the interact key puts a bundle out: the server sends the bar (`herald_step` {on, seconds, done,
+##   label, stop}), walking away stops it.
 ##
 ## Game pieces used: WorldRuntime.current; Interactable (verb, display_name, max_distance, prompt_provider, enabled,
 ## marker_hollow; the host's activate_local); ItemDB; CarryController.holds_hands_only.
@@ -37,7 +41,13 @@ class Stack extends Node3D:
 
 var hood
 var net: Node
-var _rows := {}           # shop id -> {at: Vector3, yaw, left}
+var _rows := {}           # shop id -> {at: Vector3, yaw, left, price}
+var _mine := {}           # shop id -> papers in the back we could put out (row 9)
+var _step := {}           # the bar of putting papers out: {seconds, from, label, stop, ms}
+var _hud: Control = null
+var _label: Label = null
+var _back: ColorRect = null
+var _fill: ColorRect = null
 var _price := 0
 var _stacks := {}         # shop id -> Stack
 var _mesh: ArrayMesh
@@ -51,7 +61,14 @@ func setup(api, net_in: Node) -> void:
 	net.shared_changed.connect(func(key: String, value: Variant) -> void:
 		if key == SHARE:
 			_take(value))
-	net.active_changed.connect(func(on: bool) -> void: _take(net.shared(SHARE, {}) if on else {}))
+	net.active_changed.connect(func(on: bool) -> void:
+		_mine = {}
+		_step = {}
+		_show_step()
+		_take(net.shared(SHARE, {}) if on else {}))
+	net.on("herald_stock", _on_stock)
+	net.on("herald_step", _on_step)
+	hood.ui.add_hud(_make_hud, "hood_rp")
 
 
 func _exit_tree() -> void:
@@ -62,6 +79,8 @@ func _exit_tree() -> void:
 
 ## The world comes and goes with the map: put back what is missing.
 func _process(delta: float) -> void:
+	if not _step.is_empty():
+		_draw_step()
 	_wait -= delta
 	if _wait > 0.0:
 		return
@@ -86,7 +105,7 @@ func _take(value: Variant) -> void:
 			var at: Variant = (row as Dictionary).get("at") if row is Dictionary else null
 			if at is Array and (at as Array).size() == 3:
 				_rows[String(id)] = {"at": Vector3(float(at[0]), float(at[1]), float(at[2])), "yaw": float(row.get("yaw", 0.0)),
-					"left": clampi(int(row.get("left", 0)), 0, MOST)}
+					"left": clampi(int(row.get("left", 0)), 0, MOST), "price": maxi(0, int(row.get("price", 0)))}
 	var item := ItemDB.get_item(ITEM_ID)
 	if item != null:
 		item.buy_price = _price
@@ -116,7 +135,7 @@ func _sync() -> void:
 		stack.global_position = row["at"]
 		stack.global_rotation = Vector3(0.0, float(row["yaw"]), 0.0)
 		(stack.get_node(^"Papers") as MultiMeshInstance3D).multimesh.visible_instance_count = int(row["left"])
-		(stack.get_node(^"Interactable") as Interactable).enabled = int(row["left"]) > 0
+		(stack.get_node(^"Interactable") as Interactable).enabled = int(row["left"]) > 0 or int(_mine.get(id, 0)) > 0
 
 
 func _make(id: String) -> Stack:
@@ -152,7 +171,7 @@ func _make(id: String) -> Stack:
 	target.marker_hollow = true          # as every unpaid thing: hands only
 	target.sound_on_interact = &""       # the hands make the sound
 	target.punch_on_interact = false
-	target.prompt_provider = _prompt
+	target.prompt_provider = _prompt.bind(id)
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = Vector3(FOLDED.x + 0.04, 0.18, FOLDED.z + 0.04)
@@ -163,8 +182,10 @@ func _make(id: String) -> Stack:
 	return stack
 
 
-func _prompt(player: Node) -> String:
-	var text := "Take The Brookhatten Herald  ·  $%d" % _price
+func _prompt(player: Node, id := "") -> String:
+	if int(_mine.get(id, 0)) > 0:
+		return "Put papers out  ·  %d in the back" % int(_mine[id])
+	var text := "Take The Brookhatten Herald  ·  $%d" % price_of(id)
 	var hands: Variant = player.get(&"carry") if player != null else null
 	if hands is Object and bool((hands as Object).call(&"holds_hands_only")):
 		text += "  ·  hands full"
@@ -202,11 +223,92 @@ static func _quad(st: SurfaceTool, at: Array, normal: Vector3, uv: Array) -> voi
 		st.add_vertex(at[i])
 
 
+## What a copy costs at this stack: the owner's price in a player's shop, else the Herald's.
+func price_of(id: String) -> int:
+	var own := int((_rows.get(id, {}) as Dictionary).get("price", 0))
+	return own if own > 0 else _price
+
+
+# ------------------------------------------------------------------ a player's shop (row 9)
+
+func _on_stock(d: Variant) -> void:
+	_mine = {}
+	var shops: Variant = (d as Dictionary).get("shops") if d is Dictionary else null
+	for id: Variant in shops if shops is Dictionary else {}:
+		if (shops[id] is int or shops[id] is float) and int(shops[id]) > 0:
+			_mine[str(id)] = int(shops[id])
+	_sync()
+
+
+func _on_step(d: Variant) -> void:
+	_step = {}
+	if d is Dictionary and bool((d as Dictionary).get("on", false)):
+		var data := d as Dictionary
+		_step = {"seconds": maxf(float(data.get("seconds", 5.0)), 0.5), "from": clampf(float(data.get("done", 0.0)), 0.0, 1.0),
+			"label": str(data.get("label", "")), "stop": str(data.get("stop", "")), "ms": Time.get_ticks_msec()}
+	_show_step()
+
+
+## The bar, as the cleaner's (views/cleaner.gd): a line of text and a bar low in the middle of the screen.
+func _make_hud() -> Control:
+	var root := Control.new()
+	root.name = "HoodRpHeraldStockHud"
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var box := VBoxContainer.new()
+	box.name = "Box"
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	box.offset_left = -200.0
+	box.offset_right = 200.0
+	box.offset_top = -240.0
+	box.offset_bottom = -200.0
+	box.add_theme_constant_override("separation", 6)
+	root.add_child(box)
+	_label = hood.ui.text("", false)
+	_label.name = "Label"
+	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(_label)
+	_back = ColorRect.new()
+	_back.name = "Bar"
+	_back.color = UITheme.PANEL_LIGHT
+	_back.custom_minimum_size = Vector2(320, 8)
+	_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(_back)
+	_fill = ColorRect.new()
+	_fill.name = "Fill"
+	_fill.color = UITheme.ACCENT
+	_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fill.size = Vector2(0, 8)
+	_back.add_child(_fill)
+	_hud = root
+	_show_step()
+	return root
+
+
+func _show_step() -> void:
+	if not is_instance_valid(_hud):
+		return
+	_hud.visible = not _step.is_empty()
+	_draw_step()
+
+
+func _draw_step() -> void:
+	if _step.is_empty() or not is_instance_valid(_hud) or not is_instance_valid(_label):
+		return
+	var done := clampf(float(_step["from"]) + float(Time.get_ticks_msec() - int(_step["ms"])) / (float(_step["seconds"]) * 1000.0),
+		0.0, 1.0)
+	_label.text = "%s   (%s)" % [String(hood.t(String(_step["label"]))).to_upper(), hood.t(String(_step["stop"]))]
+	_fill.size = Vector2(_back.size.x * done, _back.size.y)
+
+
 # ------------------------------------------------------------------ for the tester (parts/selftest_newspaper.gd)
 
 ## {listed, price, problem, at, left}: what is wrong with this shop's stack here, "" when it stands as shared.
 func report(id: String) -> Dictionary:
-	var out := {"listed": _rows.has(id), "price": _price, "problem": ""}
+	var out := {"listed": _rows.has(id), "price": price_of(id), "problem": ""}
 	if not _rows.has(id):
 		return out
 	_sync()
@@ -226,10 +328,52 @@ func report(id: String) -> Dictionary:
 		out["problem"] = "the papers have no print or no size"
 	elif (stack as Node3D).global_position.distance_to(row["at"]) > 0.01:
 		out["problem"] = "the stack is somewhere else"
-	elif target.enabled != (int(row["left"]) > 0) or not _prompt(null).contains("$%d" % _price):
-		out["problem"] = "the prompt reads '%s'" % _prompt(null)
+	elif target.enabled != (int(row["left"]) > 0 or int(_mine.get(id, 0)) > 0) \
+			or (int(_mine.get(id, 0)) <= 0 and not _prompt(null, id).contains("$%d" % price_of(id))):
+		out["problem"] = "the prompt reads '%s'" % _prompt(null, id)
 	elif _price < 1 or item == null or int(item.buy_price) != _price:
 		out["problem"] = "the item costs $%d, the stack $%d" % [int(item.buy_price) if item != null else -1, _price]
 	elif not (stack as Node).find_children("*", "PhysicsBody3D", true, false).is_empty():
 		out["problem"] = "the stack is solid"
 	return out
+
+
+## herald_stock_view: a made up stack of a player's shop with its own price, the prompt for whoever stocks it, and the bar
+## on the screen with a size. Everything is as it was afterwards. "" when all is right.
+func stock_report() -> String:
+	var rows_was := _rows.duplicate(true)
+	var mine_was := _mine.duplicate()
+	var step_was := _step.duplicate()
+	var bad := ""
+	_rows["rp_test_shop"] = {"at": Vector3(0, -500, 0), "yaw": 0.0, "left": 0, "price": 3}
+	if price_of("rp_test_shop") != 3 or not _prompt(null, "rp_test_shop").contains("$3"):
+		bad = "the owner's price is not on the prompt: %s" % _prompt(null, "rp_test_shop")
+	_on_stock({"shops": {"rp_test_shop": 10}})
+	if bad == "" and not _prompt(null, "rp_test_shop").contains("10 in the back"):
+		bad = "whoever stocks the shop is not asked to put papers out: %s" % _prompt(null, "rp_test_shop")
+	_on_stock({"shops": {"rp_test_shop": "ten"}})
+	if bad == "" and not _mine.is_empty():
+		bad = "a wrong herald_stock was taken"
+	_on_step({"on": true, "seconds": 6.0, "done": 0.5, "label": "Putting papers out", "stop": "walk away to stop"})
+	if bad == "" and is_instance_valid(_hud) and is_instance_valid(_back):
+		_draw_step()
+		var rect := _back.get_global_rect()
+		var screen := _hud.get_viewport_rect().size
+		if not _hud.is_visible_in_tree() or rect.size.x < 100.0 or rect.size.y < 4.0 or rect.position.x < 0.0 \
+				or rect.position.y < 0.0 or rect.end.x > screen.x or rect.end.y > screen.y:
+			bad = "the bar is not on the screen: %s" % rect
+		elif _fill.size.x <= 0.0:
+			bad = "the bar is not filling"
+		elif not _label.text.contains("PUTTING PAPERS OUT"):
+			bad = "the bar's text reads '%s'" % _label.text
+	elif bad == "":
+		bad = "no bar"
+	_on_step({"on": false})
+	if bad == "" and is_instance_valid(_hud) and _hud.visible:
+		bad = "the bar did not go"
+	_rows = rows_was
+	_mine = mine_was
+	_step = step_was
+	_show_step()
+	_sync()
+	return bad

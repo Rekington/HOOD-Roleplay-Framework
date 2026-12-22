@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the chop shop (J47; server modules/chop_shop.gd, client views/chop_shop.gd, docs/chop_shop.md),
-## run by parts/selftest.gd through its has_check and run_check (prefix chop_). By Rekington. All rights reserved (private test build, see LICENSE). Same shape as
+## run by parts/selftest.gd through its has_check and run_check (prefix chop_). MIT, by Rekington. Same shape as
 ## parts/selftest_storerob.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
@@ -21,7 +21,7 @@ extends Node
 const CHECKS := ["chop_engine", "chop_refused_away", "chop_slice", "chop_window", "chop_window_refuse",
 	"chop_dispose_sure"]
 ## The server's checks (hood_rp_server modules/chop_shop.gd run_selftest), all required.
-const ENGINE := ["stolen_only", "trunk_and_pound", "once_strip", "once_dispose", "tune_levels", "tune_refusals",
+const ENGINE := ["stolen_only", "trunk_and_pound", "once_strip", "once_dispose", "tune_levels", "tune_refusals", "tune_paid_first", "untrack",
 	"stock_use", "history", "save_reload", "real_materials", "values", "place"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const WINDOW := &"hood_rp_chop_shop"

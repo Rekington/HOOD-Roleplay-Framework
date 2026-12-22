@@ -1,5 +1,5 @@
 extends Node
-## Tester checks for HOOD RP voice (parts/voice.gd, server modules/voice.gd), run by parts/selftest.gd. All rights reserved, by
+## Tester checks for HOOD RP voice (parts/voice.gd, server modules/voice.gd), run by parts/selftest.gd. MIT, by
 ## Rekington. Design: docs/research/voice_radio_admin.md, part A 5 (echo mode).
 ##
 ## Inert for players: it only answers run_check(), which the selftest calls when the game was started with
@@ -9,6 +9,9 @@ extends Node
 ## Checks (CHECKS, in this order):
 ##   voice_hud_idle   the voice HUD (views/voice_hud.gd) shows nothing while nobody talks: no talking light, no
 ##                    lines, no head icons.
+##   voice_engine     the server's own checks on a second relay (modules/voice.gd run_selftest, ENGINE_CHECKS): radio and
+##                    call audio carries a speaker id that names nobody, a new one per transmission and call; packet
+##                    sizes; a flood mutes.
 ##   voice_node_rpcs  /root/HoodRPVoice has exactly the RPC methods _h (authority) and _v (any_peer), both unreliable.
 ##   voice_echo_near  virtual listener at 10 m: 30 test packets (codec 255, 300 B, 10 a second) sent, at least 27
 ##                    echoed back, in order, bytes intact, speaker = our peer id, route PROX + ECHO_TEST.
@@ -16,13 +19,15 @@ extends Node
 ##   voice_hud_talking virtual listener at 10 m: while 10 test packets go out, the "you are talking" light is on with
 ##                    route NEAR, and the echoes (our own voice as the listener hears it) put a name line on the
 ##                    HUD; 1.5 s after the last packet the HUD is empty again.
-##   voice_caps       one 2000 B packet and 40 packets at once: the server's size and rate drop counters rise, and
+##   voice_caps       one 2000 B packet, one without voice in it and 40 packets at once: the server's size and rate drop counters rise, and
 ##                    the next HOOD RP request (the stats request, on the mod channel) still answers.
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns the selftest's own result shape
 ## {status: "pass" | "fail" | "skip", detail, data}.
 
-const CHECKS := ["voice_hud_idle", "voice_node_rpcs", "voice_echo_near", "voice_echo_far", "voice_hud_talking",
+const ENGINE_CHECKS := ["radio_hides_the_carrier", "radio_new_id_per_talk", "call_hides_the_caller", "packet_size",
+	"flood_mutes", "leaving_forgets"]
+const CHECKS := ["voice_hud_idle", "voice_engine", "voice_node_rpcs", "voice_echo_near", "voice_echo_far", "voice_hud_talking",
 	"voice_caps"]
 const HUD_META := &"hood_rp_voice_hud"
 const HUD_SEND := 10
@@ -61,6 +66,8 @@ func has_check(check: String) -> bool:
 
 func run_check(check: String) -> Dictionary:
 	match check:
+		"voice_engine":
+			return await _check_engine()
 		"voice_node_rpcs":
 			return _check_node_rpcs()
 		"voice_echo_near":
@@ -77,6 +84,29 @@ func run_check(check: String) -> Dictionary:
 
 
 # ------------------------------------------------------------------ checks
+
+func _check_engine() -> Dictionary:
+	if await _voice_ready() == null:
+		return _fail(_why_not_ready())
+	var n := _controls.size()
+	net.request(CHANNEL, {"op": "selftest"})
+	var d: Dictionary = await _answer("selftest", n, 10.0)
+	if d.is_empty():
+		return _fail("no answer to the voice selftest within 10 s")
+	var names: Array = []
+	var problems: Array = []
+	for r: Variant in d.get("results", []):
+		if r is Dictionary:
+			names.append(String((r as Dictionary).get("name", "")))
+			if not bool((r as Dictionary).get("ok", false)):
+				problems.append("%s: %s" % [(r as Dictionary).get("name", "?"), (r as Dictionary).get("detail", "")])
+	for want: String in ENGINE_CHECKS:
+		if not names.has(want):
+			problems.append("the server ran no %s check" % want)
+	if not problems.is_empty():
+		return _fail("; ".join(PackedStringArray(problems)), d)
+	return _pass("server: %s all pass" % ", ".join(PackedStringArray(names)), d)
+
 
 func _check_node_rpcs() -> Dictionary:
 	var node := get_node_or_null(NODE_PATH)
@@ -277,6 +307,7 @@ func _check_caps() -> Dictionary:
 	if before.is_empty():
 		return _fail("the server did not answer the voice stats request")
 	voice.call(&"test_send", _next_seq(), _pattern(0, OVERSIZE))
+	voice.call(&"test_send", _next_seq(), PackedByteArray())
 	for i in FLOOD:
 		voice.call(&"test_send", _next_seq(), _pattern(i, PAYLOAD))
 	await _wait(1.0)
@@ -291,8 +322,8 @@ func _check_caps() -> Dictionary:
 	data["size_dropped"] = size_up
 	data["rate_dropped"] = rate_up
 	var problems: Array = []
-	if size_up < 1:
-		problems.append("the %d B packet was not dropped for size" % OVERSIZE)
+	if size_up < 2:
+		problems.append("the %d B packet and the empty one were not both dropped for size (%d)" % [OVERSIZE, size_up])
 	if rate_up < 1:
 		problems.append("%d packets at once were not dropped for rate" % FLOOD)
 	if not problems.is_empty():

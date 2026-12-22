@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for insurance (J51; server modules/insurance.gd, docs/insurance.md, screens in views/bank_app.gd), run by
-## parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE).
+## parts/selftest.gd. MIT, by Rekington.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
 ## The engine and the long texts are checked whether `insurance` is on or off; nothing is bought or claimed.
@@ -176,6 +176,15 @@ func _long(eco: Object, bad: Array[String], walked: Array) -> void:
 			found.append(String((btn as Node).name))
 		if found.size() != (step[2] as Array).size():
 			bad.append("%s %s has the buttons %s, want %s" % [step[0], step[1], found, step[2]])
+	bank.call(&"_open_ins", "ins_policy", "p0")   # the second press sends, and then nothing can be pressed
+	for i in 2:
+		await eco.call(&"_look", "ins_policy", "", bad, walked)
+		var pay: Button = (bank.call(&"shown_list") as Node).find_child("Ins_pay", true, false) as Button
+		if pay != null:
+			pay.pressed.emit()
+	await eco.call(&"_look", "ins_policy", "", bad, walked)
+	if not String(eco.call(&"_all_text")).contains("Sent...") or not (bank.call(&"screen_rows") as Array).is_empty():
+		bad.append("a paid policy doesn't wait with Sent... and no buttons")
 	bank.call(&"show_made_up", {})
 	bank.call(&"_go", "home")
 

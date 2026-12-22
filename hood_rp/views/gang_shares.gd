@@ -1,6 +1,6 @@
 extends Node
 ## Gangs in the KASTEL Network's Stocks (J32, docs/gang_shares.md; server modules/gang_shares.gd, switch `gang_shares`): put
-## money in a gang, collect what it pays, and for a boss open the gang to investors. By Rekington. All rights reserved (private test build, see LICENSE).
+## money in a gang, collect what it pays, and for a boss open the gang to investors. MIT, by Rekington.
 ##
 ## views/darkweb.gd owns the page, the header and Back. It shows these screens as its view VIEW and asks stock_rows, fill,
 ## back and forget. With the switch off, on another server, up top or on a police phone nothing of it shows.

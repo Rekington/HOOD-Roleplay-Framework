@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the weapon licences and the underground dealer (server modules/careers.gd, data/weapon_licences.gd; design in
-## docs/careers.md "Weapon licences"), run by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Same shape as
+## docs/careers.md "Weapon licences"), run by parts/selftest.gd. MIT, by Rekington. Same shape as
 ## parts/selftest_jobcore.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
@@ -65,7 +65,8 @@ const LEGAL := ["pistol", "shotgun", "rifle"]
 const RETIRED := ["street_pistol", "street_shotgun", "street_rifle", "explosives", "terror", "safecracking"]
 ## What street_selftest must answer (gun_markets.gd run_street_selftest, careers.gd street_checks).
 const STREET_ENGINE := ["prices_set", "dearer_than_legal", "no_resale_profit", "price_floor", "dealer_asks", "no_licence",
-	"legal_unchanged", "police_refused", "pay_back_amount", "pay_back_once", "pay_back_none", "old_rows_ignored"]
+	"legal_unchanged", "police_refused", "pay_back_amount", "pay_back_once", "pay_back_none", "old_rows_ignored",
+	"felony_wait", "registry"]
 ## The G6 layout (hood_rp_server data/weapon_licences.gd), written out again here so a server drift shows.
 const LEGAL_SHELF := ["knife", "pistol", "pistol_ammo", "basic_helmet", "shotgun", "shotgun_shell", "body_vest", "rifle",
 	"rifle_ammo", "body_vest_medium"]

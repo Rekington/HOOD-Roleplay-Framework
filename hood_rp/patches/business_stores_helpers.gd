@@ -1,6 +1,6 @@
 
 
-## HOOD RP (hood_rp mod.json, added to stores.gd; it runs on the server too). By Rekington. All rights reserved (private test build, see LICENSE). What one unit costs at a
+## HOOD RP (hood_rp mod.json, added to stores.gd; it runs on the server too). MIT, by Rekington. What one unit costs at a
 ## shop: the owner's price in a shop a player runs, the game's price anywhere else. The server asks modules/businesses.gd
 ## (hook shop_prices), a client reads the shared value `businesses`, so the shelf, the counter and the till agree.
 func __hood_rp_unit_price(id: StringName, item: StringName) -> int:

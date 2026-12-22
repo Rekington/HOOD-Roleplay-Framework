@@ -46,6 +46,7 @@ func _on_challenge(data: Variant) -> void:
 			or _nonce_check.search(nonce) == null:
 		hood.log_info("key check: the server sent a challenge this client can't use", MOD)
 		return
+	Engine.set_meta(&"hood_rp_account", [server_id, account])   # computer/os_store.gd keeps the desktop per server and account
 	if nonce == _answered:
 		return
 	_refusal = ""
@@ -85,6 +86,8 @@ func _on_refused(data: Variant) -> void:
 ## The kick takes us back to the menu, which can hide the first toast: say it once more there.
 func _on_disconnected() -> void:
 	_answered = ""
+	if Engine.has_meta(&"hood_rp_account"):
+		Engine.remove_meta(&"hood_rp_account")
 	if _refusal == "":
 		return
 	var text := _refusal

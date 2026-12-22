@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the sixth inventory column (J82; patches/inventory_sixth_column*.gd, server
-## modules/inventory_columns.gd, docs/inventory_columns.md), run by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE).
+## modules/inventory_columns.gd, docs/inventory_columns.md), run by parts/selftest.gd. MIT, by Rekington.
 ## Same shape as parts/selftest_clothing.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers

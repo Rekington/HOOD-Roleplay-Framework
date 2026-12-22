@@ -1,5 +1,5 @@
 extends Node
-## Tester check for the Coming soon app (J55: views/phone_layout.gd, roadmap.gd), run by parts/selftest.gd. All rights reserved (private test build, see LICENSE).,
+## Tester check for the Coming soon app (J55: views/phone_layout.gd, roadmap.gd), run by parts/selftest.gd. MIT License,
 ## Copyright (c) 2026 Rekington.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().

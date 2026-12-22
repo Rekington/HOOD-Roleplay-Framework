@@ -8,18 +8,23 @@ extends Node
 ## flat door or in the lease you stand in is on the first screen, under "Right here".
 ##
 ## Messages: `territory` {op: "state"} | {op: "act", act}; server `territory` (the whole state, also pushed; only to
-## members of a gang) and `territory_step` {on, seconds, label, gun}.
+## members of a gang) and `territory_step` {on, seconds, label, gun}. With the server's switch `turf_homes_map` on (`homes` in
+## the state) a territory is shown building by building, floor by floor, door by door: {op: "area", area} asks for one, and
+## `territory_area` {ok, area, places, garages} is what this gang knows of it (server data/turf_map.gd).
 
 const META := &"hood_rp_territory"
 const CONTACTS := &"hood_rp_contacts"
 const FEATURE := "territory"
 ## turf (the first screen), turf_mine (what pays us), turf_claim (one of them), turf_city (the territories in groups),
-## turf_group (one group), turf_area (one territory), turf_supply (who brings things in, modules/gang_plugs.gd).
-const MODES := ["turf", "turf_supply", "turf_mine", "turf_claim", "turf_city", "turf_group", "turf_area"]
+## turf_group (one group), turf_area (one territory), turf_supply (who brings things in, modules/gang_plugs.gd),
+## turf_building (a block of homes), turf_floor (one floor of it), turf_garages (the garages of a territory).
+const MODES := ["turf", "turf_supply", "turf_mine", "turf_claim", "turf_city", "turf_group", "turf_area",
+	"turf_building", "turf_floor", "turf_garages"]
+const AREA_MODES := ["turf_area", "turf_building", "turf_floor", "turf_garages"]   # drawn from the answer about one territory
 const LINES := {"guns": "Guns", "drugs": "Drugs"}   # modules/gang_plugs.gd
 const LIST_MAX := 6        # more than this: by territory first
 const GROUPS := ["held", "open", "gang", "harbour", "free", "neutral"]
-const POLL := 2.0          # seconds between looks at where you stand, while the first screen is open
+const POLL := 2.0          # seconds between looks at where you stand, or at the territory that is open
 const WHITE := Color(0.93, 0.92, 0.86)
 const GREY := Color(0.62, 0.62, 0.58)
 const GOOD := Color(0.36, 0.86, 0.46)
@@ -36,6 +41,10 @@ var _area_from := ""    # the mode it was opened from
 var _group := ""        # turf_group
 var _site := ""         # turf_claim
 var _site_from := ""
+var _layout := {}       # the last `territory_area`
+var _building := ""     # turf_building, turf_floor
+var _building_from := ""
+var _floor := 0         # turf_floor
 var _poll := 0.0
 var _step := {}         # what you are doing: {seconds, label, gun, from_ms}
 var _hud: Control
@@ -51,8 +60,10 @@ func setup(api, net_in: Node) -> void:
 	Engine.set_meta(META, self)
 	net.on("territory", _on_state)
 	net.on("territory_step", _on_step)
+	net.on("territory_area", _on_area)
 	net.active_changed.connect(func(_on: bool) -> void:
 		_state = {}
+		_layout = {}
 		_gang_id = ""
 		_set_step({}))
 	hood.ui.add_hud(_make_hud, "hood_rp")
@@ -71,6 +82,10 @@ func gang_is(gang_id: String) -> void:
 		return
 	_gang_id = gang_id
 	_state = {}
+	_layout = {}
+	var marks: Variant = Engine.get_meta(&"hood_rp_turf_marks") if Engine.has_meta(&"hood_rp_turf_marks") else null
+	if marks is Object and is_instance_valid(marks):
+		(marks as Object).call(&"_end_way")
 	if gang_id != "":
 		ask_state()
 
@@ -90,6 +105,25 @@ func _on_state(data: Variant) -> void:
 	var mode := String(contacts.get(&"_mode")) if contacts != null else ""
 	if MODES.has(mode) or mode == "gang":
 		contacts.call(&"_refresh")
+
+
+func _ask_area() -> void:
+	if by_place() and _area != "":
+		net.request("territory", {"op": "area", "area": _area})
+
+
+func _on_area(data: Variant) -> void:
+	if not data is Dictionary or data == _layout:
+		return
+	_layout = data
+	var contacts := _contacts()
+	if contacts != null and AREA_MODES.has(String(contacts.get(&"_mode"))):
+		contacts.call(&"_refresh")
+
+
+## Does the server show places one by one (its switch `turf_homes_map`)?
+func by_place() -> bool:
+	return bool(_state.get("ok", false)) and bool(_state.get("homes", false))
 
 
 func _act_here(act: String) -> void:
@@ -140,6 +174,12 @@ func title(mode: String) -> String:
 			return _group_title(_group)
 		"turf_area":
 			return String(_find("areas", _area).get("name", ""))
+		"turf_building":
+			return _building_name()
+		"turf_floor":
+			return _floor_name(_floor)
+		"turf_garages":
+			return hood.t("Garages")
 	return hood.t("Territory")
 
 
@@ -154,6 +194,12 @@ func back(mode: String) -> String:
 			return "turf_city"
 		"turf_area":
 			return _area_from if _area_from != "" else "turf_city"
+		"turf_building":
+			return _building_from if _building_from != "" else "turf_area"
+		"turf_floor":
+			return "turf_building"
+		"turf_garages":
+			return "turf_area"
 	return "turf"
 
 
@@ -172,6 +218,15 @@ func settle(contacts: Object, mode: String) -> String:
 		return "turf_city"
 	if mode == "turf_group" and _in_group(_group).is_empty():
 		return "turf_city"
+	if mode != "turf_area" and AREA_MODES.has(mode):
+		if not by_place() or _find("areas", _area).is_empty():
+			return "turf_city"
+		if mode == "turf_garages":
+			return mode if not _garages().is_empty() else "turf_area"
+		if _building_name() == "" or (_area_here() and _place(_building).is_empty()):
+			return "turf_area"
+		if mode == "turf_floor" and _on_floor(_floor).is_empty():
+			return "turf_building"
 	return mode
 
 
@@ -191,7 +246,20 @@ func fill(contacts: Object, entry: Dictionary, mode: String) -> void:
 			for row: Dictionary in _in_group(_group):
 				_area_line(contacts, entry, row)
 		"turf_area":
-			_fill_area(contacts, entry)
+			if by_place():
+				_fill_places(contacts, entry)
+			else:
+				_fill_area(contacts, entry)
+		"turf_building":
+			_fill_building(contacts, entry)
+		"turf_floor":
+			for row: Dictionary in _on_floor(_floor):
+				_door_line(contacts, entry, row)
+			_note(contacts, entry, hood.t("Tap a door to mark the way."))
+		"turf_garages":
+			for row: Dictionary in _garages():
+				contacts.call(&"_line", entry, String(row.get("name", "")), "", WHITE, _mark.bind(row.get("at"), String(row.get("name", ""))))
+			_note(contacts, entry, hood.t("Tap one to mark the way."))
 
 
 # ------------------------------------------------------------------ screens
@@ -209,7 +277,8 @@ func _fill_first(contacts: Object, entry: Dictionary) -> void:
 	var here: Dictionary = _state.get("here", {})
 	if not here.is_empty():
 		_head(entry, hood.t("Right here"))
-		contacts.call(&"_line", entry, String(here.get("name", "")))
+		contacts.call(&"_line", entry, String(here.get("name", "")),
+			String(here.get("door", "")).replace("Door", "%s " % hood.t("Door")) if by_place() else "")
 		for row: Variant in here.get("acts", []):
 			if row is Array and (row as Array).size() == 2:
 				contacts.call(&"_act", entry, hood.t(String(row[1])), _act_here.bind(String(row[0])))
@@ -228,7 +297,6 @@ func _fill_first(contacts: Object, entry: Dictionary) -> void:
 		String(hood.t("%d of %d")) % [int(_state.get("used", 0)), int(rules.get("districts", 0))])
 	var mine := _rows("mine")
 	if mine.is_empty():
-		contacts.call(&"_line", entry, hood.t("First claim"), hood.t("$%d") % int(_state.get("price", 0)))
 		_note(contacts, entry, hood.t("Talk to a shopkeeper, or knock on doors in a block of flats."))
 	else:
 		contacts.call(&"_line", entry, hood.t("What pays you"), str(mine.size()), GOOD, _go.bind("turf_mine"))
@@ -323,6 +391,9 @@ func _claim_line(contacts: Object, entry: Dictionary, row: Dictionary, from: Str
 	if bool(row.get("asleep", false)):
 		value = hood.t("Asleep")
 		colour = BAD
+	elif String(row.get("deal", "")) == "ask":
+		value = hood.t("Ask the owner")
+		colour = WARN
 	elif bool(row.get("short", false)) or int(row.get("wait_left", 0)) > 0:
 		value = hood.t("Short")
 		colour = WARN
@@ -335,7 +406,11 @@ func _fill_claim(contacts: Object, entry: Dictionary) -> void:
 	var asleep := bool(row.get("asleep", false))
 	contacts.call(&"_line", entry, hood.t("District"), String(_find("areas", String(row.get("area", ""))).get("name", "")))
 	contacts.call(&"_line", entry, hood.t("Waiting for you"), hood.t("$%d") % int(row.get("pot", 0)), GOOD)
-	if not home:
+	var deal := String(row.get("deal", ""))   # "" a shop of the city, "owner" its owner agreed, "ask" they didn't yet
+	if deal != "":
+		contacts.call(&"_line", entry, hood.t("The owner"), hood.t("Pays you") if deal == "owner" else hood.t("Ask them first"),
+			GOOD if deal == "owner" else WARN)
+	if not home and deal != "ask":
 		contacts.call(&"_line", entry, hood.t("Your cut"), "%d%%" % int(row.get("cut", 0)))
 	if asleep:
 		contacts.call(&"_line", entry, hood.t("Asleep"), "", BAD)
@@ -353,8 +428,43 @@ func _fill_claim(contacts: Object, entry: Dictionary) -> void:
 	var quiet := int(row.get("quiet_left", 0))
 	contacts.call(&"_line", entry, hood.t("Police stay away"), _left(quiet) if quiet > 0 else hood.t("Not paid"),
 		GOOD if quiet > 0 else GREY)
-	_note(contacts, entry, hood.t("Collect at any of its doors, on this phone.") if home
-		else hood.t("Talk to the shopkeeper to collect, change the cut or pay for quiet."))
+	var how := "Talk to the shopkeeper to collect, change the cut or pay for quiet."
+	if home:
+		how = "Collect at any of its doors, on this phone."
+	elif deal == "ask":
+		how = "It has a new owner. Go there while they are in."
+	elif deal == "owner":
+		how = "It pays you out of the till. A new cut needs the owner's yes."
+	_note(contacts, entry, hood.t(how))
+	_fill_took(contacts, entry, row)
+	if not by_place():
+		return
+	if home:
+		contacts.call(&"_act", entry, hood.t("Every door"), _open_building.bind(_site, String(row.get("area", "")), "turf_claim"))
+	else:
+		var mark := _find("marks", _site)
+		if not mark.is_empty():
+			contacts.call(&"_act", entry, hood.t("Mark the way"), _mark.bind(mark.get("at"), String(mark.get("name", ""))))
+
+
+## The last collections there, newest first: who, how much, how long ago.
+func _fill_took(contacts: Object, entry: Dictionary, row: Dictionary) -> void:
+	var all: Variant = row.get("took", [])
+	if not all is Array or (all as Array).is_empty():
+		return
+	_head(entry, hood.t("Last collections"))
+	for took: Variant in all:
+		if took is Dictionary:
+			contacts.call(&"_line", entry, String(took.get("nick", "")), hood.t("$%d") % int(took.get("amount", 0)), WHITE, Callable(),
+				_ago(int(took.get("ago", 0))))
+
+
+func _ago(seconds: int) -> String:
+	if seconds < 60:
+		return hood.t("Just now")
+	if seconds < 3600:
+		return hood.t("%d min ago") % (seconds / 60)
+	return hood.t("%d h ago") % (seconds / 3600) if seconds < 86400 else hood.t("%d d ago") % (seconds / 86400)
 
 
 func _fill_city(contacts: Object, entry: Dictionary) -> void:
@@ -381,15 +491,206 @@ func _fill_area(contacts: Object, entry: Dictionary) -> void:
 	if not others.is_empty():
 		_head(entry, hood.t("Other places"))
 		for row: Dictionary in others:
-			var holder := String(row.get("owner", ""))
 			var won := int(row.get("won", 0))
-			contacts.call(&"_line", entry, String(row.get("name", "")), hood.t("Nobody") if holder == "" else holder,
-				GREY if holder == "" else WARN, Callable(),
-				String(hood.t("%d of %d doors pay you")) % [won, int(row.get("need", 0))] if won > 0 else "")
+			contacts.call(&"_line", entry, String(row.get("name", "")), _payer_word(row), WARN if _payer_named(row) else GREY, Callable(),
+				String(hood.t("%d of %d doors pay you")) % [won, int(row.get("need", 0))] if won > 0 else _asked_word(row))
+		if others.any(func(row: Dictionary) -> bool: return not bool(row.get("known", false))):
+			_note(contacts, entry, hood.t("Ask at the shop or the flat door who they pay."))
 	if String(area.get("who", "")) == "neutral":
 		_note(contacts, entry, hood.t("Nobody runs this part of town."))
 	elif not bool(area.get("open", false)) and mine.is_empty():
 		_note(contacts, entry, hood.t("Too far from your turf."))
+
+
+# ------------------------------------------------------------------ place by place (server switch `turf_homes_map`)
+
+## One territory: what pays us, its blocks of homes, the other shops and bars, its garages.
+func _fill_places(contacts: Object, entry: Dictionary) -> void:
+	var area := _find("areas", _area)
+	contacts.call(&"_line", entry, hood.t("Held by"), _owner_word(area), _owner_colour(area), Callable(),
+		_ago_word(area) if String(area.get("who", "")) == "harbour" else "")
+	var mine := _of_area("mine", _area)
+	if not mine.is_empty():
+		_head(entry, hood.t("What pays you"))
+		for row: Dictionary in mine:
+			_claim_line(contacts, entry, row, "turf_area")
+	if not _area_here():
+		_note(contacts, entry, hood.t("Asking the server..."))
+		return
+	var unasked := false
+	for part: Array in [[true, "Homes"], [false, "Shops and bars"]]:
+		var some := _places().filter(func(r: Dictionary) -> bool:
+			return (String(r.get("kind", "")) == "home") == bool(part[0]) and _find("mine", String(r.get("id", ""))).is_empty())
+		if some.is_empty():
+			continue
+		_head(entry, hood.t(String(part[1])))
+		for row: Dictionary in some:
+			var press: Callable = _open_building.bind(String(row.get("id", "")), _area, "turf_area") if bool(part[0]) \
+				else _mark.bind(row.get("at"), String(row.get("name", "")))
+			var paid := _doors(row).filter(func(d: Dictionary) -> bool: return String(d.get("what", "")) == "pays").size()
+			unasked = unasked or String(row.get("what", "")) == ""
+			contacts.call(&"_line", entry, String(row.get("name", "")), _what_word(row), _what_colour(row), press,
+				String(hood.t("%d of %d doors pay you")) % [paid, int(row.get("need", 0))] if paid > 0 else _ago_word(row))
+	if not _garages().is_empty():
+		_head(entry, hood.t("Other places"))
+		contacts.call(&"_line", entry, hood.t("Garages"), str(_garages().size()), WHITE, _go.bind("turf_garages"))
+	if unasked:
+		_note(contacts, entry, hood.t("Ask at the shop or the flat door who they pay."))
+	if String(area.get("who", "")) == "neutral":
+		_note(contacts, entry, hood.t("Nobody runs this part of town."))
+	elif not bool(area.get("open", false)) and mine.is_empty():
+		_note(contacts, entry, hood.t("Too far from your turf."))
+
+
+## A block of homes: its floors from the bottom up; a small house shows its doors at once.
+func _fill_building(contacts: Object, entry: Dictionary) -> void:
+	if not _area_here():
+		_note(contacts, entry, hood.t("Asking the server..."))
+		return
+	var row := _place(_building)
+	var doors := _doors(row)
+	var ours := String(row.get("what", "")) in ["pays", "asleep"]
+	contacts.call(&"_line", entry, hood.t("The block"), _what_word(row), _what_colour(row), Callable(), _ago_word(row))
+	if not ours:
+		var paid := doors.filter(func(d: Dictionary) -> bool: return String(d.get("what", "")) == "pays").size()
+		contacts.call(&"_line", entry, hood.t("Doors that pay you"), String(hood.t("%d of %d")) % [paid, int(row.get("need", 0))],
+			GOOD if paid > 0 else GREY)
+	if doors.is_empty():
+		_note(contacts, entry, hood.t("No doors to knock at now."))
+		return
+	var floors: Array = []
+	for door: Dictionary in doors:
+		if not floors.has(int(door.get("floor", 0))):
+			floors.append(int(door.get("floor", 0)))
+	for level: int in floors:
+		var some := _on_floor(level)
+		if doors.size() <= LIST_MAX:
+			_head(entry, _floor_name(level))
+			for door: Dictionary in some:
+				_door_line(contacts, entry, door)
+			continue
+		var paid := some.filter(func(d: Dictionary) -> bool: return String(d.get("what", "")) == "pays").size()
+		var value := String(hood.t("%d doors")) % some.size() if some.size() != 1 else String(hood.t("1 door"))
+		contacts.call(&"_line", entry, _floor_name(level), value, WHITE, _open_floor.bind(level),
+			String(hood.t("%d pay you")) % paid if paid > 0 and not ours else "")
+	if doors.size() <= LIST_MAX:
+		_note(contacts, entry, hood.t("Tap a door to mark the way."))
+
+
+## One home: what was said at its door, and the way there.
+func _door_line(contacts: Object, entry: Dictionary, row: Dictionary) -> void:
+	var detail := _ago_word(row)
+	match String(row.get("what", "")):
+		"pays":
+			if row.has("left"):
+				detail = String(hood.t("Counts for %s more")) % _left(int(row["left"]))
+		"no":
+			detail = String(hood.t("Ask again in %s")) % _left(int(row.get("left", 0)))
+			if String(row.get("owner", "")) != "":
+				detail = "%s. %s" % [String(hood.t("They pay %s")) % String(row["owner"]), detail]
+	contacts.call(&"_line", entry, _door_title(row), _what_word(row), _what_colour(row),
+		_mark.bind(row.get("at"), "%s, %s" % [_building_name(), _door_title(row)]), detail)
+
+
+## What this gang knows of a place or a door: the server sends no more than that.
+func _what_word(row: Dictionary) -> String:
+	match String(row.get("what", "")):
+		"pays":
+			return hood.t("Pays you")
+		"asleep":
+			return hood.t("Asleep")
+		"no":
+			return hood.t("Said no")
+		"asked":
+			var holder := String(row.get("owner", ""))
+			return holder if holder != "" else hood.t("Nobody")
+	return hood.t("Not known")
+
+
+func _what_colour(row: Dictionary) -> Color:
+	match String(row.get("what", "")):
+		"pays":
+			return GOOD
+		"asleep", "no":
+			return BAD
+		"asked":
+			return WARN if String(row.get("owner", "")) != "" else GREY
+	return GREY
+
+
+## How old it is, "" for what is not from asking.
+func _ago_word(row: Dictionary) -> String:
+	if not row.has("hours") or String(row.get("what", "asked")) == "":
+		return ""
+	var hours := int(row["hours"])
+	if hours < 1:
+		return hood.t("Asked just now")
+	return String(hood.t("Asked %d h ago")) % hours if hours < 48 else String(hood.t("Asked %d d ago")) % floori(hours / 24.0)
+
+
+func _area_here() -> bool:
+	return bool(_layout.get("ok", false)) and String(_layout.get("area", "")) == _area
+
+
+func _places() -> Array:
+	var rows: Variant = _layout.get("places", []) if _area_here() else []
+	return (rows as Array).filter(func(r: Variant) -> bool: return r is Dictionary) if rows is Array else []
+
+
+func _garages() -> Array:
+	var rows: Variant = _layout.get("garages", []) if _area_here() else []
+	return (rows as Array).filter(func(r: Variant) -> bool: return r is Dictionary) if rows is Array else []
+
+
+func _place(id: String) -> Dictionary:
+	for row: Dictionary in _places():
+		if String(row.get("id", "")) == id:
+			return row
+	return {}
+
+
+func _doors(place: Dictionary) -> Array:
+	var rows: Variant = place.get("doors", [])
+	return (rows as Array).filter(func(r: Variant) -> bool: return r is Dictionary) if rows is Array else []
+
+
+func _on_floor(level: int) -> Array:
+	return _doors(_place(_building)).filter(func(r: Dictionary) -> bool: return int(r.get("floor", 0)) == level)
+
+
+## Known from the answer about the territory, or before that from what pays us.
+func _building_name() -> String:
+	var row := _place(_building)
+	return String(row.get("name", "")) if not row.is_empty() else String(_find("mine", _building).get("name", ""))
+
+
+func _floor_name(level: int) -> String:
+	return hood.t("Ground floor") if level <= 0 else String(hood.t("Floor %d")) % level
+
+
+func _door_title(row: Dictionary) -> String:
+	return String(row.get("name", "")).replace("Door ", "%s " % hood.t("Door"))
+
+
+func _open_building(id: String, area: String, from: String) -> void:
+	_building = id
+	_building_from = from
+	_area = area
+	_ask_area()
+	_go("turf_building")
+
+
+func _open_floor(level: int) -> void:
+	_floor = level
+	_go("turf_floor")
+
+
+## The way to a place, on this player's map only (parts/turf_marks.gd): the game's own marker is shown to everybody.
+func _mark(at: Variant, place: String) -> void:
+	var marks: Variant = Engine.get_meta(&"hood_rp_turf_marks") if Engine.has_meta(&"hood_rp_turf_marks") else null
+	if not at is Array or (at as Array).size() < 3 or not marks is Object or not is_instance_valid(marks):
+		return
+	(marks as Object).call(&"way", Vector3(float(at[0]), float(at[1]), float(at[2])), place)
 
 
 # ------------------------------------------------------------------ groups of territories
@@ -420,7 +721,7 @@ func _group_title(group: String) -> String:
 			return hood.t("The Harbour Boys")
 		"neutral":
 			return hood.t("Nobody's")
-	return hood.t("Free, too far")
+	return hood.t("Nobody known, too far") if by_place() else hood.t("Free, too far")
 
 
 func _group_colour(group: String) -> Color:
@@ -434,12 +735,34 @@ func _group_colour(group: String) -> Color:
 	return GREY
 
 
+## Who a single place pays, as this gang found it out there; "Not known" until then. The server sends no more than that.
+func _payer_word(row: Dictionary) -> String:
+	if not bool(row.get("known", false)):
+		return hood.t("Not known")
+	var holder := String(row.get("owner", ""))
+	return holder if holder != "" else hood.t("Nobody")
+
+
+func _payer_named(row: Dictionary) -> bool:
+	return bool(row.get("known", false)) and String(row.get("owner", "")) != ""
+
+
+## How old that is: it may have changed since.
+func _asked_word(row: Dictionary) -> String:
+	if not bool(row.get("known", false)):
+		return ""
+	var days := int(row.get("days", 0))
+	return hood.t("Asked today") if days <= 0 else String(hood.t("Asked %d d ago")) % days
+
+
 func _owner_word(row: Dictionary) -> String:
 	if String(row.get("who", "")) == "mine":
 		return hood.t("You")
 	if String(row.get("who", "")) == "harbour":
 		return hood.t("The Harbour Boys")
 	var holder := String(row.get("owner", ""))
+	if holder == "" and by_place() and String(row.get("who", "")) != "neutral":
+		return hood.t("Nobody known")   # the Harbour Boys may be there: that has to be found
 	return holder if holder != "" else hood.t("Nobody")
 
 
@@ -506,7 +829,7 @@ func _process(delta: float) -> void:
 	if not _step.is_empty() and is_instance_valid(_hud):
 		var done := clampf((Time.get_ticks_msec() - int(_step["from_ms"])) / (float(_step["seconds"]) * 1000.0), 0.0, 1.0)
 		_hud_label.text = "%s   (%s)" % [String(hood.t(String(_step["label"]))).to_upper(),
-			hood.t("lower the gun to stop") if bool(_step["gun"]) else hood.t("walk off to stop")]
+			hood.t("leave or put the gun away to stop") if bool(_step["gun"]) else hood.t("walk off to stop")]
 		_hud_fill.size = Vector2(_hud_back.size.x * done, _hud_back.size.y)
 	# the first screen follows where you stand
 	_poll -= delta
@@ -514,10 +837,18 @@ func _process(delta: float) -> void:
 		return
 	_poll = POLL
 	var contacts := _contacts()
-	if contacts == null or not net.feature_on(FEATURE) or String(contacts.get(&"_mode")) != "turf" or _gang_id == "":
+	if contacts == null or not net.feature_on(FEATURE) or _gang_id == "":
+		return
+	var mode := String(contacts.get(&"_mode"))
+	var places := by_place() and AREA_MODES.has(mode)
+	if mode != "turf" and not places:
 		return
 	var phone: Object = UIManager.find_window(&"phone") if UIManager != null else null
-	if phone != null and bool(phone.get(&"is_open")):
+	if phone == null or not bool(phone.get(&"is_open")):
+		return
+	if places:
+		_ask_area()
+	else:
 		ask_state()
 
 
@@ -535,6 +866,7 @@ func _open_group(group: String) -> void:
 func _open_area(area: String, from: String) -> void:
 	_area = area
 	_area_from = from
+	_ask_area()
 	_go("turf_area")
 
 

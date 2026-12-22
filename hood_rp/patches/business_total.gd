@@ -1,5 +1,5 @@
 ## HOOD RP (hood_rp mod.json, stores.gd checkout_total; it runs on the server too): "Buy Items [$total]" in a shop a player
-## runs is at the owner's prices. By Rekington. All rights reserved (private test build, see LICENSE).
+## runs is at the owner's prices. MIT, by Rekington.
 if owned(id) and has_method(&"__hood_rp_unit_price"):
 	var __rpbo := {"count": 0, "value": 0}
 	for __rpbo_p: ItemPickup in _checkout_pickups(id, player):

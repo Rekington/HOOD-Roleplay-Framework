@@ -13,6 +13,7 @@ extends Node
 ## jobs) with its level, issued by the bank. SHOW there sends licence_show (nearest player within 3 m; Z, SHOW
 ## LICENCES aims it). A licence card someone shows you (licence_seen) opens that window with no SHOW button. The rows
 ## are only what the server sent; the illegal line is never on it (server modules/careers.gd licence_card).
+## M29: a held LSSMD certificate is a row of kind "certificate" there, captioned CERTIFICATE, with no level.
 ##
 ## Game and loader pieces used:
 ## - hood.ui.window / open / close (loader api/ui.gd). The card inside is drawn with the game's own style pieces:
@@ -457,13 +458,16 @@ func _licence_row(r: Dictionary) -> Control:
 	left.add_theme_constant_override("separation", 0)
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var cap: String = hood.t("Weapon licence" if String(r.get("kind", "")) == "weapon" else "Job licence")
+	var kind := String(r.get("kind", ""))
+	var cap: String = hood.t("Weapon licence" if kind == "weapon" else ("Certificate" if kind == "certificate" else "Job licence"))
 	left.add_child(_label(cap.to_upper(), UITheme.FONT_SM, UITheme.TEXT_MUTED, true))
 	var ink := UITheme.TEXT if state == "valid" else UITheme.TEXT_DIM
 	left.add_child(_label(String(r.get("title", "?")), UITheme.FONT_MD, ink, true))
 	if state != "valid":
 		left.add_child(_label(state.to_upper(), UITheme.FONT_SM, UITheme.ERROR, true))
 	line.add_child(left)
+	if kind == "certificate":   # M29: the LSSMD certificate (server modules/lssmd.gd card_row) has no level
+		return line
 	var lvl: String = hood.t("Level %d")
 	var lv := _label((lvl % int(r.get("level", 0))).to_upper(), UITheme.FONT_MD, UITheme.ACCENT_BRIGHT, true)
 	lv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -484,11 +488,15 @@ func _born_text(born: String) -> String:
 	var p := born.split("-")
 	if p.size() != 3:
 		return born
-	var today := Time.get_date_dict_from_system()
-	var age := int(today["year"]) - p[0].to_int()
+	var real := Time.get_date_dict_from_system()
+	var today: Dictionary = _cdate().today_dict(real)   # the city's date while city_date is on
+	var year := p[0].to_int()
+	if year > int(today["year"]):   # made before the city's date began: moved back with it, so the age stays
+		year -= int(real["year"]) - int(today["year"])
+	var age := int(today["year"]) - year
 	if int(today["month"]) < p[1].to_int() or (int(today["month"]) == p[1].to_int() and int(today["day"]) < p[2].to_int()):
 		age -= 1
-	return "%s/%s/%s (age %d)" % [p[2], p[1], p[0], age]
+	return "%s/%s/%04d (age %d)" % [p[2], p[1], year, age]
 
 
 ## "HC12345678" -> "HC 1234 5678".
@@ -501,5 +509,10 @@ func _number_text(number: String) -> String:
 func _issued_text(unix: int) -> String:
 	if unix <= 0:
 		return "?"
-	var d := Time.get_date_dict_from_unix_time(unix)
+	var d: Dictionary = _cdate().unix_dict(unix, Time.get_date_dict_from_unix_time(unix))
 	return "%02d/%02d/%04d" % [d["day"], d["month"], d["year"]]
+
+
+## ../city_date.gd: the city's date while `city_date` is on (docs/city_date.md).
+func _cdate() -> GDScript:
+	return load((get_script() as Script).resource_path.get_base_dir().get_base_dir().path_join("city_date.gd"))

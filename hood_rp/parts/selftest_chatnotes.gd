@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for notifications in the chat (B1; parts/alerts.gd, patches/chat_notes.gd, docs/chat_notes.md), run by
-## parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Same shape as parts/selftest_pawnbox.gd.
+## parts/selftest.gd. MIT, by Rekington. Same shape as parts/selftest_pawnbox.gd.
 ##
 ## Inert for players: it only answers run_check(), and only in a --hood-rp-selftest run.
 ##

@@ -1,6 +1,6 @@
 extends Node
 ## Heist doors, the client's copy (server modules/heist_doors.gd, feature `heist_doors`, docs/research/heist_doors.md).
-## By Rekington. All rights reserved (private test build, see LICENSE). It only shows; the server decides.
+## MIT, by Rekington. It only shows; the server decides.
 ##
 ## The server frees the heist sites HOOD RP does not use: their locked heist doors become plain locked doors there,
 ## and the game syncs only open and locked to clients. The prompt is worked out on this client from its own copy of

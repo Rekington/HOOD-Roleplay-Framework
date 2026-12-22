@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for Stocks and Shares (client views/shares.gd, server modules/stocks.gd, banker_talk.gd and
-## data/price_engine.gd), run by parts/selftest.gd. Copyright (c) 2026 Rekington. Docs: docs/stocks.md.
+## data/price_engine.gd, data/city_mood.gd), run by parts/selftest.gd. MIT License, Copyright (c) 2026 Rekington. Docs: docs/stocks.md.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check(). Every check skips while the server has `stocks` off.
@@ -9,7 +9,8 @@ extends Node
 ##   stocks_banker_entry    (I3, J62) the bank clerk's talk has STOCKS AND SHARES then SHOW THE MARKET (action shares,
 ##                          not soon); the Lucky 14 cashier's talk never opens the legal market (no shares id, no
 ##                          shares action): its INVESTMENTS leads to TRADE STOCKS (kastel_stocks, the KASTEL market).
-##   stocks_state           stocks_open is answered: ok, the three companies (M-VIDI-YAR, BRRT Rockets, OUT-SPEAK)
+##   stocks_state           stocks_open is answered: ok, the three companies (M-VIDI-YAR, BRRT Rockets, OUT-SPEAK), or
+##                          with `exchanges` on the ten of the two exchanges and both exchanges with an index (F10.3),
 ##                          with a price over their floor, a history of past days, and none of the keys that could
 ##                          carry the week ahead (week, steps, target, pos, from, weeks) anywhere in the message.
 ##   stocks_engine          stocks_selftest: the server runs its engine checks on scratch markets and every one
@@ -43,13 +44,20 @@ const SELFTEST_ARG := "--hood-rp-selftest="
 const FEATURE := "stocks"
 const WAIT := 8.0
 const NAMES := ["M-VIDI-YAR", "BRRT Rockets", "OUT-SPEAK"]
+## F10.3, switch `exchanges`: the companies of the two exchanges in the server's order (modules/stocks.gd EXCHANGE_COMPANIES).
+const EXCHANGES_FEATURE := "exchanges"
+const EX_NAMES := ["Quayside Couriers", "Tower Row Taxis", "Lockup Row Locksmiths", "Brookhatten Sanatation",
+	"Scrap Hill Salvage", "Liveline System Solutions", "Sisko Software", "Spitson Printing Co",
+	"Mundler Difflin Ink and Paper Company", "N-Vidi-Yar Computer Parts"]
+const EX_IDS := ["inner", "outer"]
 const FUTURE_KEYS := ["week", "steps", "target", "pos", "from", "weeks"]   # modules/stocks.gd FUTURE_KEYS
 const ECONOMY_APP := "hood_rp_economy"   # views/bank_app.gd APP_ID
 const ECONOMY_PIECE := "bank_app"
 const ECONOMY_STOCKS_ROW := 2             # the front's Stock market row (parts/selftest_economy.gd STOCKS_ROW)
 const ENGINE_CHECKS := ["week_drawn_once", "daily_cap", "bankruptcy_bailout_split", "warned_before_bankruptcy",
 	"buy_sell_round_trip", "future_never_sent", "stop_loss_fill", "take_profit_fill", "short_round_trip",
-	"short_bounded", "orders_checked", "orders_on_bankruptcy", "trade_moves_price", "day_breakdown"]
+	"short_bounded", "orders_checked", "orders_on_bankruptcy", "trade_moves_price", "day_breakdown",
+	"exchange_lists", "exchange_index", "old_shares_paid", "city_moves"]
 
 var hood
 var net: Node
@@ -164,12 +172,22 @@ func _check_state() -> Dictionary:
 			return _fail("%s trades at or under its floor" % row.get("name", "?"), d)
 		if not row.get("history") is Array or (row["history"] as Array).is_empty():
 			return _fail("%s has no price history" % row.get("name", "?"), d)
-	if names != NAMES:
-		return _fail("the companies are %s, want %s" % [names, NAMES], d)
+	if names != _names():
+		return _fail("the companies are %s, want %s" % [names, _names()], d)
 	if not d.get("news") is Array:
 		return _fail("stocks_state has no news list", d)
-	return _pass("three companies with prices and history, %d news stories, nothing about the week ahead" %
-		(d["news"] as Array).size(), {"day": d.get("day"), "companies": names})
+	if _exchanges_on():
+		var exchanges: Variant = d.get("exchanges")
+		var ids: Array = []
+		if exchanges is Array:
+			for ex: Variant in exchanges:
+				if ex is Dictionary and float((ex as Dictionary).get("index", 0.0)) > 0.0 \
+						and ((ex as Dictionary).get("companies", []) as Array).size() == 5:
+					ids.append(String((ex as Dictionary).get("id", "")))
+		if ids != EX_IDS:
+			return _fail("the exchanges with an index and five companies are %s, want %s" % [ids, EX_IDS], d)
+	return _pass("%d companies with prices and history, %d news stories, nothing about the week ahead" % [names.size(),
+		(d["news"] as Array).size()], {"day": d.get("day"), "companies": names})
 
 
 func _check_engine() -> Dictionary:
@@ -200,7 +218,7 @@ func _check_refused_away() -> Dictionary:
 	var state := await _ask_state()
 	if bool(state.get("at_counter", false)):
 		return _skip("the tester stands at the clerk's counter")
-	var r := await _trade({"id": "outspeak", "side": "buy", "shares": 1})
+	var r := await _trade({"id": _co(), "side": "buy", "shares": 1})
 	if r.is_empty():
 		return _fail("no stocks_result within %.0f s" % WAIT)
 	if bool(r.get("ok", true)):
@@ -216,18 +234,18 @@ func _check_round_trip() -> Dictionary:
 		return _fail("no stocks_state", before)
 	if not bool(before.get("at_counter", false)):
 		return _skip("the tester is not at the clerk's counter (checked by hand)")
-	var row := _company(before, "outspeak")
+	var row := _company(before, _co())
 	var price := float(row.get("price", 0.0))
 	var cash := int(before.get("cash", 0))
 	var held := int(row.get("held", 0))
 	if cash < ceili(price) + 10:
 		return _skip("not enough cash in the account for one share (%d)" % cash)
 	if held > 0:
-		return _skip("the tester already holds OUT-SPEAK shares (sell all would sell those too)")
-	var bought := await _trade({"id": "outspeak", "side": "buy", "shares": 1})
+		return _skip("the tester already holds %s shares (sell all would sell those too)" % _co_name())
+	var bought := await _trade({"id": _co(), "side": "buy", "shares": 1})
 	if not bool(bought.get("ok", false)):
 		return _fail("the buy was refused: %s" % String(bought.get("text", "")), bought)
-	var sold := await _trade({"id": "outspeak", "side": "sell", "shares": 0})
+	var sold := await _trade({"id": _co(), "side": "sell", "shares": 0})
 	if not bool(sold.get("ok", false)):
 		return _fail("the sell was refused: %s" % String(sold.get("text", "")), sold)
 	var after := await _ask_state()
@@ -236,11 +254,11 @@ func _check_round_trip() -> Dictionary:
 	var min_fee := int(before.get("min_fee", 0))
 	var fees := 2 * maxi(min_fee, ceili(price * fee - 0.0001))
 	var data := {"price": price, "cash_before": cash, "cash_after": after.get("cash"), "fees": fees}
-	if int(_company(after, "outspeak").get("held", 0)) != 0:
+	if int(_company(after, _co()).get("held", 0)) != 0:
 		return _fail("shares left after selling all", data)
 	if lost < fees or lost > fees + 2:   # +2: whole dollar rounding and the trade's own push (J63b)
 		return _fail("the round trip cost %d, the two fees are %d (the price may have moved)" % [lost, fees], data)
-	return _pass("bought and sold 1 OUT-SPEAK share at %.2f: the account is down %d, the two fees" % [price, lost],
+	return _pass("bought and sold 1 %s share at %.2f: the account is down %d, the two fees" % [_co_name(), price, lost],
 		data)
 
 
@@ -285,15 +303,27 @@ func _check_phone_section() -> Dictionary:
 	if list != null:
 		for label: Node in list.find_children("*", "Label", true, false):
 			labels.append((label as Label).text)
-	for row: Variant in rows:
-		if String((row as Node).get_meta(&"rp_row", "")) == "company":
-			var parts := PackedStringArray()
-			for label: Node in (row as Node).find_children("*", "Label", true, false):
-				parts.append((label as Label).text)
-			presses.append(" | ".join(parts))
+	presses = _row_texts(rows, "company")
 	var mode := String((app as Object).call(&"current_mode"))
+	var fronts := _row_texts(rows, "exchange")   # F10.3: the exchanges, each opened in turn for its companies
+	var inside: Array = []
+	if _exchanges_on():
+		for i in fronts.size():
+			var now_rows: Array = ((app as Object).call(&"screen_rows") as Array).filter(func(r: Variant) -> bool:
+				return String((r as Node).get_meta(&"rp_row", "")) == "exchange")
+			if i >= now_rows.size():
+				break
+			(now_rows[i] as Button).pressed.emit()
+			for j in 3:
+				await get_tree().process_frame
+			if String((app as Object).call(&"current_mode")) == "exchange":
+				inside.append_array(_row_texts((app as Object).call(&"screen_rows"), "company"))
+			(app as Object).call(&"_on_back", null, phone)
+			for j in 3:
+				await get_tree().process_frame
+		presses = inside
 	phone.call(&"show_page", &"menu")
-	var data := {"mode": mode, "presses": presses, "labels": labels}
+	var data := {"mode": mode, "presses": presses, "labels": labels, "exchanges": fronts}
 	if int(info.get("ms", -1)) == since:
 		return _fail("no stocks_state within %.0f s" % WAIT, data)
 	if not bool(state.get("ok", false)):
@@ -304,11 +334,15 @@ func _check_phone_section() -> Dictionary:
 		problems.append("the state the phone drew from carries \"%s\"" % found)
 	if mode != "stocks":
 		problems.append("the Stock market row opened %s" % mode)
-	if presses.size() != NAMES.size():
-		problems.append("%d company rows, not the %d companies" % [presses.size(), NAMES.size()])
-	for company_name: String in NAMES:
+	if presses.size() != _names().size():
+		problems.append("%d company rows, not the %d companies" % [presses.size(), _names().size()])
+	for company_name: String in _names():
 		if not presses.any(func(t: String) -> bool: return t.contains(company_name) and t.contains("$")):
 			problems.append("no row for %s with a price" % company_name)
+	if _exchanges_on():
+		for ex_name: String in ["Inner City", "Outer City"]:
+			if not fronts.any(func(t: String) -> bool: return t.contains(ex_name) and t.contains(".")):
+				problems.append("no %s row with its index on the market screen" % ex_name)
 	var all_text := "\n".join(PackedStringArray(labels))
 	if not labels.has("News"):
 		problems.append("no News caption")
@@ -319,8 +353,20 @@ func _check_phone_section() -> Dictionary:
 			problems.append("%s on the phone's stock screen" % word)
 	if not problems.is_empty():
 		return _fail("; ".join(problems), data)
-	return _pass("three companies with prices, market news, trading left to the clerk, nothing about the week ahead",
-		data)
+	return _pass("%d companies with prices%s, market news, trading left to the clerk, nothing about the week ahead" % [
+		presses.size(), " behind the two exchanges" if _exchanges_on() else ""], data)
+
+
+## The text of every row of one kind (its rp_row meta), its labels joined by " | ".
+func _row_texts(rows: Array, kind: String) -> Array:
+	var out: Array = []
+	for row: Variant in rows:
+		if String((row as Node).get_meta(&"rp_row", "")) == kind:
+			var parts := PackedStringArray()
+			for label: Node in (row as Node).find_children("*", "Label", true, false):
+				parts.append((label as Label).text)
+			out.append(" | ".join(parts))
+	return out
 
 
 ## J63: the clerk's window, market page and a company page, through views/shares.gd's hooks.
@@ -353,20 +399,20 @@ func _check_window() -> Dictionary:
 			problems.append("no %s button on the market page" % button)
 	var positions := (market.get("labels", []) as Array).filter(func(t: Variant) -> bool:
 		return String(t).begins_with("You:") or String(t) == "Close to its floor")
-	if positions.size() != NAMES.size():
-		problems.append("%d position lines, want %d" % [positions.size(), NAMES.size()])
-	view.call(&"open_company", "outspeak")
+	if positions.size() != _names().size():
+		problems.append("%d position lines, want %d" % [positions.size(), _names().size()])
+	view.call(&"open_company", _co())
 	await get_tree().process_frame
 	var page: Dictionary = view.call(&"drawn")
 	data["company"] = page
 	var buttons: Array = page.get("buttons", [])
 	var labels: Array = page.get("labels", [])
-	if String(view.call(&"page")) != "outspeak" or not buttons.has("BACK TO THE MARKET"):
+	if String(view.call(&"page")) != _co() or not buttons.has("BACK TO THE MARKET"):
 		problems.append("the company page did not open with BACK TO THE MARKET")
 	for title: String in ["Your position", "Orders"]:
 		if not labels.any(func(t: Variant) -> bool: return String(t).to_lower() == title.to_lower()):
 			problems.append("no %s heading on the company page" % title)
-	var row := _company(state, "outspeak")
+	var row := _company(state, _co())
 	if bool(state.get("at_counter", false)):
 		if int(row.get("short", 0)) <= 0 and not buttons.has("BUY"):
 			problems.append("no BUY at the counter")
@@ -374,12 +420,13 @@ func _check_window() -> Dictionary:
 			problems.append("no SHORT at the counter")
 	elif not labels.any(func(t: Variant) -> bool: return String(t).contains("clerk's counter")):
 		problems.append("away from the counter, no line saying where to trade")
+	await _confirm_steps(view, problems)
 	view.call(&"open_company", "")
 	hood.ui.close(&"hood_rp_shares")
 	if int(row.get("held", 0)) <= 0 and int(row.get("short", 0)) <= 0:
 		await get_tree().create_timer(0.5).timeout
 		var since := _results.size()
-		net.request("stocks_orders", {"id": "outspeak", "stop": 1.0, "take": 0.0})
+		net.request("stocks_orders", {"id": _co(), "stop": 1.0, "take": 0.0})
 		var left := WAIT
 		while left > 0.0 and _results.size() == since:
 			await get_tree().create_timer(0.2).timeout
@@ -394,6 +441,43 @@ func _check_window() -> Dictionary:
 		data)
 
 
+## The Confirm page of the clerk's window, on a made up market: BUY asks with the numbers, CONFIRM sends once, then there
+## is nothing to press until the answer. No trade reaches the server.
+func _confirm_steps(view: Object, problems: Array) -> void:
+	var made := {"id": "selftest", "name": "Selftest", "tag": "TST", "about": "", "price": 100.0, "change": 0.0, "base": 100.0,
+		"floor": 10.0, "held": 0, "short": 0}
+	view.call(&"preview", {"ok": true, "at_counter": true, "cash": 5000, "fee": 0.02, "min_fee": 1, "margin": 0.5, "day": 1,
+		"total": 0, "companies": [made], "news": []})
+	view.call(&"open_company", "selftest")
+	view.call(&"_pick", 10)
+	view.call(&"_trade", "buy", false)
+	await get_tree().process_frame
+	var page: Dictionary = view.call(&"drawn")
+	var words := "\n".join(PackedStringArray(page["labels"]))
+	if not (view.call(&"previewed") as Array).is_empty():
+		problems.append("BUY sends before CONFIRM")
+	for want: String in ["Buy 10 TST: pay %s" % GameState.format_money(1020), "Fee: %s" % GameState.format_money(20)]:
+		if not words.contains(want):
+			problems.append("the Confirm page doesn't say \"%s\"" % want)
+	if not (page["buttons"] as Array).has("CONFIRM") or not (page["buttons"] as Array).has("CANCEL"):
+		problems.append("no CONFIRM and CANCEL")
+	view.call(&"_confirm_order")
+	view.call(&"_confirm_order")   # a second press
+	view.call(&"_trade", "buy", true)
+	await get_tree().process_frame
+	page = view.call(&"drawn")
+	if (view.call(&"previewed") as Array).size() != 1:
+		problems.append("%d trades sent for one CONFIRM" % (view.call(&"previewed") as Array).size())
+	if not (page["labels"] as Array).has("Sent...") or (page["buttons"] as Array).has("BUY"):
+		problems.append("no Sent... in place of the buttons")
+	view.call(&"_heard", "Bought.")
+	await get_tree().process_frame
+	page = view.call(&"drawn")
+	if not (page["labels"] as Array).has("Bought.") or not (page["buttons"] as Array).has("BUY"):
+		problems.append("the answer doesn't bring the buttons back")
+	view.call(&"preview", {})
+
+
 ## J63, officer mode at the counter: short 1 OUT-SPEAK, orders on it, cover all; down by the two fees only.
 func _check_short_round_trip() -> Dictionary:
 	var before := await _ask_state()
@@ -401,28 +485,28 @@ func _check_short_round_trip() -> Dictionary:
 		return _fail("no stocks_state", before)
 	if not bool(before.get("at_counter", false)):
 		return _skip("the tester is not at the clerk's counter (checked by hand)")
-	var row := _company(before, "outspeak")
+	var row := _company(before, _co())
 	var price := float(row.get("price", 0.0))
 	var cash := int(before.get("cash", 0))
 	if int(row.get("held", 0)) > 0 or int(row.get("short", 0)) > 0:
-		return _skip("the tester already has an OUT-SPEAK position")
+		return _skip("the tester already has a %s position" % _co_name())
 	if cash < ceili(price) + 10:
 		return _skip("not enough cash in the account to short one share (%d)" % cash)
-	var opened := await _trade({"id": "outspeak", "side": "short", "shares": 1})
+	var opened := await _trade({"id": _co(), "side": "short", "shares": 1})
 	if not bool(opened.get("ok", false)):
 		return _fail("the short was refused: %s" % String(opened.get("text", "")), opened)
 	var data := {"price": price, "cash_before": cash, "short": opened}
-	var wrong := await _orders({"id": "outspeak", "stop": snappedf(price * 0.9, 0.01), "take": 0.0})
+	var wrong := await _orders({"id": _co(), "stop": snappedf(price * 0.9, 0.01), "take": 0.0})
 	data["wrong"] = wrong
-	var good := await _orders({"id": "outspeak", "stop": snappedf(price * 1.1, 0.01),
+	var good := await _orders({"id": _co(), "stop": snappedf(price * 1.1, 0.01),
 		"take": snappedf(price * 0.9, 0.01)})
 	data["good"] = good
-	var mid := _company(await _ask_state(), "outspeak")
+	var mid := _company(await _ask_state(), _co())
 	data["mid"] = mid
-	var covered := await _trade({"id": "outspeak", "side": "cover", "shares": 0})
+	var covered := await _trade({"id": _co(), "side": "cover", "shares": 0})
 	data["cover"] = covered
 	var after := await _ask_state()
-	var end := _company(after, "outspeak")
+	var end := _company(after, _co())
 	var lost := cash - int(after.get("cash", 0))
 	var fees := 2 * maxi(int(before.get("min_fee", 0)), ceili(price * float(before.get("fee", 0.0)) - 0.0001))
 	data["lost"] = lost
@@ -437,7 +521,7 @@ func _check_short_round_trip() -> Dictionary:
 		return _fail("cover all left a position or orders", data)
 	if lost < fees or lost > fees + 2:   # +2: whole dollar rounding and the trade's own push (J63b)
 		return _fail("the short round trip cost %d, the two fees are %d (the price may have moved)" % [lost, fees], data)
-	return _pass("shorted and covered 1 OUT-SPEAK at %.2f with orders on it: the account is down %d, the two fees" % [
+	return _pass("shorted and covered 1 %s at %.2f with orders on it: the account is down %d, the two fees" % [_co_name(),
 		price, lost], data)
 
 
@@ -475,6 +559,24 @@ func _trade(req: Dictionary) -> Dictionary:
 		await get_tree().create_timer(0.2).timeout
 		waited += 0.2
 	return _results[since] if _results.size() > since else {}
+
+
+func _exchanges_on() -> bool:
+	return net.feature_on(EXCHANGES_FEATURE)
+
+
+## The companies the server should list now.
+func _names() -> Array:
+	return EX_NAMES if _exchanges_on() else NAMES
+
+
+## The company the trade checks use: the cheapest of the list.
+func _co() -> String:
+	return "shs" if _exchanges_on() else "outspeak"
+
+
+func _co_name() -> String:
+	return "Scrap Hill Salvage" if _exchanges_on() else "OUT-SPEAK"
 
 
 func _company(state: Dictionary, id: String) -> Dictionary:

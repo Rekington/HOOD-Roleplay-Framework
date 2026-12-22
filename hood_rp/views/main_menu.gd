@@ -1,5 +1,5 @@
 extends Node
-## The HOOD RP menu (F5; F3 until J81). By Rekington. All rights reserved (private test build, see LICENSE). Design: docs/research/menus_voice_hud_and_kastel_quest.md section 1.
+## The HOOD RP menu (F5; F3 until J81). MIT, by Rekington. Design: docs/research/menus_voice_hud_and_kastel_quest.md section 1.
 ##
 ## The one form menu (docs/interact_menu.md "Where everything lives"): out of character things that are better as a
 ## form. What your character does in the world is on the phone, on the Z radial or on a key of its own (H, L, F2,
@@ -63,7 +63,8 @@ const ABOUT := {
 	"radio_ptt": "Talk on your radio channel. Mouse 5 works too. HOLD or TOGGLE as for voice.",
 	"report": "Report a problem to the staff (the REPORT tab of this menu).",
 	"admin": "The staff panel. Staff only.",
-	"case_open": "Open the cargo case you look at. Locked, it asks for the code.",
+	"case_open": "Open the cargo case you look at. Locked, it asks for the code. With computing tools in your hand: open or test a computer.",
+	"case_send": "Send the case you look at or carry to your bank with a courier. Your phone shows the price first.",
 	"build_tilt": "In build mode, hold it and use the wheel to tilt the piece forward or back; with Shift, left or right; with Alt, in fine steps. Hold it and press R to set it level. Seats, beds, racks, storage and wall pieces stay level.",
 }
 ## The GUIDE tab: [title, lines]. Plain words for players: what it is and how to start. No dashes.
@@ -94,7 +95,7 @@ const GUIDE := [
 	["Gangs", [
 		"Start a gang from Contacts with pocket cash and invite people who are online.",
 		"The Boss names the ranks and gives them their powers.",
-		"Members see each other by gang nickname. Joining a gang costs every legal weapon licence for good and keeps you out of the police and EMS for a while.",
+		"Members see each other by gang nickname. Joining a gang keeps you out of the police and EMS for a while.",
 	]],
 	["Dark web", [
 		"The Dark web app is the city's hidden side: criminal contracts, heists and the Black Market.",
@@ -151,7 +152,7 @@ const GUIDE := [
 	]],
 	["Licences", [
 		"Three weapon licences, bought at the bank: Pistol, then Shotgun, then Rifle.",
-		"The legal line needs a clean record. An arrest, a felony or joining a gang takes every legal licence for good.",
+		"Anybody without a fresh felony can buy them, gang members too. A felony takes them all, and you wait some days before you can buy again.",
 		"Nothing illegal needs a licence. It costs a lot of cash instead, from the dealer at the old market.",
 		"The legal gun shops ask for the licence that covers what you buy.",
 	]],

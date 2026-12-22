@@ -2,7 +2,7 @@ extends Node
 ## The Rivals and History screens of Your Gang (docs/gangs.md "Pacts", "History"). They are screens of the Contacts app:
 ## views/contacts.gd owns the page, the header and Back, and asks this file for what is on them (MODES). Server:
 ## modules/gang_diplomacy.gd, switches `gang_pacts` and `gang_history`; with a switch off, or on another server, nothing
-## of it shows. Every step is a tap of somebody who leads: offer, answer, and a second tap for what can't be taken back.
+## of it shows. Every step is a tap of somebody who leads: offer, answer, and a question first (contacts.gd ask_sure).
 ##
 ## Requests: `gang_deals` {op, gang, kind, to, sure}, `gang_log` {}. Replies: `gang_deals` (the state, also pushed),
 ## `gang_deals_result` {ok, reason}, `gang_log`. The server decides everything.
@@ -12,8 +12,9 @@ const CONTACTS := &"hood_rp_contacts"
 const PACTS := "gang_pacts"
 const HISTORY := "gang_history"
 ## rivals, rivals_in (the gangs with one status), rival (one gang), rival_ask (a gang that wants to be in touch),
+## rival_harbour (the Harbour Boys, switch `harbour_war`: only while the server sends `harbour`),
 ## gang_log, gang_log_in (one group of it).
-const MODES := ["rivals", "rivals_in", "rival", "rival_ask", "gang_log", "gang_log_in"]
+const MODES := ["rivals", "rivals_in", "rival", "rival_ask", "rival_harbour", "gang_log", "gang_log_in"]
 const LIST_MAX := 6        # more than this: categories first
 const STATUSES := ["war", "allied", "truce", "neutral"]
 const GROUPS := {"people": "Members", "jail": "Jail and bosses", "deals": "Pacts and war", "turf": "Turf"}
@@ -79,7 +80,7 @@ func _on_state(data: Variant) -> void:
 		return
 	if bool((data as Dictionary).get("ok", false)) or _state.is_empty():
 		_state = data
-	_redraw(["gang", "number", "rivals", "rivals_in", "rival", "rival_ask"])
+	_redraw(["gang", "number", "rivals", "rivals_in", "rival", "rival_ask", "rival_harbour"])
 
 
 func _on_log(data: Variant) -> void:
@@ -143,16 +144,21 @@ func gang_rows(contacts: Object, entry: Dictionary) -> void:
 		_hq().gang_rows(contacts, entry)
 
 
-## The row this adds to a phone number's file: only for whoever leads a gang.
-func number_rows(contacts: Object, entry: Dictionary, number: String) -> void:
+## The row this adds to a phone number's file: only for whoever leads a gang. card: the front card it is on
+## (views/front_cards.gd): the server then reaches that gang's boss, whoever the card names.
+func number_rows(contacts: Object, entry: Dictionary, number: String, card := "") -> void:
 	if not net.feature_on(PACTS) or not bool(_state.get("deal", false)) or not number.replace("-", "").is_valid_int():
 		return
 	for row: Dictionary in _rows("sent"):
 		if String(row.get("number", "")) == number:
 			contacts.call(&"_line", entry, hood.t("Introduction sent"), _left(int(row.get("left", 0))), GREY)
 			return
-	_twice(contacts, entry, "introduce", hood.t("Introduce your gang"),
-		hood.t("If that number leads a gang, its boss sees your gang's name. Tap again to send."),
+	if card != "":
+		_asks_first(contacts, entry, hood.t("Introduce your gang"), hood.t("Their boss sees your gang's name."),
+			{"op": "introduce", "card": card})
+		return
+	_asks_first(contacts, entry, hood.t("Introduce your gang"),
+		hood.t("If that number leads a gang, its boss sees your gang's name."),
 		{"op": "introduce", "to": number})
 
 
@@ -180,6 +186,8 @@ func title(mode: String) -> String:
 			return String(_find("gangs", "id", _rival).get("name", ""))
 		"rival_ask":
 			return String(_find("asks", "gang", _rival).get("name", ""))
+		"rival_harbour":
+			return hood.t("Harbour Boys")
 		"gang_log":
 			return hood.t("History")
 		"gang_log_in":
@@ -213,6 +221,8 @@ func settle(contacts: Object, mode: String) -> String:
 		return "rivals"
 	if mode == "rival_ask" and _find("asks", "gang", _rival).is_empty():
 		return "rivals"
+	if mode == "rival_harbour" and not _state.get("harbour") is Dictionary:
+		return "rivals"
 	return mode
 
 
@@ -229,6 +239,8 @@ func fill(contacts: Object, entry: Dictionary, mode: String) -> void:
 			_fill_rival(contacts, entry)
 		"rival_ask":
 			_fill_ask(contacts, entry)
+		"rival_harbour":
+			_fill_harbour(contacts, entry)
 		"gang_log":
 			_fill_log(contacts, entry)
 		"gang_log_in":
@@ -255,6 +267,10 @@ func _fill_rivals(contacts: Object, entry: Dictionary) -> void:
 			contacts.call(&"_line", entry, String(row.get("name", "")), _left(int(row.get("left", 0))), WARN,
 				_open.bind("rival_ask", String(row.get("gang", ""))))
 		_head(entry, hood.t("Your list"))
+	if _state.get("harbour") is Dictionary:
+		var status := _harbour_status()
+		contacts.call(&"_line", entry, hood.t("Harbour Boys"), _status_word(status), _status_colour(status),
+			_open.bind("rival_harbour", ""))
 	var gangs := _rows("gangs")
 	if gangs.is_empty():
 		_note(contacts, entry, hood.t("No gangs yet. Two bosses have to agree to be in touch."))
@@ -314,32 +330,32 @@ func _fill_rival(contacts: Object, entry: Dictionary) -> void:
 			contacts.call(&"_act", entry, hood.t("Take the offer back"), _ask.bind({"op": "withdraw", "gang": _rival}))
 		else:
 			if kind == "peace" or not blocked:
-				_twice(contacts, entry, "accept_" + kind, hood.t("Accept"), _accept_text(kind),
+				_asks_first(contacts, entry, hood.t("Accept"), _accept_text(kind),
 					{"op": "accept", "gang": _rival, "kind": kind})
 			contacts.call(&"_act", entry, hood.t("Say no"), _ask.bind({"op": "refuse", "gang": _rival, "kind": kind}))
 	elif status == "neutral":
 		if not blocked:
 			for offered: String in ["allied", "truce"]:
-				_twice(contacts, entry, "propose_" + offered, String(hood.t("Offer: %s")) % _offer_word(offered),
-					hood.t("They have to accept it. Tap again to send."),
+				_asks_first(contacts, entry, String(hood.t("Offer: %s")) % _offer_word(offered),
+					hood.t("They have to accept it."),
 					{"op": "propose", "gang": _rival, "kind": offered})
 	elif status == "war":
-		_twice(contacts, entry, "propose_peace", hood.t("Offer peace"), hood.t("They have to accept it. Tap again to send."),
+		_asks_first(contacts, entry, hood.t("Offer peace"), hood.t("They have to accept it."),
 			{"op": "propose", "gang": _rival, "kind": "peace"})
 	_blocked_line(contacts, entry)
 	if status == "neutral":
-		_twice(contacts, entry, "war", hood.t("Declare war"),
-			hood.t("War starts at once and peace needs both of you. Tap again to declare it."),
+		_asks_first(contacts, entry, hood.t("Declare war"),
+			hood.t("War starts at once and peace needs both of you."),
 			{"op": "war", "gang": _rival, "sure": true}, BAD)
 	if not pact:
 		return
 	if marked > 0:
-		_twice(contacts, entry, "cancel", hood.t("Cancel the pact for free"),
-			hood.t("They are marked traitorous, so this isn't breaking it. Tap again to cancel it."),
+		_asks_first(contacts, entry, hood.t("Cancel the pact for free"),
+			hood.t("They are marked traitorous, so this isn't breaking it."),
 			{"op": "cancel", "gang": _rival, "sure": true}, BAD)
 	elif bool(_state.get("break", false)):
-		_twice(contacts, entry, "break", hood.t("Break the pact"),
-			hood.t("Your gang is marked traitorous for 7 days: no KASTEL Network, and no new pact at first. Tap again to break it."),
+		_asks_first(contacts, entry, hood.t("Break the pact"),
+			hood.t("Your gang is marked traitorous for 7 days: no KASTEL Network, and no new pact at first."),
 			{"op": "break", "gang": _rival, "sure": true}, BAD)
 	else:
 		_note(contacts, entry, hood.t("Only the real boss can break it."))
@@ -349,9 +365,25 @@ func _fill_ask(contacts: Object, entry: Dictionary) -> void:
 	contacts.call(&"_line", entry, hood.t("Open for"), _left(int(_find("asks", "gang", _rival).get("left", 0))))
 	_note(contacts, entry, hood.t("Yes puts each gang's name on the other's list, and shows them that your number leads "
 		+ "yours. No tells them nothing."))
-	_twice(contacts, entry, "meet", hood.t("Be in touch"), hood.t("Tap again to say yes."),
+	_asks_first(contacts, entry, hood.t("Be in touch"), hood.t("Each gang gets the other's name."),
 		{"op": "meet_yes", "gang": _rival})
 	contacts.call(&"_act", entry, hood.t("Say no"), _ask.bind({"op": "meet_no", "gang": _rival}))
+
+
+func _harbour_status() -> String:
+	return "war" if bool((_state.get("harbour", {}) as Dictionary).get("war", false)) else "neutral"
+
+
+func _fill_harbour(contacts: Object, entry: Dictionary) -> void:
+	var status := _harbour_status()
+	contacts.call(&"_line", entry, hood.t("Between you"), _status_word(status), _status_colour(status))
+	if status == "war":
+		_note(contacts, entry, hood.t("They attack your gang on sight."))
+	elif bool((_state["harbour"] as Dictionary).get("may", false)):
+		_asks_first(contacts, entry, hood.t("Declare war"),
+			hood.t("They attack every member on sight. It can never be taken back."), {"op": "harbour_war", "sure": true}, BAD)
+	else:
+		_note(contacts, entry, hood.t("Only the real boss can declare war."))
 
 
 ## To Your Friends: an introduction goes from a number's own file.
@@ -437,13 +469,12 @@ func _head(entry: Dictionary, text: String) -> void:
 	(entry["list"] as VBoxContainer).add_child(_Row.head(text))
 
 
-## A button that asks for a second tap and says what it does before it.
-func _twice(contacts: Object, entry: Dictionary, action: String, text: String, warning: String, request: Dictionary,
+## A button that says what it does on the question screen first (contacts.gd ask_sure); YES sends `request`.
+func _asks_first(contacts: Object, entry: Dictionary, text: String, warning: String, request: Dictionary,
 		colour := WHITE) -> void:
 	var press := func() -> void:
-		if bool(contacts.call(&"_confirmed", action, warning)):
-			_ask(request)
-	contacts.call(&"_act", entry, contacts.call(&"_confirm_label", action, text), press, colour)
+		contacts.call(&"ask_sure", text, [String(contacts.call(&"_screen_title")), warning], _ask.bind(request))
+	contacts.call(&"_act", entry, text, press, colour)
 
 
 func _rows(key: String) -> Array:
@@ -520,8 +551,8 @@ func _offer_word(kind: String) -> String:
 
 func _accept_text(kind: String) -> String:
 	if kind == "peace":
-		return hood.t("The war ends. Tap again to accept.")
-	return hood.t("It runs for days, and ending it early is breaking it. Tap again to accept.")
+		return hood.t("The war ends.")
+	return hood.t("It runs for days, and ending it early is breaking it.")
 
 
 func _group_title(group: String) -> String:

@@ -1,4 +1,4 @@
-## By Rekington. All rights reserved (private test build, see LICENSE).
+## MIT, by Rekington.
 ## HOOD RP (hood_rp mod.json; it runs on the server too, which loads both mods): the underground dealer's RP prices
 ## (J35: no licence, dear instead). On the server hood_rp_server modules/gun_markets.gd answers (hook black_price) and
 ## the checkout charges it; on a client views/gun_shops.gd shows the price the server sent. Not on an RP server: the

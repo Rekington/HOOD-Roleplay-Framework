@@ -1,15 +1,16 @@
 extends Node
-## Admin menu, client side (F9). By Rekington. All rights reserved (private test build, see LICENSE). Design: docs/research/voice_radio_admin.md part C section 1.
+## Admin menu, client side (F9). MIT, by Rekington. Design: docs/research/voice_radio_admin.md part C section 1.
 ## Server: hood_rp_server modules/staff.gd (who is staff) and modules/admin_actions.gd (every action, every check).
 ##
-## Shows and asks; never decides. The server sends `admin_me` {role, ops} (on join, when staff.json changes, and
-## when asked with admin {op: "me"}); the panel only uses it to hide buttons. Each button sends `admin` {op, target,
+## Shows and asks; never decides. The server sends `admin_me` {role, ops, duty} (on join, when staff.json changes, and
+## when asked with admin {op: "me"}, which every opening does); the panel only uses it to hide buttons. On police or EMS duty
+## (duty) only REPORTS is left. Each button sends `admin` {op, target,
 ## reason, text, id} and the server answers `admin_result` {op, ok, text, rows}; its text is shown as a toast.
 ## F9 on an account that is not staff shows one toast: "No admin access on this server".
 ##
 ## Pages, switched with the header buttons (the same way as the interact menu's MYSELF switch):
 ##   PLAYERS: one row per online player; a row opens that player's page with REASON and WARN, KICK, GO TO, BRING,
-##            HEAL, REVIVE (each only if the server lists it for your role), and LICENCES: every job licence and
+##            HEAL, REVIVE, MUTE or UNMUTE (their voice; each only if the server lists it for your role), and LICENCES: every job licence and
 ##            the three weapon licences (careers.gd licence_rows), held or not; pressing one gives it (or takes it, when held) with the REASON
 ##            (licence_give / licence_take, admin and owner; for testing jobs).
 ##            MEDICAL RECORD (J50, read only; parts/medical.gd staff_lines).
@@ -27,13 +28,15 @@ const ACTION := &"hood_rp_admin"   # F9 by default (parts/binds.gd)
 const NO_ACCESS := "No admin access on this server"
 const ME_WAIT := 3.0               # seconds F9 waits for admin_me before saying no
 const PLAYER_OPS := [["warn", "WARN"], ["kick", "KICK"], ["goto", "GO TO"], ["bring", "BRING"], ["heal", "HEAL"],
-	["revive", "REVIVE"]]
+	["revive", "REVIVE"], ["mute", "MUTE"], ["unmute", "UNMUTE"]]
 const REASON_MAX := 200
 
 var hood
 var net: Node
 var role := ""                     # from admin_me: "", "mod", "admin", "owner"
 var ops: Array = []                # from admin_me: the actions the server allows this role
+var held := false                  # tester: what it shows is made up, the server's answer waits
+var on_duty := false               # from admin_me: on police or EMS duty, only the reports
 var page := "players"              # players, reports, server
 var _player := {}                  # the player row whose page is open ({} = the list)
 var _players: Array = []
@@ -43,6 +46,9 @@ var _licences_peer := 0
 var _medical := {}                 # "medical" -> {peer, rows}, "ems_calls" -> {peer: 0, rows}
 var _invasion: Array = []          # the lines of `invasion`, [] until asked
 var _invasion_sure := ""           # the op that waits for its second press
+var _pages: Array = []             # the rows of `pages`, [] until asked
+var _pages_sure := ""              # "<at>.<thread>" that waits for its second press
+var _pages_why := ""               # what is typed as the reason
 var _status := ""
 var _want_open := false
 var _box: VBoxContainer
@@ -114,11 +120,12 @@ func _is_open() -> bool:
 # ------------------------------------------------------------------ server messages
 
 func _on_me(data: Variant) -> void:
-	if not data is Dictionary:
+	if not data is Dictionary or held:
 		return
 	role = String((data as Dictionary).get("role", ""))
 	var got: Variant = (data as Dictionary).get("ops", [])
 	ops = (got as Array).duplicate() if got is Array else []
+	on_duty = bool((data as Dictionary).get("duty", false))
 	hood.log_info("admin: role '%s', %d action(s)" % [role, ops.size()], MOD)
 	if _want_open:
 		_want_open = false
@@ -129,7 +136,10 @@ func _on_me(data: Variant) -> void:
 	elif role == "":
 		hood.ui.close(WINDOW)
 	elif _is_open():
-		_refresh()
+		if _page_shut(page):
+			show_page(_first_page())
+		else:
+			_refresh()
 
 
 func _on_result(data: Variant) -> void:
@@ -150,6 +160,10 @@ func _on_result(data: Variant) -> void:
 		_licences = rows
 		_licences_peer = int(_player.get("peer", 0))
 		_medical.erase("medical")   # one list at a time on the page
+	elif ok and op == "pages" and rows is Array:
+		_pages = rows
+		if _pages.is_empty():
+			hood.ui.toast(hood.t("There are no pages yet."), 1)
 	elif ok and op == "invasion" and rows is Array:
 		_invasion = rows
 	elif ok and op in ["medical", "ems_calls"] and rows is Array:
@@ -162,8 +176,10 @@ func _on_result(data: Variant) -> void:
 			hood.ui.toast(text, 1 if ok else 2)
 		if ok and op == "report_handled":
 			_ask("reports_list")
-		elif ok and op in ["kick", "heal", "revive", "bring", "warn"]:
+		elif ok and op in ["kick", "heal", "revive", "bring", "warn", "mute", "unmute"]:
 			_ask("players")
+		if op in ["page_down", "page_up"]:
+			_ask("pages")
 		if op in ["invasion_start", "invasion_stop", "dealer_undo"]:
 			_ask("invasion")
 		if op in ["licence_give", "licence_take"] and not _player.is_empty():
@@ -187,8 +203,8 @@ func _build(box: VBoxContainer, _w: Node) -> void:
 func _on_open(_w: Node) -> void:
 	_player = {}
 	_status = ""
+	_ask("me")   # a duty may have begun or ended since
 	show_page(_first_page())
-	_ask("players")
 
 
 func _first_page() -> String:
@@ -199,10 +215,17 @@ func _first_page() -> String:
 	return "server"
 
 
+## This page's list is not ours to see now (on duty, or another role).
+func _page_shut(which: String) -> bool:
+	return (which == "players" and not ops.has("players")) or (which == "reports" and not ops.has("reports_list")) \
+		or (which == "server" and not ops.has("announce"))
+
+
 func show_page(which: String) -> void:
 	page = which
 	_player = {}
 	_invasion_sure = ""
+	_pages_sure = ""
 	if which == "reports":
 		_ask("reports_list")
 	elif which == "players":
@@ -227,7 +250,8 @@ func _refresh() -> void:
 		var b := _text_button(hood.t(String(p[1])), show_page.bind(String(p[0])))
 		b.add_theme_color_override("font_color", UITheme.ACCENT_BRIGHT if page == p[0] else UITheme.TEXT_MUTED)
 		head.add_child(b)
-	var who := _label(hood.t("Role: %s") % role.to_upper(), UITheme.FONT_SM, UITheme.TEXT_MUTED)
+	var line: String = hood.t("On duty: reports only") if on_duty else hood.t("Role: %s") % role.to_upper()
+	var who := _label(line, UITheme.FONT_SM, UITheme.TEXT_MUTED)
 	who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	who.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	who.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -278,7 +302,8 @@ func _player_page() -> void:
 	_box.add_child(_head(hood.t("Player #%d") % int(r.get("peer", 0)), _who(r)))
 	for line: Array in [["Account", r.get("account", "")], ["Job", r.get("job", "")], ["Duty", r.get("duty", "")],
 			["Staff role", r.get("role", "")], ["Ping", "%d ms" % int(r.get("ping", -1)) if int(r.get("ping", -1)) >= 0 else ""],
-			["State", "down" if bool(r.get("downed", false)) else ("dead" if bool(r.get("dead", false)) else "")]]:
+			["State", "down" if bool(r.get("downed", false)) else ("dead" if bool(r.get("dead", false)) else "")],
+			["Voice", "muted" if bool(r.get("muted", false)) else ""]]:
 		if String(line[1]) == "":
 			continue
 		_box.add_child(_label("%s: %s" % [hood.t(String(line[0])), String(line[1])], UITheme.FONT_SM, UITheme.TEXT_DIM))
@@ -290,6 +315,8 @@ func _player_page() -> void:
 	var buttons := HFlowContainer.new()
 	buttons.add_theme_constant_override("h_separation", 16)
 	for op: Array in PLAYER_OPS:
+		if String(op[0]) == ("mute" if bool(r.get("muted", false)) else "unmute"):
+			continue   # the one that would change nothing
 		if ops.has(op[0]):
 			buttons.add_child(_text_button(hood.t(String(op[1])), _on_player_op.bind(String(op[0]))))
 	_box.add_child(buttons)
@@ -418,7 +445,57 @@ func _server_page() -> void:
 				return
 			_ask("announce", {"text": text})))
 	_medical_part("ems_calls", "EMS CALLS", 0)
+	_pages_part()
 	_invasion_part()
+
+
+## Web pages and boards of players, shops and gangs (modules/own_pages.gd): what they say, and TAKE DOWN with a reason.
+func _pages_part() -> void:
+	if not ops.has("pages") or not net.feature_on("own_pages"):
+		return
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 16)
+	top.add_child(_label(hood.t("WEB PAGES"), UITheme.FONT_SM, UITheme.TEXT_MUTED, true))
+	top.add_child(_text_button(hood.t("SHOW") if _pages.is_empty() else hood.t("REFRESH"), _ask.bind("pages")))
+	_box.add_child(top)
+	if _pages.is_empty():
+		return
+	var why := LineEdit.new()
+	why.max_length = 100
+	why.text = _pages_why
+	why.placeholder_text = hood.t("Why, for taking something down")
+	why.text_changed.connect(func(text: String) -> void: _pages_why = text)
+	_box.add_child(why)
+	var list := _scroll_list()
+	(list.get_parent() as Control).custom_minimum_size.y = 200
+	for row: Variant in _pages:
+		if not row is Dictionary:
+			continue
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 12)
+		var off := str(row.get("off", ""))
+		var l := _label("%s\n%s\n%s" % [str(row.get("title", "")), str(row.get("text", "")) if off == "" else hood.t("Taken down: %s") % off, str(row.get("by", ""))], UITheme.FONT_SM, UITheme.TEXT_DIM)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		line.add_child(l)
+		var key := "%s.%d" % [str(row.get("at", "")), int(row.get("thread", 0))]
+		var text: String = hood.t("PUT BACK") if off != "" else hood.t("SURE?") if _pages_sure == key else hood.t("TAKE DOWN")
+		line.add_child(_text_button(text, _on_page.bind(row, key)))
+		list.add_child(line)
+
+
+func _on_page(row: Dictionary, key: String) -> void:
+	var data := {"at": str(row.get("at", "")), "thread": int(row.get("thread", 0)), "reason": _pages_why.strip_edges()}
+	if str(row.get("off", "")) != "":
+		_ask("page_up", data)
+	elif data["reason"] == "":
+		hood.ui.toast(hood.t("Type the reason first."), 2)
+	elif _pages_sure == key:
+		_pages_sure = ""
+		_ask("page_down", data)
+	else:
+		_pages_sure = key
+	_refresh()
 
 
 ## J41. Nothing of it shows on a server without the switch.

@@ -1,5 +1,5 @@
 extends Node
-## Blueprints window (J91; server hood_rp_server/modules/blueprints.gd, docs/blueprints.md). By Rekington. All rights reserved (private test build, see LICENSE).
+## Blueprints window (J91; server hood_rp_server/modules/blueprints.gd, docs/blueprints.md). MIT, by Rekington.
 ## Two uses of one window, both a drilldown (category, recipe, its page):
 ## - SHOP, opened by the Lucky 14 cashier's BLUEPRINTS: every blueprint, what it makes and needs, and BUY.
 ## - BENCH, from the BLUEPRINTS slice on the Quick menu ring (hold Z) beside any crafting or electronics bench: the
@@ -30,8 +30,7 @@ const BENCH_SHARED := "blueprint_bench_extra"
 const OWN_EXTRA := &"hood_rp_own_extra"   # meta on a RecipeData: its own extra_inputs (same on the server)
 const BENCH_GROUP := &"crafting_station"
 const STATIONS := ["crafting_table", "electronics_bench"]
-const NEAR := 3.0           # metres from a bench: the slice and the hint (the server's own limit is a little wider)
-const HINT_EVERY := 900.0   # seconds between two hints
+const NEAR := 3.0           # metres from a bench: the slice (the server's own limit is a little wider)
 const LOOK_EVERY := 1.0
 const POLL := 2.0
 const ASK_WAIT_MS := 4000
@@ -68,7 +67,6 @@ var _sent: Array = []        # tester: what the buttons would have sent during a
 var _near := false
 var _look_in := 0.0
 var _poll_in := 0.0
-var _hint_in := 0.0
 
 
 func setup(api, net_in: Node) -> void:
@@ -127,7 +125,6 @@ func _add_slice() -> void:
 
 
 func _process(delta: float) -> void:
-	_hint_in = maxf(_hint_in - delta, 0.0)
 	_look_in -= delta
 	if _look_in <= 0.0:
 		_look_in = LOOK_EVERY
@@ -150,9 +147,10 @@ func is_near() -> bool:
 	return _near
 
 
-## patches/blueprints_bench_list.gd: is this item made from a blueprint only on this server?
+## patches/blueprints_bench_list.gd: is this item made from a blueprint only on this server? With blueprints off there
+## the list still names guns and rounds: nobody makes those then.
 func needs_blueprint(item_id: String) -> bool:
-	if net == null or not net.active or not net.feature_on(FEATURE):
+	if net == null or not net.active:
 		return false
 	var items: Variant = net.shared(SHARED, [])
 	return items is Array and (items as Array).has(item_id)
@@ -184,7 +182,6 @@ func _match_bench() -> void:
 
 func _look() -> void:
 	_match_bench()
-	var was := _near
 	_near = false
 	if net == null or not net.active or not net.feature_on(FEATURE) or _police():
 		return
@@ -192,9 +189,6 @@ func _look() -> void:
 	if not me is Node3D or not is_instance_valid(me) or not (me as Node3D).is_inside_tree():
 		return
 	_near = _bench_near((me as Node3D).global_position)
-	if _near and not was and _hint_in <= 0.0:
-		_hint_in = HINT_EVERY
-		hood.ui.toast(hood.t("Blueprints: hold %s") % _quick_key(), 0)
 
 
 func _bench_near(at: Vector3) -> bool:
@@ -206,14 +200,6 @@ func _bench_near(at: Vector3) -> bool:
 		if (node as Node3D).global_position.distance_to(at) <= NEAR:
 			return true
 	return false
-
-
-## The Quick menu key as it is bound now.
-func _quick_key() -> String:
-	var binds: Variant = Engine.get_meta(&"hood_rp_binds") if Engine.has_meta(&"hood_rp_binds") else null
-	if binds is Object and is_instance_valid(binds) and (binds as Object).has_method(&"guide_key"):
-		return String((binds as Object).call(&"guide_key", {"bind": "quick", "key": "Z"}))
-	return "Z"
 
 
 func _menu() -> Object:

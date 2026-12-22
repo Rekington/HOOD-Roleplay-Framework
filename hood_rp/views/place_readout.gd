@@ -1,7 +1,7 @@
 extends Node
 ## Who leases it, shown at the place (CYCLES.md). Reads the server's shared `place_info` table
 ## (hood_rp_server modules/place_info.gd) and the shared `leases` table; decides nothing.
-## Copyright (c) 2026 Rekington. All rights reserved (private test build, see LICENSE).
+## Copyright (c) 2026 Rekington. MIT licence.
 ##
 ## At the door: the game's own world prompt (world_prompt.gd `track`) has a detail line and a coloured status line,
 ## the ones the money printer readout fills through hud.gd `_readout_of`. For a door the HUD leaves both empty, so

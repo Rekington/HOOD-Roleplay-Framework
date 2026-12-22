@@ -1,5 +1,5 @@
 extends Node
-## Roulette at the Lucky 14 on screen (J59). Client only. By Rekington. All rights reserved (private test build, see LICENSE).
+## Roulette at the Lucky 14 on screen (J59). Client only. MIT, by Rekington.
 ## The betting types are adapted from SirWiseKnight's Better Casino, used with their permission; no picture or model of
 ## another mod is used. Server: hood_rp_server modules/roulette.gd, which holds the money and the limits. Docs:
 ## docs/roulette.md. Does nothing until a server of ours shares `casino_roulette`.

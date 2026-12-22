@@ -1,5 +1,5 @@
 extends Node
-## J56: the map's own computers go, the client's side: what this player sees. Copyright (c) 2026 Rekington.
+## J56: the map's own computers go, the client's side: what this player sees. MIT License, Copyright (c) 2026 Rekington.
 ## See docs/map_computers.md and hood_rp_server modules/map_computers.gd.
 ##
 ## While `map_computers_gone` and `computers` are on, the game's store computer (group store_computer) is out of sight in

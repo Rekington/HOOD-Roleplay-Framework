@@ -1,5 +1,5 @@
 extends Node
-## Text boxes without Godot's own right click menu (J86). Copyright (c) 2026 Rekington.
+## Text boxes without Godot's own right click menu (J86). MIT License, Copyright (c) 2026 Rekington.
 ##
 ## Right clicking a LineEdit or TextEdit opens the engine's edit menu (Emoji and Symbols, Cut, Copy, Paste, Text
 ## Writing Direction), which is not the game's look. This turns it off on every text box as it enters the tree, ours

@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for snapping a phone (server modules/phones.gd, client views/contacts.gd and views/texts.gd), run by
-## parts/selftest.gd. Copyright (c) 2026 Rekington. Docs: docs/phones.md "Snapping".
+## parts/selftest.gd. MIT License, Copyright (c) 2026 Rekington. Docs: docs/phones.md "Snapping".
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check(). Nothing here snaps the tester's phone: a real snap is a hand check (docs/TESTING_handchecks.md

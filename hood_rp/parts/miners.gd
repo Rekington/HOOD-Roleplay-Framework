@@ -1,5 +1,5 @@
 extends Node
-## Crypto miners on this client (server: hood_rp_server modules/crypto.gd, feature `crypto`). All rights reserved (private test build, see LICENSE).,
+## Crypto miners on this client (server: hood_rp_server modules/crypto.gd, feature `crypto`). MIT License,
 ## Copyright (c) 2026 Rekington. Docs: docs/crypto.md.
 ##
 ## - Registers the items hood_rp_miner_small / _medium / _large and one id per coin (hood_rp_miner_large_harbourium,
@@ -25,6 +25,10 @@ extends Node
 ##   miner keeps mining its coin and pushes the next coin down (off, then each coin it does not mine, then off). It is
 ##   in the item id too (hood_rp_miner_large_harbourium_chromecoin), so it travels with the miner. The status reads
 ##   "Mining Harbourium, ChromeCoin down"; the prompt adds DEVALUE_LINE.
+## - The coin stripe (M11, Q20): a band in the colour of the coin it mines round the middle of the miner's model, on a
+##   mounted miner, one on the ground or carried, and the copy in your own hand, so the model shows its coin and not
+##   only its picture. Same colours as parts/crypto_wallets.gd TINTS. Only while the server's crypto_miners share says
+##   on (feature `crypto`); a coin switch gives the miner a new item id, so the game builds it again with the new band.
 ## patches/miners_is_printer.gd, miners_size_of.gd and miners_cash_total.gd make a miner mount and show like a printer
 ## here too (the build ghost, the rack's model, its cash readout).
 ##
@@ -58,12 +62,24 @@ const SWITCH_LINE := "[%s] Change coin"
 const DEVALUE_LINE := "Shift + [%s] Push coin down"
 ## The film over a miner's model: a half see-through steel grey that washes the printer's green or blue out.
 const FILM := Color(0.52, 0.53, 0.55, 0.6)
+## M11: the coin stripe's node name, and the coin colours (equal to parts/crypto_wallets.gd TINTS).
+const STRIPE := &"HoodRpCoinStripe"
+const COIN_TINTS := {"kastelkoin": Color(0.2, 0.75, 0.35), "harbourium": Color(0.2, 0.5, 0.95),
+	"chromecoin": Color(0.9, 0.22, 0.2)}
+## The band: this share of the model's height, its middle at this share up, standing this far proud of the sides (m).
+const STRIPE_HEIGHT := 0.14
+const STRIPE_AT := 0.62
+const STRIPE_PROUD := 0.006
+## The name the game gives the first person copy of what you hold (CarryController._build_fp_bag).
+const HAND_COPY := &"HandBag"
 
 var hood
 var net: Node
 var _film: StandardMaterial3D
 var _info := {}
 var greyed := 0   # models greyed so far (the tester reads it)
+var striped := 0  # M11: coin stripes laid so far (the tester reads it)
+var _seen: Array = []   # M11: miner models met (weak refs), striped again when the share comes or changes
 
 
 func setup(api, net_in: Node) -> void:
@@ -80,7 +96,8 @@ func setup(api, net_in: Node) -> void:
 	_info = shared if shared is Dictionary else {}
 	net.shared_changed.connect(func(key: String, value: Variant) -> void:
 		if key == "crypto_miners" and value is Dictionary:
-			_info = value)
+			_info = value
+			_restripe())
 
 
 func _ready() -> void:
@@ -168,6 +185,9 @@ func coin_info(id: String) -> Dictionary:
 # ------------------------------------------------------------------ the grey look
 
 func _on_node_added(node: Node) -> void:
+	if node is Node3D and node.name == HAND_COPY:
+		_hand_copy.call_deferred(node)
+		return
 	if not (node is MoneyPrinter or node is ItemPickup):
 		return
 	if not is_miner(node.get(&"item_id")):
@@ -184,6 +204,8 @@ func grey(node: Node) -> int:
 	if node == null or not is_instance_valid(node):
 		return n
 	for mesh: Node in node.find_children("*", "MeshInstance3D", true, false):
+		if mesh.name == STRIPE:
+			continue
 		(mesh as MeshInstance3D).material_overlay = _film
 		n += 1
 	return n
@@ -192,6 +214,108 @@ func grey(node: Node) -> int:
 func _grey(node: Node) -> void:
 	if grey(node) > 0:
 		greyed += 1
+	_remember(node)
+	if stripe(node, node.get(&"item_id")):
+		striped += 1
+
+
+## M11: the first person copy of a carried miner gets the film and the band too (its pickup is CarryController._fp_bag_of).
+func _hand_copy(copy: Node) -> void:
+	if copy == null or not is_instance_valid(copy):
+		return
+	var me = UIManager.local_player
+	var carry: Variant = me.get(&"carry") if me is Player else null
+	var bag: Variant = (carry as Object).get(&"_fp_bag_of") if carry is Object else null
+	if not bag is Node or not is_instance_valid(bag) or not is_miner((bag as Node).get(&"item_id")):
+		return
+	var id: Variant = (bag as Node).get(&"item_id")
+	copy.set_meta(&"hood_rp_miner_id", id)
+	grey(copy)
+	_remember(copy)
+	if stripe(copy, id):
+		striped += 1
+
+
+## M11: the colour of the coin this miner mines, or a clear colour while the server has not said crypto is on.
+func coin_colour(item_id: Variant) -> Color:
+	if not (_info.get("on") is bool and bool(_info["on"])):
+		return Color(0, 0, 0, 0)
+	var id := String(coin_of(item_id).get("id", ""))
+	return COIN_TINTS[id] if COIN_TINTS.has(id) else Color(0, 0, 0, 0)
+
+
+## M11: lays (or takes away) the coin band on a miner's model: a thin box round the middle of all its meshes, in the
+## space of the model's own node (Model on a printer, Visual on a pickup, the copy itself in the hand), so it moves,
+## hides and fits with the model. True when a band is there afterwards.
+func stripe(node: Node, item_id: Variant) -> bool:
+	if node == null or not is_instance_valid(node) or not node is Node3D or not node.is_inside_tree():
+		return false
+	var root: Node3D = node.get_node_or_null(^"Model") as Node3D
+	if root == null:
+		root = node.get_node_or_null(^"Visual") as Node3D
+	if root == null:
+		root = node as Node3D
+	var old := root.get_node_or_null(NodePath(String(STRIPE)))
+	var colour := coin_colour(item_id)
+	if colour.a <= 0.0:
+		if old != null:
+			old.queue_free()
+		return false
+	var from := root.global_transform.affine_inverse()
+	var box := AABB()
+	var found := false
+	for one: Node in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := one as MeshInstance3D
+		if mi.name == STRIPE or mi.mesh == null:
+			continue
+		var part: AABB = from * mi.global_transform * mi.mesh.get_aabb()
+		box = part if not found else box.merge(part)
+		found = true
+	if not found:
+		return false
+	var band: MeshInstance3D = old as MeshInstance3D
+	if band == null:
+		band = MeshInstance3D.new()
+		band.name = STRIPE
+		band.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(band)
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(box.size.x + STRIPE_PROUD * 2.0, maxf(box.size.y * STRIPE_HEIGHT, 0.01),
+		box.size.z + STRIPE_PROUD * 2.0)
+	band.mesh = mesh
+	band.position = Vector3(box.get_center().x, box.position.y + box.size.y * STRIPE_AT, box.get_center().z)
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = colour
+	paint.emission_enabled = true
+	paint.emission = colour
+	paint.emission_energy_multiplier = 0.35
+	paint.roughness = 0.6
+	band.material_override = paint
+	band.set_meta(&"hood_rp_coin_colour", colour)
+	return true
+
+
+## M11: keeps a weak hold on a miner model for _restripe, dropping the ones gone.
+func _remember(node: Node) -> void:
+	if _seen.size() >= 64:
+		_seen = _seen.filter(func(ref: Variant) -> bool:
+			var one: Variant = (ref as WeakRef).get_ref() if ref is WeakRef else null
+			return one is Node and is_instance_valid(one))
+	_seen.append(weakref(node))
+
+
+## M11: the share came or changed (crypto on or off, the coins named): every miner model met so far gets its band again.
+func _restripe() -> void:
+	var keep: Array = []
+	for ref: Variant in _seen:
+		var node: Variant = (ref as WeakRef).get_ref() if ref is WeakRef else null
+		if not node is Node or not is_instance_valid(node) or (node as Node).is_queued_for_deletion():
+			continue
+		keep.append(ref)
+		var id: Variant = (node as Node).get_meta(&"hood_rp_miner_id") if (node as Node).has_meta(&"hood_rp_miner_id") \
+			else (node as Node).get(&"item_id")
+		stripe(node as Node, id)
+	_seen = keep
 
 
 # ------------------------------------------------------------------ the readout (patches/miners_status.gd, _readout.gd)
@@ -225,8 +349,10 @@ func status_of(printer: Node) -> String:
 	if not bool(_info.get("on", true)):
 		return "Not mining here"
 	var down := devalue_in_id(printer.get(&"item_id"))
-	return "Mining %s%s" % [String(coin_of(printer.get(&"item_id")).get("name", "coins")),
-		(", %s down" % String(coin_info(down).get("name", down))) if down != "" else ""]
+	var rigs: Variant = Engine.get_meta(&"hood_rp_rigs") if Engine.has_meta(&"hood_rp_rigs") else null
+	var less := String((rigs as Object).call(&"why_less", printer)) if rigs is Object and is_instance_valid(rigs) else ""   # its share here
+	return "Mining %s%s%s" % [String(coin_of(printer.get(&"item_id")).get("name", "coins")),
+		(", %s down" % String(coin_info(down).get("name", down))) if down != "" else "", ". " + less if less != "" else ""]
 
 
 func readout_of(printer: Node) -> String:

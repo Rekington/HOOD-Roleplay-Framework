@@ -12,6 +12,7 @@ extends Node
 ## - Vault slot, left click: take it into your pockets (vault_take).
 ## - Pocket slot, left click: put that stack into the vault (vault_put). The server checks it: at the bank, the item
 ##   still in that slot, paid for, not cash or the phone, and a free vault slot (it says `slots`).
+## - MY WALLETS (only for who has one): the crypto wallets window, with the wallets in the vault (parts/crypto_wallets.gd).
 ## - Right click on a bag (in either grid) opens it (bag_open, views/bag_window.gd shows it).
 ## Cash is not shown here: vault cash is the RP bank account, shown and moved by the phone's Economy app
 ## (views/bank_app.gd), which also lists the vault read only (vault_view, anywhere).
@@ -164,6 +165,12 @@ func _refresh() -> void:
 			rows.append(row)
 	var slots := int(_data.get("slots", MIN_SLOTS))
 	_box.add_child(hood.ui.text("Your vault at the bank. %d of %d slots in use." % [rows.size(), slots], true))
+	if bool(_data.get("wallets", false)):
+		var wallets: Control = hood.ui.button("MY WALLETS", func() -> void:
+			hood.ui.close(WINDOW)
+			net.request("wallet_open", {"bank": true}))
+		wallets.name = "VaultWallets"
+		_box.add_child(wallets)
 
 	var grid := _grid()
 	var shown := maxi(maxi(MIN_SLOTS, slots), ceili(rows.size() / float(COLUMNS)) * COLUMNS)

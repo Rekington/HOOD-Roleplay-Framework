@@ -1,5 +1,5 @@
 extends Node
-## Cargo cases and courier hires on the client (features `cargo_cases`, `courier_hire`). By Rekington. All rights reserved (private test build, see LICENSE).
+## Cargo cases and courier hires on the client (features `cargo_cases`, `courier_hire`). MIT, by Rekington.
 ## Server side: hood_rp_server/modules/cases.gd and courier_hire.gd (message shapes there). Design: docs/cases.md.
 ## Shows and asks only: the server checks every request.
 ##
@@ -7,6 +7,9 @@ extends Node
 ##   pickups of them are known here. Keep KINDS and FIELDS equal to the server's.
 ## - The O key (parts/binds.gd action hood_rp_case_open, rebindable in F5 > CONTROLS): the case you hold, the
 ##   case your look prompt is on, else the nearest case in front of you within REACH: cases {op: "open", node}.
+## - The U key (case_send): the same case, sent to your bank. The server says what a courier costs from where it stands
+##   (courier_hire {op: "quote", node} -> courier_hire_quote) and the phone shows it with YES and NO
+##   (views/jobs_levels.gd, page "send"). Nothing is booked before YES.
 ## - Case window: the case's rows (TAKE), your pockets (PUT), who you trust (REMOVE), FORCE IT OPEN when the server
 ##   says your tool fits its lock (J22 tiers: lockpick, advanced lockpick, drill), and an on-duty officer's lookup.
 ##   Flex (J22): O on the case in your own hands shows it read only (cases_state flex: true); set it down to move things.
@@ -26,8 +29,8 @@ extends Node
 ##   why not). LOOK AGAIN asks for the case again after you pick something up or walk to the rack.
 ## - Your cases and the courier's hires are phone pages, drawn by views/jobs_levels.gd under the Courier job
 ##   (Jobs > Courier > My cases, Hires; 2026-12-10, they were game windows before). This file keeps their data and
-##   asks the server: cases_state() / ask_list(), report_stolen / report_found / buy (at a hardware store);
-##   hires_state() / ask_hires(), jobs(), contracts(role), lost(), deliver(uid, cash), withdraw(id),
+##   asks the server: cases_state() / ask_list(), report_stolen / report_found;
+##   hires_state() / ask_hires(), jobs(), contracts(role), lost(), quote(), deliver(uid, cash, fee), withdraw(id),
 ##   take_job(id, bond),
 ##   hire_cancel(id); the signal `changed` redraws the pages.
 ## - J22 bank deliveries (server courier_hire.gd): the owner books a case for delivery to their bank (deliver), any
@@ -76,6 +79,7 @@ signal changed
 
 var _case := {}            # the last cases_state {view: "case"}
 var _list := {}            # the last cases_state {view: "list"}
+var _quote := {}           # the last courier_hire_quote: the case you want sent, and what it costs
 var _hires := {}           # the last courier_hire_state
 var _case_box: VBoxContainer
 var _watched: Object = null
@@ -104,6 +108,7 @@ func setup(api, net_in: Node) -> void:
 	net.on("cases_noise", _on_noise)
 	hood.ui.add_hud(_make_force_hud, "hood_rp")
 	net.on("courier_hire_state", _on_hire_state)
+	net.on("courier_hire_quote", _on_quote)
 	hood.ui.window(ASK_WINDOW, "Case", func(b: VBoxContainer, _w: Node) -> void: _ask_box = b,
 		{"width": 420, "on_open": func(_w: Node) -> void: _draw_ask()})
 	net.on("cases_gift", func(data: Variant) -> void: _on_ask(data, "gift"))
@@ -113,6 +118,7 @@ func setup(api, net_in: Node) -> void:
 			_case = {}
 			_list = {}
 			_hires = {}
+			_quote = {}
 			_set_force({})
 			hood.ui.close(CASE_WINDOW)
 			hood.ui.close(ASK_WINDOW)
@@ -200,10 +206,6 @@ func report_found(uid: String) -> void:
 	net.request("cases", {"op": "found", "uid": uid})
 
 
-func buy(size: String) -> void:
-	net.request("cases", {"op": "buy", "size": size})
-
-
 ## The case kind's name and slots ("Duffel bag", 12).
 func kind_name(size: String) -> String:
 	return String(KINDS[size]["name"]) if KINDS.has(size) else size
@@ -254,8 +256,17 @@ func lost() -> Array:
 
 ## Book one of our cases for delivery to our bank. The server sets the fee and takes nothing: it is paid at pick up, by
 ## card, or in cash if we ask for it here (`cash`) and the courier says yes there.
-func deliver(uid: String, cash := false) -> void:
-	net.request("courier_hire", {"op": "post", "uid": uid, "cash": cash})
+func deliver(uid: String, cash := false, fee := -1) -> void:
+	net.request("courier_hire", {"op": "post", "uid": uid, "cash": cash, "fee": fee})
+
+
+## The case the phone asks about now, {} for none: {uid, name, where, fee, why, why_card, why_cash}.
+func quote() -> Dictionary:
+	return _quote
+
+
+func drop_quote() -> void:
+	_quote = {}
 
 
 func withdraw(id: String) -> void:
@@ -345,16 +356,22 @@ func lines_for(target_id: int) -> Array:
 	if mark is Array and (mark as Array).size() == 2:
 		var rows := _rows_of(size)
 		detail = hood.t("%s, %d of %d") % [detail, int(mark[1]), rows] if rows > 0 else detail
-	return [detail, "[%s]  %s" % [_key_text(), hood.t("Open case")]]
+	var keys: String = "[%s]  %s" % [_key_text(), hood.t("Open case")]
+	if net.feature_on("courier_hire"):
+		keys += "    [%s]  %s" % [send_key_text(), hood.t("Send to the bank")]
+	return [detail, keys]
 
 
 # ------------------------------------------------------------------ the O key
 
 func _unhandled_input(event: InputEvent) -> void:
 	var binds = Engine.get_meta(&"hood_rp_binds") if Engine.has_meta(&"hood_rp_binds") else null
-	if binds == null or not bool(binds.pressed(event, "case_open")):
+	if binds == null:
 		return
-	if not net.active or not net.feature_on("cargo_cases"):
+	var send := bool(binds.pressed(event, "case_send"))
+	if not send and not bool(binds.pressed(event, "case_open")):
+		return
+	if not net.active or not net.feature_on("cargo_cases") or (send and not net.feature_on("courier_hire")):
 		return
 	if UIManager.is_chat_composing() or not UIManager.gameplay_has_focus():
 		return
@@ -362,6 +379,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if pickup == null:
 		return
 	get_viewport().set_input_as_handled()
+	if send:
+		net.request("courier_hire", {"op": "quote", "node": String(pickup.get_path())})
+		return
 	_case = {}
 	net.request("cases", {"op": "open", "node": String(pickup.get_path())})
 
@@ -382,7 +402,7 @@ func _case_in_reach() -> Node:
 		var host: Node = (focused as Node).get_parent()
 		if host is ItemPickup and size_of_item((host as ItemPickup).item_id) != "":
 			return host
-	var cam := get_viewport().get_camera_3d()
+	var cam := net.camera() as Camera3D
 	if cam == null:
 		return null
 	var look := -cam.global_transform.basis.z
@@ -403,6 +423,11 @@ func _case_in_reach() -> Node:
 			best_score = score
 			best = node
 	return best
+
+
+func send_key_text() -> String:
+	var binds = Engine.get_meta(&"hood_rp_binds") if Engine.has_meta(&"hood_rp_binds") else null
+	return String(binds.key_text("case_send")) if binds != null and binds.has_method(&"key_text") else "U"
 
 
 func _key_text() -> String:
@@ -441,6 +466,15 @@ func _on_result(data: Variant) -> void:
 		return
 	if String((data as Dictionary).get("op", "")) == "hire":
 		ask_hires()
+
+
+## What sending this case costs: the phone comes up with it.
+func _on_quote(data: Variant) -> void:
+	if not data is Dictionary or not bool((data as Dictionary).get("ok", false)):
+		return
+	_quote = (data as Dictionary).duplicate(true)
+	ask_hires()
+	_open_page("send")
 
 
 func _on_hire_state(data: Variant) -> void:

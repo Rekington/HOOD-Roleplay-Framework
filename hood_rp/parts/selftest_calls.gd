@@ -1,5 +1,5 @@
 extends Node
-## Tester checks for HOOD RP phone calls (views/calls.gd, server modules/calls.gd), run by parts/selftest.gd. All rights reserved, by
+## Tester checks for HOOD RP phone calls (views/calls.gd, server modules/calls.gd), run by parts/selftest.gd. MIT, by
 ## Rekington. Design: docs/research/voice_radio_admin.md, part B 7. Same shape as parts/selftest_voice.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
@@ -14,6 +14,8 @@ extends Node
 ##
 ## Checks (CHECKS, in this order):
 ##   call_self_refused  call_state gives the number in our hand; dialing it is refused with code "self".
+##   call_ring_gap      the server's own check (call_selftest): one account rings one number once per 30 s, other numbers
+##                      and other accounts are free.
 ##   call_no_answer     dialing 555-0000 (never issued: numbers start at 555-0100) answers code "out".
 ##   call_states        dialing the server's test line 555-0099 rings (role caller), is answered by itself within
 ##                      8 s, the answer says we are in the call's voice channel (routed), every one of 30 test packets
@@ -37,7 +39,7 @@ extends Node
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
-const CHECKS := ["call_self_refused", "call_no_answer", "call_states", "call_contacts_sections", "call_texts_no_calls",
+const CHECKS := ["call_self_refused", "call_ring_gap", "call_no_answer", "call_states", "call_contacts_sections", "call_texts_no_calls",
 	"call_gang_no_number", "call_firmware_count"]
 const SECTION_TITLES := ["Recent", "Your Friends", "Your Gang", "KASTEL Network", "KASTEL Detection Firmware"]
 const FIRMWARE_LINE := "KDF"
@@ -101,6 +103,8 @@ func run_check(check: String) -> Dictionary:
 	match check:
 		"call_self_refused":
 			return await _check_self()
+		"call_ring_gap":
+			return await _check_ring_gap()
 		"call_no_answer":
 			return await _check_no_answer()
 		"call_states":
@@ -117,6 +121,26 @@ func run_check(check: String) -> Dictionary:
 
 
 # ------------------------------------------------------------------ checks
+
+func _check_ring_gap() -> Dictionary:
+	var off := _off_reason()
+	if off != "":
+		return _skip(off)
+	var got: Array = []
+	net.on("call_selftest_result", func(d: Variant) -> void:
+		if d is Dictionary:
+			got.append(d))
+	await _wait(GAP)
+	net.request("call_selftest", {})
+	var waited := 0.0
+	while got.is_empty() and waited < 10.0:
+		await _wait(0.1)
+		waited += 0.1
+	if got.is_empty():
+		return _fail("no call_selftest_result within 10 s")
+	var d: Dictionary = got[0]
+	return _pass("one ring per number per 30 s", d) if bool(d.get("ok", false)) else _fail(str(d.get("results", [])), d)
+
 
 func _check_self() -> Dictionary:
 	var off := _off_reason()

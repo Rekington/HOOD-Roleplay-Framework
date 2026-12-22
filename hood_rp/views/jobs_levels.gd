@@ -4,8 +4,10 @@ extends Node
 ##
 ## Jobs and Skills on the phone kit (J55, docs/phone_redesign.md section 1, docs/phone_kit.md). While the feature is on,
 ## the game's Jobs list shows our screens, under the kit's header:
-##   1. Two buttons, Jobs and Skills, each with its short breakdown (CR MT TC DL TD, EN SC LW DR LG, and the level).
-##   2. Jobs: one row per legal job with your level, title and XP; a cooldown is plain text under it. Tap to open the job.
+##   1. Two blocks, Jobs and Skills, each with its five things side by side: the glyph over the letters and the level (CR MT
+##      TC DL TD, EN SC LW DR LG). Under them the job you are on duty in, or the one closest to a level up.
+##   2. Jobs: one row per legal job with its glyph, your level, title, XP and a thin bar to the next level; a cooldown is
+##      plain text under it. Tap to open the job.
 ##   3. A job's page: "All jobs" and the job's own button (what it is and how it runs: _about_page) on top, then duty or
 ##      shift, performance (level, next level, this shift's time and XP, the XP graph), the licence (opens Careers), the
 ##      missions, cases and hires or crafting, the vehicle, and the depot at the bottom.
@@ -17,6 +19,7 @@ extends Node
 ##      must), your own from level 2 only where the server's `own` lists the job (taxi: your own car; Courier: your own
 ##      delivery van, with its pay bonus), the taxi's V.I.P car (level 3: Coming soon) (`job_depots_vehicle`).
 ##      `van_deposit` {job, amount, held, can_pay, first_free, first_out}: a line over the Courier's missions, before one is taken.
+##      LOOKS is the one table of glyph, letters and name per job and skill; the map's depot pins and Careers ask look().
 ##   4. Skills (J36): one row per skill; its page says how it is earned, with its XP graph and its job.
 ## Back (the right mouse button, the pad's B, the bottom bar) goes one screen back inside the app, then leaves it: _arm
 ## says how, without changing a game file. Leaving the app resets it to its first screen; the quick search doesn't.
@@ -72,7 +75,7 @@ extends Node
 ##   courier's rows do. Asking for a lift is in the Services app.
 ## For other views: Engine.get_meta(&"hood_rp_jobs") is this node: open_page(job, sub) opens the phone on a job's
 ## page ("courier") or one of its pages (sub "cases", "hires"); views/cases.gd open_cases / open_hires use it.
-## The job names on RP: `scrap` is Maintenance (J15) and `trash` the Trash Collector (NAMES); ids, XP and licences keep
+## The job names on RP: `scrap` is Maintenance (J15) and `trash` the Trash Collector (LOOKS); ids, XP and licences keep
 ## their ids.
 
 const MOD := "hood_rp"
@@ -82,8 +85,24 @@ const GRID_FEATURE := "power_grid"
 const TRASH_FEATURE := "trash_shift"
 const HIRE_FEATURE := "courier_hire"
 const CASES_FEATURE := "cargo_cases"
-## The job names shown on RP where they differ from the game's (internal ids stay).
-const NAMES := {"scrap": "Maintenance", "trash": "Trash Collector"}
+## How every job and skill looks, everywhere it shows (look()): one of the game's own glyphs (ui/hub_tile.gd GLYPHS), each
+## used once, and its letters (Rekington, 2026-12-15). `name` only where it isn't the game's own job name (internal ids
+## stay). `job`: the job a skill belongs to; a skill has that job's colour.
+const LOOKS := {
+	"courier": {"glyph": &"truck", "code": "CR"},
+	"scrap": {"glyph": &"wrench", "code": "MT", "name": "Maintenance"},
+	"trash": {"glyph": &"trash", "code": "TC", "name": "Trash Collector"},
+	"locksmith": {"glyph": &"key", "code": "DL"},
+	"taxi": {"glyph": &"taxi", "code": "TD"},
+	"engineering": {"glyph": &"gear", "code": "EN", "name": "Engineering", "job": "scrap"},
+	"scavenging": {"glyph": &"backpack", "code": "SC", "name": "Scavenging", "job": "trash"},
+	"lockwork": {"glyph": &"lock", "code": "LW", "name": "Lockwork", "job": "locksmith"},
+	"driving": {"glyph": &"engine", "code": "DR", "name": "Driving", "job": "taxi"},   # drawn as a speed gauge
+	"logistics": {"glyph": &"box", "code": "LG", "name": "Logistics", "job": "courier"},
+	# step 5 (skills_two): no legal job earns these two; `job` is the Dark web job whose colour they take
+	"persuasion": {"glyph": &"person", "code": "PS", "name": "Persuasion", "job": "weed_round"},
+	"guns": {"glyph": &"crosshair", "code": "GP", "name": "Gun Proficiency", "job": "hitman"},
+}
 ## Outage rows listed under the Maintenance duty row.
 const OUTAGES_SHOWN := 5
 ## The cases and hires data (views/cases.gd).
@@ -92,7 +111,7 @@ const CASES_META := &"hood_rp_cases"
 const TAXI_META := &"hood_rp_taxi"
 const TAXI_FEATURE := "taxi"
 ## The courier's pages inside the Jobs list.
-const SUBS := ["cases", "hires", "shops"]
+const SUBS := ["cases", "hires", "shops", "send"]
 const SHOPS_META := &"hood_rp_business_couriers"
 ## The legal jobs in the order shown (hood_rp_server/data/job_kinds.gd LEGAL; the server's message has the titles).
 const JOBS := ["courier", "scrap", "trash", "locksmith", "taxi"]
@@ -140,9 +159,6 @@ const CHIP_READY := Color(0.36, 0.86, 0.46)     # the phone's PAY_GREEN
 const CHIP_COOLING := Color(0.98, 0.80, 0.16)   # taxi yellow, as the Leases app
 const CHIP_LOCKED := Color(0.45, 0.45, 0.42)
 const CHIP_INFO := Color(0.93, 0.92, 0.86)
-## The letters of each job and skill on the first screen (Rekington, 2026-12-15).
-const JOB_CODES := {"courier": "CR", "scrap": "MT", "trash": "TC", "locksmith": "DL", "taxi": "TD"}
-const SKILL_CODES := {"engineering": "EN", "scavenging": "SC", "lockwork": "LW", "driving": "DR", "logistics": "LG"}
 ## How each skill is earned (docs/job_skills.md "XP sources").
 const SKILL_HOW := {
 	"engineering": "Fix power lines on Maintenance duty, or bring sheet metal to the salvage yard.",
@@ -150,6 +166,15 @@ const SKILL_HOW := {
 	"lockwork": "Pick doors on Locksmith jobs.",
 	"driving": "Finish taxi fares.",
 	"logistics": "Finish courier drops, and deliver cases for other players.",
+	"persuasion": "Deal with people: talk at their doors, do jobs for Locals, serve guests at a bar, talk shopkeepers round. "
+		+ "Police: get witnesses to talk. Corner rounds too.",
+	"guns": "Fire guns and hit what you aim at. It counts over your whole life. Assassinations too.",
+}
+## What a skill no job earns does (step 5), on its page.
+const SKILL_DOES := {
+	"persuasion": "People say yes a little more often, open their door to you sooner, and talking them round takes less "
+		+ "time. Witnesses tell police more.",
+	"guns": "Your hands sway less when you hold a gun.",
 }
 ## The game's own status lines in its Jobs list: the header says it, so they stay away. Anything else it says shows.
 const STATUS_QUIET := ["", "No work posted right now.", "Pick a job."]
@@ -187,7 +212,9 @@ var _hid_for_search := false   # quick search lies over us: the screen stays as 
 var _to_top := false           # the next drawing starts at the top of the list
 var _stints := {}              # job -> {duty, paused, ms, xp}: this shift, as the server last told (ms: this phone's clock at its start)
 var _pay_cash := {}            # case uid -> true: its delivery is booked as cash in hand (card otherwise)
-var _confirm := ""             # the row waiting for its second tap ("stolen:<uid>", "buy:s", "cancel:<id>")
+var _direct := false           # the courier page was opened from elsewhere: Back leads there, not to the Courier job
+var _return := Callable()      # where Back leads then; none: the home screen
+var _confirm := ""             # the row waiting for its second tap ("stolen:<uid>", "cancel:<id>")
 var _cases_hooked := false
 var _taxi_hooked := false
 var _queued := {}              # phone instance id -> true while a redraw is queued
@@ -323,8 +350,6 @@ func _on_depots(data: Variant) -> void:
 
 ## Every job depot gets a pin on the map and compass while depots are on: a Node3D at the depot (job_depots_state
 ## depots[job].at) in a CompassCatalog.register source per job, like a shop. Gone when depots go off or RP ends.
-const DEPOT_GLYPHS := {"courier": &"truck", "trash": &"trash", "taxi": &"taxi", "scrap": &"wrench",
-	"locksmith": &"key"}
 var _depot_pins := {}   # job -> Node3D
 
 
@@ -351,7 +376,7 @@ func _sync_depot_pins() -> void:
 				break
 		if not known:
 			CompassCatalog.register({"id": id, "group": id, "color": Color(0.98, 0.80, 0.16),
-				"glyph": DEPOT_GLYPHS.get(job, &"jobs"), "title": want[job][1], "label": "Job depot", "far": 60.0})
+				"glyph": look(job)["glyph"], "title": want[job][1], "label": "Job depot", "far": 60.0})
 		var node: Node3D = _depot_pins.get(job)
 		if node == null or not is_instance_valid(node):
 			node = Node3D.new()
@@ -484,7 +509,7 @@ func _draw(phone) -> void:
 	_frame(phone, list, show, levels_shown)
 	var sig: String = ("%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s" % [page(), _sub, str(_levels.hash()), str(_depots.hash()),
 			str(_careers), _states_key(now), _rework_key(), str(levels_shown), _cases_key(), _taxi_key(),
-			str(_skills.hash()) + _stints_key()]) if show else ""
+			str(_skills.hash()) + _stints_key() + "|" + duty_job() + _illegal_key()]) if show else ""
 	var ours: Array[Node] = []
 	for child: Node in list.get_children():
 		if String(child.name).begins_with(PREFIX) and not child.is_queued_for_deletion():
@@ -508,7 +533,15 @@ func _draw(phone) -> void:
 	var ui := RowUI.new(phone)
 	var nodes: Array[Control] = []
 	if _sub != "":
-		nodes = _cases_page() if _sub == "cases" else _shops_page() if _sub == "shops" else _hires_page()
+		match _sub:
+			"cases":
+				nodes = _cases_page()
+			"shops":
+				nodes = _shops_page()
+			"send":
+				nodes = _send_page()
+			_:
+				nodes = _hires_page()
 	elif levels_shown:
 		nodes = _screen(ui, phone, now)
 	else:
@@ -541,6 +574,8 @@ func _screen(ui: RowUI, phone, now: float) -> Array[Control]:
 			return _job_list(phone, now)
 		"skills":
 			return _skill_list()
+		"other":
+			return _other_page()
 	return _front()
 
 
@@ -569,7 +604,11 @@ func _frame(phone, list: Node, show: bool, levels_shown: bool) -> void:
 	var ours: bool = show and (levels_shown or _sub != "")
 	if head != null:
 		head.visible = ours
-		_Row.set_header(head, _title_now())
+		var of := _shown_thing()
+		if of.is_empty():
+			_Row.set_header(head, _title_now())
+		else:
+			_Row.set_header(head, _title_now(), look(String(of["id"]))["glyph"], of["colour"])
 		var title := (jobs as VBoxContainer).get_child(head.get_index() + 1) as Control   # the game's "JOBS"
 		if title is MarginContainer:
 			title.visible = not ours
@@ -587,24 +626,116 @@ func _frame(phone, list: Node, show: bool, levels_shown: bool) -> void:
 			pad.add_theme_constant_override(side[0], side[1])
 
 
-## Screen 1: the two categories, each with its short breakdown: every job or skill by its letters and its level, in the
-## colour of that job.
+## Screen 1: the two categories, each a block with its things: every job or skill as its glyph over its letters and its
+## level, in the colour of that job (dim at level 0). Under them one job to go on with.
 func _front() -> Array[Control]:
 	var jobs: Array = []
 	for job: String in JOBS:
 		if _levels.get(job) is Dictionary:
-			var level := int((_levels[job] as Dictionary).get("level", 0))
-			jobs.append(["%s %d" % [JOB_CODES[job], level], _level_colour(job, level)])
-	var entries: Array = [{"id": "Jobs", "title": "Jobs", "parts": jobs, "press": _go_tab.bind("jobs")}]
+			jobs.append(_cell(job, job, int((_levels[job] as Dictionary).get("level", 0))))
 	var skills: Array = []
 	for skill: Dictionary in _skill_rows():
-		var level := int(skill.get("level", 0))
-		skills.append(["%s %d" % [String(SKILL_CODES.get(String(skill.get("id", "")), "?")), level],
-			_level_colour(String(skill.get("job", "")), level)])
-	if not skills.is_empty():
-		entries.append({"id": "Skills", "title": "Skills", "parts": skills, "press": _go_tab.bind("skills")})
-	var out: Array[Control] = [_Row.grid(entries, {"columns": 2})]
+		skills.append(_cell(String(skill.get("id", "")), _skill_key(skill), int(skill.get("level", 0))))
+	var blocks := VBoxContainer.new()
+	blocks.add_theme_constant_override("separation", _Row.GAP)
+	blocks.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	blocks.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for block: Array in [["Jobs", jobs], ["Skills", skills]]:
+		if (block[1] as Array).is_empty():
+			continue
+		var btn: Button = _Row.board(block[0], block[1], _go_tab.bind(String(block[0]).to_lower()))
+		btn.name = block[0]
+		btn.set_meta(&"rp_id", String(block[0]).to_lower())
+		blocks.add_child(btn)
+	var out: Array[Control] = [blocks]
+	out.append_array(_next_up())
+	out.append_array(_other_rows())
 	return out
+
+
+## One thing of a block: its glyph, its letters and its level.
+func _cell(id: String, job: String, level: int) -> Dictionary:
+	var of := look(id)
+	return {"id": id, "glyph": of["glyph"], "text": "%s %d" % [of["code"], level], "colour": _level_colour(job, level)}
+
+
+## Under the blocks: the job you are on duty in, else the one with the least XP to go to its next level. A tap opens it.
+## Before the first finished job: what starts a level. Nothing when every job is at the top.
+func _next_up() -> Array[Control]:
+	var out: Array[Control] = []
+	var job := duty_job()
+	var title := "On duty"
+	if job == "":
+		title = "Closest level up"
+		var least := -1
+		var open := false   # is there a level left to reach?
+		for id: String in JOBS:
+			var raw: Variant = _levels.get(id)
+			if not raw is Dictionary or int((raw as Dictionary).get("next_xp", -1)) < 0:
+				continue
+			open = true
+			var left := int((raw as Dictionary)["next_xp"]) - int((raw as Dictionary).get("xp", 0))
+			if int((raw as Dictionary).get("level", 0)) > 0 and (least < 0 or left < least):
+				least = left
+				job = id
+		if job == "":
+			if open:
+				out.append(_Row.para("Finish a job to get your first level.", PhoneWindow.DIM, true))
+			return out
+	var row: Dictionary = _levels[job]
+	var level := int(row.get("level", 0))
+	var next_xp := int(row.get("next_xp", -1))
+	var words := "Top level"
+	if level <= 0:
+		words = "Not started"
+	elif next_xp >= 0:
+		words = "%d XP to level %d" % [maxi(next_xp - int(row.get("xp", 0)), 0), level + 1]
+	out.append(_Row.head(title))
+	var btn := _line(_job_name(job), words, "LV %d" % level, _level_colour(job, level), _open_job.bind(job),
+		_mark(job, job, level, _share(row)))
+	btn.set_meta(&"rp_id", "next_up")
+	out.append(btn)
+	return out
+
+
+## F9.1: the illegal job held, drawn by parts/illegal_jobs.gd (Engine meta hood_rp_illegal_jobs). Only while one is held:
+## a row under the blocks that opens "Other work", its page with what to do and Drop.
+func _illegal() -> Object:
+	var part: Variant = Engine.get_meta(&"hood_rp_illegal_jobs") if Engine.has_meta(&"hood_rp_illegal_jobs") else null
+	return part as Object if part is Object and is_instance_valid(part) else null
+
+
+func _other_rows() -> Array[Control]:
+	var out: Array[Control] = []
+	if _illegal() != null:
+		out.append_array(_illegal().call(&"front_rows", _go_tab.bind("other")))
+	return out
+
+
+func _other_page() -> Array[Control]:
+	var out: Array[Control] = []
+	if _illegal() != null:
+		out.append_array(_illegal().call(&"page"))
+	return out
+
+
+func _illegal_key() -> String:
+	return "|" + String(_illegal().call(&"key")) if _illegal() != null else ""
+
+
+## The glyph and the progress bar of a job's or skill's row (phone_row.gd row `extra`).
+func _mark(id: String, job: String, level: int, share: float) -> Dictionary:
+	return {"glyph": look(id)["glyph"], "ink": _level_colour(job, level), "bar": share}
+
+
+## How far a job or skill is to its next level, as its "140/500 XP" says: 0 not started, 1 at the top.
+static func _share(row: Dictionary) -> float:
+	var next_xp := int(row.get("next_xp", -1))
+	if next_xp < 0:
+		return 1.0
+	if int(row.get("level", 0)) <= 0 or next_xp == 0:
+		return 0.0
+	return clampf(float(row.get("xp", 0)) / float(next_xp), 0.0, 1.0)
 
 
 ## Screen 2: one row per job with its level. A cooldown shows as plain text under it.
@@ -626,7 +757,8 @@ func _job_list(phone, now: float) -> Array[Control]:
 			if tier is Dictionary and _tier_state(tier, now) == "cooling":
 				until = maxf(until, float((tier as Dictionary).get("cooldown_until", 0)))
 		var text := words if until <= 0.0 else _sub_text(words, "Cooldown %s" % _real_time(until - now), "")
-		var btn := _line(_job_name(job), text, "LV %d" % level, _level_colour(job, level), _open_job.bind(job))
+		var btn := _line(_job_name(job), text, "LV %d" % level, _level_colour(job, level), _open_job.bind(job),
+			_mark(job, job, level, _share(row)))
 		btn.set_meta(&"rp_id", job)
 		if until > 0.0:
 			_tick_label(btn, until, phone, words, "")
@@ -644,8 +776,12 @@ func _skill_list() -> Array[Control]:
 	var out: Array[Control] = [_Row.para("Skills stay with you, whatever job you do.")]
 	for skill: Dictionary in _skill_rows():
 		var level := int(skill.get("level", 0))
-		out.append(_line(String(skill.get("name", "")), _xp_words(skill), "LV %d" % level,
-			_level_colour(String(skill.get("job", "")), level), _open_skill.bind(String(skill.get("id", "")))))
+		var id := String(skill.get("id", ""))
+		var job := _skill_key(skill)
+		var btn := _line(String(skill.get("name", "")), _xp_words(skill), "LV %d" % level, _level_colour(job, level),
+			_open_skill.bind(id), _mark(id, job, level, _share(skill)))
+		btn.set_meta(&"rp_id", id)
+		out.append(btn)
 	return out
 
 
@@ -656,15 +792,25 @@ static func _xp_words(row: Dictionary) -> String:
 	return "%d XP, top level" % int(row.get("xp", 0)) if next_xp < 0 else "%d/%d XP" % [int(row.get("xp", 0)), next_xp]
 
 
+## A skill's job, or its own id for a skill no job earns (Persuasion, Gun Proficiency): its colour and its XP line.
+static func _skill_key(skill: Dictionary) -> String:
+	var job := String(skill.get("job", ""))
+	return job if job != "" else String(skill.get("id", ""))
+
+
 ## One skill: its level, how it is earned and the job it opens.
 func _skill_page(skill: Dictionary) -> Array[Control]:
 	var out: Array[Control] = []
 	var job := String(skill.get("job", ""))
+	var key := _skill_key(skill)
 	var level := int(skill.get("level", 0))
-	out.append(_Row.row("Level", str(level), _level_colour(job, level)))
+	out.append(_Row.row("Level", str(level), _level_colour(key, level)))
 	out.append(_Row.row("XP", _xp_words(skill)))
 	if int(skill.get("xp", 0)) > 0:
-		out.append(_Row.chart("xp:" + job, {"unit": "xp", "value": int(skill["xp"])}))
+		out.append(_Row.chart("xp:" + key, {"unit": "xp", "value": int(skill["xp"])}))
+	if SKILL_DOES.has(String(skill.get("id", ""))):
+		out.append(_Row.head("What it does"))
+		out.append(_Row.para(String(SKILL_DOES[String(skill.get("id", ""))])))
 	var perks: Array = skill.get("perks") if skill.get("perks") is Array else []
 	if not perks.is_empty():
 		out.append(_Row.head("Perks"))
@@ -676,7 +822,8 @@ func _skill_page(skill: Dictionary) -> Array[Control]:
 	out.append(_Row.head("How you earn it"))
 	out.append(_Row.para(String(SKILL_HOW.get(String(skill.get("id", "")), "Work the job below."))))
 	if _levels.get(job) is Dictionary:
-		out.append(_Row.action(_job_name(job), _open_job.bind(job)))
+		out.append(_line(_job_name(job), "", "Job", CHIP_INFO, _open_job.bind(job),
+			{"glyph": look(job)["glyph"], "ink": _level_colour(job, level)}))
 	return out
 
 
@@ -940,12 +1087,22 @@ func _vehicle_rows(job: String, depot: Dictionary, level: int) -> Array[Control]
 
 
 func _job_name(job: String) -> String:
-	return String(NAMES.get(job, JobsCatalog.template(StringName(job)).get("title", job.capitalize())))
+	return String(look(job)["name"])
 
 
-## A level's colour: the job's own, grey before it is started.
+## A job or skill as it looks everywhere: {glyph, code, name, colour}, from LOOKS and the game's own job data. Other views
+## ask it through Engine.get_meta(&"hood_rp_jobs") (views/careers.gd).
+func look(id: String) -> Dictionary:
+	var row: Dictionary = LOOKS.get(id, {})
+	var template: Dictionary = JobsCatalog.template(StringName(String(row.get("job", id))))
+	return {"glyph": StringName(String(row.get("glyph", "jobs"))), "code": String(row.get("code", "?")),
+		"name": String(row.get("name", template.get("title", id.capitalize()))),
+		"colour": JobsCatalog.tag_color(String(template.get("tag", "")))}
+
+
+## A level's colour: the job's own, dim before it is started.
 func _level_colour(job: String, level: int) -> Color:
-	return JobsCatalog.tag_color(String(JobsCatalog.template(StringName(job)).get("tag", ""))) if level > 0 else CHIP_LOCKED
+	return look(job)["colour"] if level > 0 else PhoneWindow.DIM
 
 
 ## One mission level: its name, its pay and its state. Tapping one that is ready asks the server for a job of it; tapping
@@ -1003,9 +1160,10 @@ static func _jobs_text(tier: Dictionary) -> String:
 	return "%d %s to LV %d" % [left, "job" if left == 1 else "jobs", int(tier.get("jobs_to", 0))]
 
 
-## A row of this app: name, what the player needs to know under it, and its state or price on the right.
-func _line(title: String, detail: String, value: String, colour: Color, press: Callable) -> Control:
-	return _Row.row(title, value, colour if colour != CHIP_LOCKED else PhoneWindow.DIM, press, detail)
+## A row of this app: name, what the player needs to know under it, and its state or price on the right. extra: a glyph and a
+## progress bar (_mark).
+func _line(title: String, detail: String, value: String, colour: Color, press: Callable, extra := {}) -> Control:
+	return _Row.row(title, value, colour if colour != CHIP_LOCKED else PhoneWindow.DIM, press, detail, extra)
 
 
 # ------------------------------------------------------------------ this shift (the server keeps it)
@@ -1093,9 +1251,9 @@ func _search_rows() -> Array:
 			out.append({"id": "job_" + job, "title": _job_name(job), "app": JOBS_APP, "words": "duty shift depot missions",
 				"go": func(_phone) -> void: open_page(job)})
 	if not _skill_rows().is_empty():
-		out.append({"id": "jobs_skills", "title": "Skills", "app": JOBS_APP, "words": "level xp " + " ".join(SKILL_CODES.keys()),
+		out.append({"id": "jobs_skills", "title": "Skills", "app": JOBS_APP, "words": "level xp " + " ".join(SKILL_HOW.keys()),
 			"go": func(_phone) -> void: _open_tab_from("skills")})
-	for sub: Array in [["cases", "My cases", "cargo case buy stolen"], ["hires", "Hires", "courier deliveries"]]:
+	for sub: Array in [["cases", "My cases", "cargo case stolen"], ["hires", "Hires", "courier deliveries"]]:
 		if _sub_on(String(sub[0])) and _cases() != null:
 			out.append({"id": "job_" + String(sub[0]), "title": sub[1], "app": JOBS_APP, "words": sub[2],
 				"go": func(_phone) -> void: open_page("courier", String(sub[0]))})
@@ -1112,7 +1270,9 @@ func _open_tab_from(tab: String) -> void:
 
 ## One screen back inside the app. False on its first screen.
 func _step_back() -> bool:
-	if _sub != "":
+	if _sub != "" and _direct:
+		_leave.call_deferred()
+	elif _sub != "":
 		_sub = ""
 		_confirm = ""
 	elif _about or _why > 0:
@@ -1134,7 +1294,29 @@ func _deep() -> bool:
 	return _sub != "" or _about or _why > 0 or _open != "" or _skill != "" or _tab != ""
 
 
+## Out of a courier page that was opened from elsewhere, back to there. From a case the phone goes away again.
+func _leave() -> void:
+	var back := _return
+	var sent := _sub == "send"
+	_to_front()
+	_redraw_all(true)
+	var phone: Object = UIManager.find_window(&"phone") if UIManager != null else null
+	if phone == null:
+		return
+	_disarm(phone)
+	if sent:
+		if _cases() != null:
+			_cases().call(&"drop_quote")
+		UIManager.close(&"phone")
+	elif back.is_valid():
+		back.call()
+	else:
+		phone.call(&"show_page", &"menu")
+
+
 func _to_front() -> void:
+	_direct = false
+	_return = Callable()
 	_open = ""
 	_sub = ""
 	_confirm = ""
@@ -1144,10 +1326,23 @@ func _to_front() -> void:
 	_why = 0
 
 
+## The job or skill the screen is about: {id, colour}; {} on the lists and the courier's own pages.
+func _shown_thing() -> Dictionary:
+	if _sub != "":
+		return {}
+	if _open != "":
+		var row: Dictionary = _levels[_open] if _levels.get(_open) is Dictionary else {}
+		return {"id": _open, "colour": _level_colour(_open, int(row.get("level", 0)))}
+	for skill: Dictionary in _skill_rows():
+		if _skill != "" and String(skill.get("id", "")) == _skill:
+			return {"id": _skill, "colour": _level_colour(String(skill.get("job", "")), int(skill.get("level", 0)))}
+	return {}
+
+
 ## The header's text for the screen that shows.
 func _title_now() -> String:
 	if _sub != "":
-		return "My cases" if _sub == "cases" else "Shop deliveries" if _sub == "shops" else "Hires"
+		return String({"cases": "My cases", "shops": "Shop deliveries", "send": "Send to the bank"}.get(_sub, "Hires"))
 	if _open != "":
 		if _why > 0:
 			return String(_tier_of(_open, _why).get("title", _job_name(_open)))
@@ -1157,7 +1352,7 @@ func _title_now() -> String:
 			if String(skill.get("id", "")) == _skill:
 				return String(skill.get("name", "Skills"))
 	if _tab != "":
-		return "Jobs" if _tab == "jobs" else "Skills"
+		return String({"jobs": "Jobs", "other": "Other work"}.get(_tab, "Skills"))
 	return "Jobs and Skills"
 
 
@@ -1384,6 +1579,9 @@ func _cases_key() -> String:
 	if _sub == "cases":
 		key += "|%s|%s" % [str((_cases_data(&"cases_state", {}) as Dictionary).hash()),
 			str((_cases_data(&"hires_state", {}) as Dictionary).hash())]
+	elif _sub == "send":
+		key += "|%s|%s" % [str((_cases_data(&"quote", {}) as Dictionary).hash()),
+			str((_cases_data(&"hires_state", {}) as Dictionary).hash())]
 	elif _sub == "hires":
 		key += "|%s" % str((_cases_data(&"hires_state", {}) as Dictionary).hash())
 	if _sub_on("shops"):
@@ -1396,7 +1594,7 @@ func _courier_rows(title: String) -> Array[Control]:
 	var out: Array[Control] = [_Row.head(title)]
 	var loaded := _cases() != null
 	if net.feature_on(CASES_FEATURE):
-		var row: Control = _line("My cases", "Your cases: deliver to your bank, report stolen, buy"
+		var row: Control = _line("My cases", "Where your cases are, report stolen"
 			if loaded else "Cases aren't on this phone yet", "" if loaded else "Not yet",
 			CHIP_INFO if loaded else CHIP_LOCKED, _open_sub.bind("cases") if loaded else Callable())
 		row.set_meta(&"rp_row", "my_cases")
@@ -1458,10 +1656,13 @@ func page() -> String:
 ## Opens the phone on a job's page, or on one of the courier's pages (sub "cases" or "hires"). For views/cases.gd
 ## (open_cases, open_hires, a hire offer) and the self-test. The phone opens only if nothing else blocks it;
 ## open_phone false only sets the page (the self-test opens the Jobs app itself).
-func open_page(job: String, sub := "", open_phone := true) -> void:
+## A courier page opened like this remembers it: Back runs `back`, or goes to the home screen (_leave).
+func open_page(job: String, sub := "", open_phone := true, back := Callable()) -> void:
 	_to_front()
 	_open = job if _levels.get(job) is Dictionary else ""
 	_sub = sub if SUBS.has(sub) else ""
+	_direct = _sub != "" and open_phone
+	_return = back
 	_ask_sub()
 	if not open_phone:
 		_redraw_all(true)
@@ -1519,8 +1720,8 @@ func _twice(key: String, run: Callable) -> void:
 
 
 func _back_row(which: String) -> Control:
-	var row: Control = _Row.action(_job_name("courier") if _levels.get("courier") is Dictionary else "All jobs",
-		_open_sub.bind(""))
+	var row: Control = _Row.action("Back", _leave) if _direct else _Row.action(
+		_job_name("courier") if _levels.get("courier") is Dictionary else "All jobs", _open_sub.bind(""))
 	row.set_meta(&"rp_row", "page_" + which)
 	return row
 
@@ -1532,7 +1733,7 @@ func _shops_page() -> Array[Control]:
 	return out
 
 
-## Page "cases": your cases (REPORT STOLEN / FOUND) and BUY a case.
+## Page "cases": your cases (REPORT STOLEN / FOUND) and the deliveries you booked.
 func _cases_page() -> Array[Control]:
 	var out: Array[Control] = [_back_row("cases")]
 	var cases := _cases()
@@ -1570,9 +1771,6 @@ func _cases_page() -> Array[Control]:
 		out.append(_line(String((c as Dictionary).get("name", "Case")), sub,
 			"Sure?" if sure else ("Found" if stolen else "Report"),
 			CHIP_COOLING if sure or not stolen else CHIP_READY, _twice.bind(key, run)))
-		if net.feature_on(HIRE_FEATURE) and bool((c as Dictionary).get("live", false)) \
-				and not bool((c as Dictionary).get("contract", false)) and not _delivery_of(uid):
-			out.append_array(_deliver_rows(cases, uid))
 	if net.feature_on(HIRE_FEATURE):
 		for d: Variant in cases.call(&"contracts", "customer"):
 			if not d is Dictionary or not ["posted", "active"].has(String((d as Dictionary).get("state", ""))):
@@ -1591,19 +1789,8 @@ func _cases_page() -> Array[Control]:
 				out.append(_line("Lost: %s" % String(l.get("name", "Case")),
 					"Lost on a delivery. %s" % ("Someone texted you about it" if String(l.get("state", "")) != "lost"
 						else "It may turn up"), "Lost", CHIP_LOCKED, Callable()))
-	out.append(_Row.head("Buy a case"))
-	var prices: Dictionary = data.get("prices") if data.get("prices") is Dictionary else {}
-	for size: String in ["s", "m", "l"]:
-		var key := "buy:" + size
-		var sure := _confirm == key
-		var buy_size := size
-		out.append(_line(String(cases.call(&"kind_name", size)),
-			"%d slots  ·  %s\nAt a hardware store, cash from your pockets" % [int(cases.call(&"rows_of", size)),
-				_lock_words(data, size)],
-			"Sure?" if sure else "$%d" % int(prices.get(size, 0)), CHIP_COOLING if sure else CHIP_INFO,
-			_twice.bind(key, func() -> void: cases.call(&"buy", buy_size))))
-	out.append(_Row.para("E picks a case up, G sets it down, %s opens it (in your hands: a look inside). Set a code and lock it. The bank stores cases: STORE A CASE at the clerk. To let someone else open it: tell them the code, or hold Z on them, INTERACT, GIVE CASE ACCESS."
-		% String(cases.call(&"open_key_text"))))
+	out.append(_Row.para("Buy one from the clerk at a hardware store. F picks it up, G sets it down, %s opens it (in your hands: a look inside). Press %s at your case to send it to your bank with a courier. To let someone else open it: tell them the code, or hold Z on them, INTERACT, GIVE CASE ACCESS."
+		% [String(cases.call(&"open_key_text")), String(cases.call(&"send_key_text"))]))
 	return out
 
 
@@ -1662,22 +1849,51 @@ func _hires_page() -> Array[Control]:
 	return out
 
 
-## Book a case for delivery: how you pay the courier (card unless you pick cash), then the booking, on a second tap.
-## Nothing is taken now: the fee is paid when the courier picks the case up (J100).
-func _deliver_rows(cases: Object, uid: String) -> Array[Control]:
-	var cash := bool(_pay_cash.get(uid, false))
-	var key := "deliver:" + uid
-	var sure := _confirm == key
-	var pay: Control = _Row.grid([
-		{"id": "Card", "title": "Card", "selected": not cash, "press": _pay_with.bind(uid, false)},
-		{"id": "Cash", "title": "Cash", "selected": cash, "press": _pay_with.bind(uid, true)},
-	], {"columns": 2})
-	pay.set_meta(&"rp_row", "deliver_pay")
-	var book: Control = _line("Deliver it to my bank", "A courier hands it in at the bank\nFee by distance, %s\nNothing illegal inside"
-		% ("cash in hand at pick up" if cash else "by card at pick up"), "Sure?" if sure else "Deliver",
-		CHIP_COOLING if sure else CHIP_INFO, _twice.bind(key, func() -> void: cases.call(&"deliver", uid, cash)))
-	var out: Array[Control] = [_Row.para("Pay the courier with"), pay, book]
+## Page "send": the case you pressed the key at, what a courier to the bank costs from there, YES or NO. Once it is
+## booked the same page says so. Nothing is taken now: the fee is paid when the courier picks the case up (J100).
+func _send_page() -> Array[Control]:
+	var out: Array[Control] = []
+	var cases := _cases()
+	var ask: Dictionary = _cases_data(&"quote", {})
+	if cases == null or ask.is_empty():
+		out.append(_back_row("send"))
+		out.append(_Row.para("Stand at your case to send it."))
+		return out
+	var uid := String(ask.get("uid", ""))
+	out.append(_Row.row(String(ask.get("name", "Case")), "$%d" % int(ask.get("fee", 0)), CHIP_READY, Callable(),
+		"%s to First Midtown Bank" % (String(ask.get("where", "")) if String(ask.get("where", "")) != "" else "From here")))
+	var why := String(ask.get("why", ""))
+	if _delivery_of(uid):
+		out.append(_Row.para("Listed. A courier who takes it meets you at the case, and you pay there."))
+	elif why != "":
+		out.append(_Row.para(why))
+	else:
+		var cash := bool(_pay_cash.get(uid, false))
+		var pay: Control = _Row.grid([
+			{"id": "Card", "title": "Card", "selected": not cash, "press": _pay_with.bind(uid, false)},
+			{"id": "Cash", "title": "Cash", "selected": cash, "press": _pay_with.bind(uid, true)},
+		], {"columns": 2})
+		pay.set_meta(&"rp_row", "deliver_pay")
+		var short := String(ask.get("why_cash" if cash else "why_card", ""))
+		out.append(_Row.para("A courier takes it to your vault for $%d. You pay when they collect it, %s." % [int(ask.get("fee", 0)),
+			"cash in hand" if cash else "by card"]))
+		out.append(pay)
+		if short != "":
+			out.append(_Row.para(short))
+		else:
+			var answer: Control = _Row.grid([
+				{"id": "Yes", "title": "Yes", "colour": CHIP_READY, "press": _send_yes.bind(uid, cash, int(ask.get("fee", 0)))},
+				{"id": "No", "title": "No", "colour": CHIP_COOLING, "press": _leave},
+			], {"columns": 2})
+			answer.set_meta(&"rp_row", "send_answer")
+			out.append(answer)
+			return out
+	out.append(_back_row("send"))
 	return out
+
+
+func _send_yes(uid: String, cash: bool, fee: int) -> void:
+	_cases().call(&"deliver", uid, cash, fee)
 
 
 func _pay_with(uid: String, cash: bool) -> void:
@@ -1732,13 +1948,6 @@ func _delivery_of(uid: String) -> bool:
 				and String((d as Dictionary).get("uid", "")) == uid:
 			return true
 	return false
-
-
-## What forces a case of this size open (the list's `locks`, J22).
-static func _lock_words(data: Dictionary, size: String) -> String:
-	var locks: Variant = data.get("locks", {})
-	var words := String((locks as Dictionary).get(size, "")) if locks is Dictionary else ""
-	return ("forced with " + words) if words != "" else "locks"
 
 
 func _depot(job: String) -> Dictionary:

@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the freed heist doors (server modules/heist_doors.gd, client parts/heist_doors.gd), run by
-## parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Docs: docs/research/heist_doors.md. Same shape as parts/selftest_parking.gd.
+## parts/selftest.gd. MIT, by Rekington. Docs: docs/research/heist_doors.md. Same shape as parts/selftest_parking.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check().
@@ -18,10 +18,14 @@ extends Node
 ##   heistdoors_no_printers  no printer rack the map placed (no placed_by meta) inside any heist site, kept or freed,
 ##                      shows a mounted printer in this client's world (J61: the server empties them every pass).
 ##                      Runs whatever the `heist_doors` switch says: J61 is always on.
+##   heistdoors_picks   the server's own check of who may pick which door (modules/job_tools.gd pick_why): the Sewer Stash
+##                      Room at level 1 with any lockpick, the other heist doors at level 2 with an advanced one, always
+##                      kitted (patches/careers_car_lockpick.gd, atm_cracking.gd and cases.gd ask the same), and the
+##                      doors of your own Locksmith job in plain clothes.
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
-const CHECKS := ["heistdoors_table", "heistdoors_sealed", "heistdoors_no_printers"]
+const CHECKS := ["heistdoors_table", "heistdoors_sealed", "heistdoors_no_printers", "heistdoors_picks"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const FEATURE := "heist_doors"
 const TABLE := "heist_doors"
@@ -36,6 +40,7 @@ const WAIT := 8.0
 var hood
 var net: Node
 var _on := false
+var _picks: Array = []
 
 
 func setup(api, net_in: Node) -> void:
@@ -45,6 +50,10 @@ func setup(api, net_in: Node) -> void:
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with(SELFTEST_ARG):
 			_on = true
+	if _on:
+		net.on("job_tools_selftest_result", func(d: Variant) -> void:
+			if d is Dictionary:
+				_picks.append(d))
 
 
 func has_check(check: String) -> bool:
@@ -56,6 +65,8 @@ func run_check(check: String) -> Dictionary:
 		return _skip("not a selftest run")
 	if check == "heistdoors_no_printers":
 		return await _check_no_printers()
+	if check == "heistdoors_picks":
+		return await _check_picks()
 	if not net.feature_on(FEATURE):
 		return _skip("the heist_doors feature is off on this server")
 	match check:
@@ -142,6 +153,24 @@ func _check_sealed() -> Dictionary:
 	if shut < sealed:
 		return _fail("%d of %d sealed door(s) are open or unlocked: %s" % [sealed - shut, sealed, ", ".join(open_names)], data)
 	return _pass("%d door(s) of freed sites are plain locked doors" % sealed, data)
+
+
+func _check_picks() -> Dictionary:
+	var since := _picks.size()
+	if not net.request("job_tools_selftest", {}):
+		return _fail("could not ask job_tools_selftest (RP not active)")
+	var waited := 0.0
+	while _picks.size() <= since and waited < WAIT:
+		await get_tree().create_timer(0.2, true, false, true).timeout
+		waited += 0.2
+	if _picks.size() <= since:
+		return _fail("no job_tools_selftest_result within %d s" % int(WAIT))
+	var d: Dictionary = _picks[since]
+	var rows: Array = d.get("results", [])
+	if rows.is_empty():
+		return _fail("the server checked nothing", d)
+	var detail := "; ".join(PackedStringArray(rows.map(func(r: Dictionary) -> String: return String(r.get("detail", "")))))
+	return _pass(detail, d) if bool(d.get("ok", false)) else _fail(detail, d)
 
 
 func _check_no_printers() -> Dictionary:

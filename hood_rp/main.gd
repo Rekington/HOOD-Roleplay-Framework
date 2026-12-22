@@ -14,7 +14,7 @@ const PARTS := ["identity", "names", "alerts"]
 ## Helper scripts in views/ or parts/ that other files load; never loaded as pieces.
 ## voice_steam.gd: parts/voice.gd makes its own copy. The selftest_* parts stay pieces: parts/selftest.gd reaches
 ## them through `views`.
-const NOT_PIECES := ["phone_row", "roadmap", "voice_steam", "kidnap_placer"]
+const NOT_PIECES := ["phone_row", "roadmap", "voice_steam", "kidnap_placer", "evidence_shapes"]
 
 var hood
 var net: Node
@@ -173,4 +173,6 @@ func _add(dir: String, file: String, node_name: String) -> Node:
 ## so it is already right inside _mod_init.
 func _is_dedicated() -> bool:
 	var server_mode = hood.loader.get("server_mode")
+	if server_mode == null and Engine.has_meta(&"hood_server"):   # the new server files (docs/server_files.md)
+		server_mode = Engine.get_meta(&"hood_server").get("server_mode")
 	return server_mode != null and server_mode.has_method(&"launch_requested") and server_mode.launch_requested()

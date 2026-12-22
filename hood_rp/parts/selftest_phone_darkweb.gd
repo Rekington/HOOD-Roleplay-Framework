@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the Dark web and the KASTEL Network on the phone kit (J55: views/darkweb.gd), run by
-## parts/selftest.gd. Copyright (c) 2026 Rekington. Docs: docs/darkweb.md, docs/kastel_network.md.
+## parts/selftest.gd. MIT License, Copyright (c) 2026 Rekington. Docs: docs/darkweb.md, docs/kastel_network.md.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
 ## It draws made-up server answers: while a check runs the app talks to FakeNet, which writes its requests down and
@@ -201,7 +201,7 @@ func _check_kastel() -> String:
 	if _place("Licences") >= 0:
 		_bad.append("the front still has Licences (J35: no illegal licences)")
 	var at := -1
-	for want: String in ["Banked coins", "Pocket cash", "Illegal banking", "Crypto", "Stocks", "chart:coins",
+	for want: String in ["Coins on the blockchain", "Pocket cash", "Illegal banking", "Crypto", "Stocks", "chart:coins",
 			"Transaction history", "DARK WEB", "Contracts"]:
 		var found := _place(want)
 		if found < 0:

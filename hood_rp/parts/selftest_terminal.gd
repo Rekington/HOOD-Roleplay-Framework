@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the crypto terminal, KASTEL NodeOS (J43, J48): server modules/terminal.gd and usb_wallets.gd, and
-## the three programs of computer/node_os.gd. Run by parts/selftest.gd. Copyright (c) 2026 Rekington.
+## the three programs of computer/node_os.gd. Run by parts/selftest.gd. MIT License, Copyright (c) 2026 Rekington.
 ## Same shape as parts/selftest_computers.gd, whose fits() it uses.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
@@ -155,7 +155,7 @@ func _programs(os: Object, _asked: Array) -> String:
 func _overclock(os: Object, asked: Array) -> String:
 	os.open_program("overclock")
 	await _frames(3)
-	var start := os.root.find_child("Start", true, false) as Button
+	var start := os.on_top().find_child("Start", true, false) as Button
 	if start == null or not start.is_visible_in_tree() or start.disabled:
 		return "there is no Start"
 	start.pressed.emit()
@@ -177,17 +177,17 @@ func _overclock(os: Object, asked: Array) -> String:
 	# the open line is column 1 and cell 6 is taken: 1, 11, 16 and 21 are left
 	var open: Array = []
 	for i: int in 25:
-		var b := os.root.find_child("Cell%d" % i, true, false) as Button
+		var b := os.on_top().find_child("Cell%d" % i, true, false) as Button
 		if b == null or not b.is_visible_in_tree():
 			return "cell %d is missing" % i
 		if not b.disabled:
 			open.append(i)
 	if open != [1, 11, 16, 21]:
 		return "the cells %s can be picked" % str(open)
-	(os.root.find_child("Cell16", true, false) as Button).pressed.emit()
+	(os.on_top().find_child("Cell16", true, false) as Button).pressed.emit()
 	if asked.size() != 1 or String(asked[0][0]) != "oc_pick" or asked[0][1] != {"round": 1, "cell": 16}:
 		return "a click on cell 16 asked for %s" % str(asked)
-	if os.root.find_child("Code2", true, false) == null:
+	if os.on_top().find_child("Code2", true, false) == null:
 		return "the codes to find are not shown"
 	var none := sample()
 	none["terminal"]["miners"] = 0
@@ -202,10 +202,10 @@ func _writer(os: Object, asked: Array) -> String:
 	var bad := _fits(os)
 	if bad != "":
 		return bad
-	var sticks: Object = os.root.find_child("Sticks", true, false)
-	var holds: Object = os.root.find_child("Holds", true, false)
-	var half := os.root.find_child("Load50", true, false) as Button
-	var unload := os.root.find_child("Unload", true, false) as Button
+	var sticks: Object = os.on_top().find_child("Sticks", true, false)
+	var holds: Object = os.on_top().find_child("Holds", true, false)
+	var half := os.on_top().find_child("Load50", true, false) as Button
+	var unload := os.on_top().find_child("Unload", true, false) as Button
 	if sticks == null or holds == null or sticks.row_count() != 2 or holds.row_count() != 2:
 		return "the USB wallets or the coins are not listed"
 	if not half.disabled or not unload.disabled:
@@ -228,10 +228,10 @@ func _writer(os: Object, asked: Array) -> String:
 	bad = _fits(os)
 	if bad != "":
 		return "writing: " + bad
-	var stop := os.root.find_child("Stop", true, false) as Button
+	var stop := os.on_top().find_child("Stop", true, false) as Button
 	if half.is_visible_in_tree() or stop == null or not stop.is_visible_in_tree():
 		return "while it writes there is no Stop, or the other buttons stay"
-	var bar := os.root.find_child("Bar", true, false) as ProgressBar
+	var bar := os.on_top().find_child("Bar", true, false) as ProgressBar
 	if bar == null or not bar.is_visible_in_tree() or bar.value < 2.9:
 		return "the writing bar does not show how far it is"
 	asked.clear()
@@ -245,7 +245,7 @@ func _rigwatch(os: Object, asked: Array) -> String:
 	var bad := _fits(os)
 	if bad != "":
 		return bad
-	var table: Object = os.root.find_child("Table", true, false)
+	var table: Object = os.on_top().find_child("Table", true, false)
 	if table == null or table.row_count() != 1:
 		return "the miner is not listed"
 	var row: Button = table.row_button(0)

@@ -10,6 +10,8 @@ extends Node
 ##   2. One job: its three licences by their full name: Held, Suspended (a felony), the price (green if your cash covers
 ##      it), Locked or Blocked, each with why.
 ##   3. One licence: what it is, the price, your cash, and Buy.
+##   Under the weapon licences, "Your guns and phones": views/serial_papers.gd draws those screens in this list.
+##   M29: before it, one row per certificate the server lists (the LSSMD): Held with the score, or Not held.
 ## Records (`hood_rp_records`, police only; the server says who with `records_access`):
 ##   1. Search: a text box (a LineEdit styled like the phone, for its look only) with live suggestions from the
 ##      server: players near you first, then online, then everyone. Empty: the players around you.
@@ -71,7 +73,7 @@ var _icons := {}                             # app id -> [icon buttons on built 
 # careers
 var _state := {}                # the last careers_state
 var _c_status := ""
-var _c_mode := "jobs"           # "jobs", "job" or "licence"
+var _c_mode := "jobs"           # "jobs", "job", "licence" or "papers"
 var _job := ""
 var _licence := ""
 
@@ -253,7 +255,10 @@ func _open_careers(_page: Control, _phone) -> void:
 
 
 func _back_careers(_page: Control, _phone) -> bool:
-	if _c_mode == "licence":
+	if _c_mode == "papers":
+		if not bool(_papers().call(&"back")):
+			_c_mode = "jobs"
+	elif _c_mode == "licence":
 		_c_mode = "job"
 	elif _c_mode == "job":
 		_c_mode = "jobs"
@@ -308,6 +313,9 @@ func _fill_careers(entry: Dictionary) -> void:
 			"licence":
 				title = hood.t(String(_licence_info(_licence).get("title", "")))
 				_fill_licence(list)
+			"papers":
+				title = String(_papers().call(&"title"))
+				_papers().call(&"fill", list, entry["page"])
 			_:
 				_fill_jobs(list)
 	_top(entry, title, say)
@@ -348,8 +356,13 @@ func _fill_jobs(list: VBoxContainer) -> void:
 		if not rows.is_empty() and int(rows[0].get("until", 0)) != 0:
 			state = [hood.t("Revoked"), RED]
 			detail = hood.t("Revoked %s") % _until_text(int(rows[0]["until"]))
-		list.add_child(_Row.row(_job_name(job), state[0], state[1], _open_job.bind(job), detail))
+		list.add_child(_Row.row(_job_name(job), state[0], state[1], _open_job.bind(job), detail, _job_mark(job)))
 	_gun_row(list)
+	_cert_rows(list)
+	if _papers() != null and bool(_papers().call(&"is_on")):
+		var papers: Array = _papers().call(&"mark")
+		list.add_child(_Row.row(hood.t("Your guns and phones"), String(papers[0]), papers[1], _open_papers, String(papers[2]),
+			{"glyph": &"pistol"}))
 
 
 ## The weapon licences row under the jobs: the highest held, and the next one's price (or Revoked, Blocked, Locked); it
@@ -381,7 +394,25 @@ func _gun_row(list: VBoxContainer) -> void:
 		state = _state_of(next)
 		if String(next.get("state", "")) == "blocked":
 			detail = hood.t(String(next.get("reason", "")))
-	list.add_child(_Row.row(_job_name(WEAPONS), state[0], state[1], _open_job.bind(WEAPONS), detail))
+	list.add_child(_Row.row(_job_name(WEAPONS), state[0], state[1], _open_job.bind(WEAPONS), detail, _job_mark(WEAPONS)))
+
+
+## M29: the certificates the server lists (careers_state `certificates`: the LSSMD from modules/lssmd.gd), one row each
+## under the weapon licences: Held with the score, or Not held with where to earn it. Nothing to press: it is earned
+## at the hardware store, and listed for callouts under Computing in Services.
+func _cert_rows(list: VBoxContainer) -> void:
+	var certs: Variant = _state.get("certificates", [])
+	if not certs is Array:
+		return
+	for raw: Variant in certs:
+		if not raw is Dictionary:
+			continue
+		var c: Dictionary = raw
+		var held := bool(c.get("held", false))
+		var detail: String = hood.t("Passed %d of %d") % [int(c.get("score", 0)), int(c.get("of", 0))] if held \
+			else hood.t(String(c.get("how", "")))
+		list.add_child(_Row.row(hood.t(String(c.get("title", "?"))), hood.t("Held") if held else hood.t("Not held"),
+			GREEN if held else WHITE, Callable(), detail))
 
 
 ## What the right side of a licence's row says, and its colour: [text, colour].
@@ -448,16 +479,44 @@ func _fill_licence(list: VBoxContainer) -> void:
 func _fill_gun(list: VBoxContainer, info: Dictionary) -> void:
 	list.add_child(_Row.row(hood.t("Level"), "%d / 3" % int(info.get("level", 1))))
 	list.add_child(_Row.row(hood.t("Lets you buy"), hood.t(String(info.get("buys", "")))))
-	list.add_child(_Row.row(hood.t("Needs"), hood.t("A clean record, no gang")))
+	list.add_child(_Row.row(hood.t("Needs"), hood.t("No felony")))
 	var price := int(info.get("price", 0))
 	list.add_child(_Row.row(hood.t("Price"), _money(price), GREEN if _cash() >= price else RED, Callable(),
 		hood.t("One payment, cash")))
 	list.add_child(_Row.row(hood.t("Your cash"), _money(_cash())))
 	if String(info.get("state", "")) == "available":
 		list.add_child(_Row.action(hood.t("Buy licence (%s)") % _money(price), _buy.bind(String(info.get("id", "")))))
-	_note(list, hood.t("No tickets, warrants, arrests or felonies ever, and never in a gang. An arrest, a felony or joining a gang revokes every weapon licence for good."))
+	_note(list, hood.t("A felony takes every weapon licence, and you wait some days before you can buy them again. Nothing else does: gang members can hold them too."))
 	_note(list, hood.t("Sold at the bank: stand at the clerk's counter in First Midtown Bank, then buy it here. The Gun Dealer upstairs in the old black market building sells what it covers, every gun with a serial in your name."))
 	_note(list, hood.t("A higher licence covers the lower ones. Masks, grenades, trap bombs, drills and lockpicks are never sold in the city."))
+
+
+## views/serial_papers.gd, or null.
+func _papers() -> Object:
+	var view: Variant = Engine.get_meta(&"hood_rp_serial_papers") if Engine.has_meta(&"hood_rp_serial_papers") else null
+	return view as Object if view is Object and is_instance_valid(view) else null
+
+
+func _open_papers() -> void:
+	_c_mode = "papers"
+	_c_status = ""
+	_papers().call(&"open")
+	_refresh()
+
+
+## Asked by views/serial_papers.gd: are its screens the ones that show, and draw what shows again.
+func papers_shown() -> bool:
+	return _c_mode == "papers" and _careers_visible()
+
+
+func papers_changed() -> void:
+	if _c_mode in ["papers", "jobs"] and _careers_visible():
+		_refresh()
+
+
+func _careers_visible() -> bool:
+	return _careers_pages.any(func(e: Dictionary) -> bool:
+		return is_instance_valid(e["page"]) and (e["page"] as Control).is_visible_in_tree())
 
 
 func _open_job(job: String) -> void:
@@ -511,6 +570,17 @@ func _licence_info(licence: String) -> Dictionary:
 	return {}
 
 
+## A job's own glyph and colour on its row, as the Jobs app shows it (views/jobs_levels.gd look).
+func _job_mark(job: String) -> Dictionary:
+	if job == WEAPONS:
+		return {"glyph": &"pistol"}
+	var jobs: Variant = Engine.get_meta(&"hood_rp_jobs") if Engine.has_meta(&"hood_rp_jobs") else null
+	if not jobs is Object or not is_instance_valid(jobs):
+		return {"glyph": &"jobs"}
+	var of: Dictionary = (jobs as Object).call(&"look", job)
+	return {"glyph": of["glyph"], "ink": of["colour"]}
+
+
 func _job_name(job: String) -> String:
 	if job == WEAPONS:
 		return hood.t("Weapon licences")
@@ -555,7 +625,7 @@ func _nth(n: int) -> String:
 func _until_text(until: int) -> String:
 	if until < 0:
 		return hood.t("for good")
-	var day: Dictionary = Time.get_datetime_dict_from_unix_time(until)
+	var day: Dictionary = _cdate().unix_dict(until, Time.get_datetime_dict_from_unix_time(until))
 	return hood.t("until %d %s") % [int(day.get("day", 1)), MONTHS[clampi(int(day.get("month", 1)) - 1, 0, 11)]]
 
 
@@ -804,7 +874,9 @@ func _fill_part(list: VBoxContainer) -> void:
 			"licences":
 				list.add_child(_licence_line(r))
 			"guns":
-				list.add_child(_Row.row(String(r.get("name", "")), hood.t("Serial %d") % int(r.get("serial", 0))))
+				var state := String(r.get("state", "registered"))
+				list.add_child(_Row.row(String(r.get("name", "")), hood.t("Serial %d") % int(r.get("serial", 0)), WHITE, Callable(),
+					hood.t(state.left(1).to_upper() + state.substr(1)) if state != "registered" else ""))
 			"history":
 				var cleared := bool(r.get("cleared", false))
 				list.add_child(_entry_row(r, PhoneWindow.DIM if cleared else WHITE, hood.t(String(r.get("kind", "")).capitalize()),
@@ -957,7 +1029,7 @@ func _card_number(number: String) -> String:
 
 ## Unix time -> "2026-12-07" (real date; records are kept in real time).
 func _date(unix: int) -> String:
-	return Time.get_date_string_from_unix_time(unix) if unix > 0 else "?"
+	return _cdate().unix_day(unix, Time.get_date_string_from_unix_time(unix)) if unix > 0 else "?"
 
 
 # ------------------------------------------------------------------ typing
@@ -1054,3 +1126,8 @@ func _show_query() -> void:
 		field.text = (_reason if reason_mode else _query) + ("_" if typing else "")
 		for state: String in ["normal", "focus", "read_only"]:
 			field.add_theme_stylebox_override(state, sb)
+
+
+## ../city_date.gd: the city's date while `city_date` is on (docs/city_date.md).
+func _cdate() -> GDScript:
+	return load((get_script() as Script).resource_path.get_base_dir().get_base_dir().path_join("city_date.gd"))

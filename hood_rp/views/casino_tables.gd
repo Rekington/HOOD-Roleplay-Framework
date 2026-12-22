@@ -1,5 +1,5 @@
 extends Node
-## The Lucky 14's tables on screen (J59): Texas Hold'em and 8-ball for money. Client only. By Rekington. All rights reserved (private test build, see LICENSE).
+## The Lucky 14's tables on screen (J59): Texas Hold'em and 8-ball for money. Client only. MIT, by Rekington.
 ## The flow and the buttons are adapted from SirWiseKnight's Better Casino (poker_hud.gd, billiards_match_control.gd),
 ## used with their written permission (2026-12-13), drawn again in the game's own look: UITheme, the game's buttons and
 ## the game's own blackjack card pictures. No picture or model of another mod is used.
@@ -15,14 +15,21 @@ extends Node
 ## Poker night (`casino_events`): the same table with chips instead of dollars, no buy-in and no cash out; who isn't on the
 ## list is asked out of the chair. The dealer's standings are the second page of the winnings window.
 ##
-## Messages: see modules/casino_tables.gd. Shared: casino_seated.
+## Watching: near a game you don't play in, the Z ring has WATCH (STOP WATCHING while you do). The same panels come up with
+## nothing to press and the mouse stays yours. The server decides who may watch; opening any window ends it.
+##
+## The seats: the game's casino chair has its seat marker 36 cm under its seat, so everybody sat inside it. lift_seat()
+## puts the marker right on this PC, before anybody sits: your own body goes there and is what the others see.
+##
+## Messages: see modules/casino_tables.gd. Shared: casino_seated. Z ring: views/interact.gd add_slice.
 ## For the tester: Engine.get_meta(&"hood_rp_casino_tables") is this node; preview(poker view, pool view) shows made up
 ## views without a table, controls() returns the named buttons and labels, preview({}, {}) ends it.
 ##
 ## Game parts used: Couch, casino_chair.tscn; BilliardTable.participants, sim, _local.mode, is_moving, cue_ball_local,
 ## ball_center_y; BilliardSim.half_play, head_spot, _spot_clear, pocketed; BilliardBallArt.base_color, IVORY, INK;
 ## blackjack_table.gd _face_tex, _back_tex, suit_of; Npc.character, stand_pose, CharacterVisual.set_seated, is_seated;
-## Player.is_sitting, current_seat, try_stand, billiards_table, camera; UIManager.gameplay_has_focus; InputHints.publish.
+## Player.is_sitting, current_seat, try_stand, billiards_table, is_playing_billiards, camera; UIManager.gameplay_has_focus,
+## open_stack, find_window; InputHints.publish; Couch.seated_eye_height, SitPoints/Sit_0; nodes named RouletteChair*.
 
 const MOD := "hood_rp"
 const META := &"hood_rp_casino_tables"
@@ -34,6 +41,11 @@ const CHAIR_SCENE := "res://scenes/props/casino_chair.tscn"
 const CHAIRS := ["PokerChair", "PokerChair2", "PokerChair3"]
 ## Keep in step with MORE_CHAIRS in modules/casino_tables.gd.
 const MORE_CHAIRS := [["HoodRPPokerChair4", 1.38, 1.38], ["HoodRPPokerChair5", -1.38, 1.38], ["HoodRPPokerChair6", 1.38, -1.38]]
+const ROULETTE_CHAIRS := "RouletteChair"
+## Keep SEAT_TOP in step with modules/casino_tables.gd: how high the seat of casino_chair.tscn is. SEATED_EYE is the eye over
+## the seat, where the head of the seated body is (the game had 0.92 over a marker that was too low).
+const SEAT_TOP := 0.836
+const SEATED_EYE := 0.8
 const RANKS := ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"]
 const SAY := ["Nice hand!", "Hurry up!", "I'm bluffing."]
 const GROUPS := ["OPEN", "SOLIDS", "STRIPES"]
@@ -43,6 +55,9 @@ const CALL := 1
 const RAISE := 2
 const GAMES := {"poker": "Poker", "pool": "8-ball", "night": "Poker night", "league": "Pool league"}
 const SAY_SECONDS := 4.0
+const WATCH_START := 5.0   # metres, data/casino_watch.gd START
+const WATCH_HINTS := &"hood_rp_casino_watch"
+const RING := &"hood_rp_quick"   # views/interact.gd: the Z ring's window and its key
 const WALK := 0   # billiard_local_control.gd Mode.WALK
 
 var hood
@@ -59,6 +74,8 @@ var _free_mouse := false
 var _table: Node3D
 var _felt: Node3D
 var _find_in := 0.0
+var _watch_in := 0.0
+var _slices := false
 var _was_on := false
 var _seated := {}           # npc -> its stand_pose before we sat it down
 # 8-ball
@@ -118,6 +135,7 @@ func _clear() -> void:
 	_said.clear()
 	_give_mouse_back()
 	InputHints.clear(HINTS)
+	InputHints.clear(WATCH_HINTS)
 	for npc: Variant in _seated.keys():
 		_stand_up(npc)
 	_seated.clear()
@@ -241,14 +259,19 @@ func _process(delta: float) -> void:
 		_seat_guests()
 		if bool(_night().get("stand", false)) and not _preview and _at_table():
 			(hood.player() as Player).try_stand()   # the chair is needed for the poker night
-	var show: bool = not _poker.is_empty() and bool(_poker.get("sitting", false)) and _at_table()
+	_watch_in -= delta
+	if _watch_in <= 0.0:
+		_watch_in = 0.25
+		_tick_watch()
+	var watching := bool(_poker.get("watching", false))
+	var show: bool = not _poker.is_empty() and (watching or (bool(_poker.get("sitting", false)) and _at_table()))
 	if is_instance_valid(_panel):
 		if _panel.visible != show:
 			_panel.visible = show
 			_draw_poker()
 		if show:
 			_tick_clock()
-	_mouse(show and not _preview)
+	_mouse(show and not watching and not _preview)
 	_tick_pool()
 
 
@@ -280,6 +303,73 @@ func _give_mouse_back() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
+# ------------------------------------------------------------------ watching a game
+
+func _watching() -> bool:
+	return bool(_poker.get("watching", false)) or bool(_pool.get("watching", false))
+
+
+## Is there something to watch right here? The server has the last word.
+func _can_watch() -> bool:
+	if _preview or not is_on() or _watching():
+		return false
+	var p := hood.player() as Player
+	if p == null or p.is_dead() or p.is_sitting() or p.is_in_vehicle() or p.is_playing_billiards():
+		return false
+	if is_instance_valid(_table) and _you() < 0 and _near_to(p, _table) \
+			and (_poker.get("seats", []) as Array).any(func(seat: Variant) -> bool: return seat is Dictionary and not seat.is_empty()):
+		return true
+	for node: Node in get_tree().get_nodes_in_group(&"billiard_table"):
+		var table := node as BilliardTable
+		if table != null and not table.participants.is_empty() and _near_to(p, table):
+			return true
+	return false
+
+
+func _near_to(p: Player, what: Node3D) -> bool:
+	var off := p.global_position - what.global_position
+	return Vector2(off.x, off.z).length() <= WATCH_START and absf(off.y) < 2.5
+
+
+func _watch(on: bool) -> void:
+	net.request("casino_watch", {"on": on})
+	if not on:   # gone at once here, the server's answer follows
+		_poker.erase("watching")
+		if _pool.has("watching"):
+			_on_pool({})
+
+
+## Any window but the Z ring, which is where STOP WATCHING is.
+func _window_up() -> bool:
+	var ring: Variant = UIManager.find_window(RING)
+	for w: Variant in UIManager.open_stack:
+		if is_instance_valid(w) and bool((w as Object).get(&"blocks_gameplay")) and not is_same(w, ring):
+			return true
+	return false
+
+
+func _tick_watch() -> void:
+	if _preview:
+		return
+	if not _slices and Engine.has_meta(&"hood_rp_interact"):
+		_slices = true
+		var menu: Variant = Engine.get_meta(&"hood_rp_interact")
+		menu.call(&"add_slice", "casino_watch", {"label": "WATCH", "key": "", "order": 15, "show": _can_watch,
+			"run": func() -> void: _watch(true)})
+		menu.call(&"add_slice", "casino_unwatch", {"label": "STOP WATCHING", "key": "", "order": 15, "show": _watching,
+			"run": func() -> void: _watch(false)})
+	if _watching() and _window_up():
+		_watch(false)
+	if not UIManager.gameplay_has_focus():
+		InputHints.clear(WATCH_HINTS)
+	elif _watching():
+		InputHints.publish(WATCH_HINTS, [[String(RING), "Stop watching"]], "Watching", UITheme.TEXT, 10)
+	elif _can_watch():
+		InputHints.publish(WATCH_HINTS, [[String(RING), "Watch the game"]], "", UITheme.TEXT, 1)
+	else:
+		InputHints.clear(WATCH_HINTS)
+
+
 # ------------------------------------------------------------------ the room
 
 ## The poker table (by the pool tables beside it), our three chairs and the board on the felt.
@@ -295,6 +385,7 @@ func _find_table() -> void:
 			if up.has_node(^"PokerTable"):
 				_table = up.get_node(^"PokerTable") as Node3D
 				_add_chairs()
+				_lift_seats()
 				_draw_felt()
 				return
 			up = up.get_parent()
@@ -314,6 +405,29 @@ func _add_chairs() -> void:
 		chair.transform = Transform3D(Basis.looking_at(-off.normalized(), Vector3.UP), _table.position + off)
 		furniture.add_child(chair)
 		chair.remove_from_group(&"placed_prop")
+
+
+## Every casino chair round the poker and the roulette table. The blackjack chairs stay as the game has them: their table is
+## lower (felt at 0.87), so a body on top of that seat would have its legs in the table.
+func _lift_seats() -> void:
+	if not is_on():
+		return
+	for node: Node in _table.get_parent().get_children():
+		var chair := node as Couch
+		if chair == null:
+			continue
+		if _is_our_chair(chair):
+			lift_seat(chair)
+			chair.seated_eye_height = SEATED_EYE
+		elif String(chair.name).begins_with(ROULETTE_CHAIRS):
+			lift_seat(chair)
+
+
+## Puts the chair's seat marker on top of its seat. Never lowers one: if the game mends its chair, this does nothing.
+static func lift_seat(chair: Node) -> void:
+	var sit := chair.get_node_or_null(^"SitPoints/Sit_0") as Node3D
+	if sit != null:
+		sit.position.y = maxf(sit.position.y, SEAT_TOP)
 
 
 ## A plain guest has no seated pose of their own in the game: the ones the server says sit, sit.
@@ -494,6 +608,7 @@ func _make_poker() -> void:
 		_button(talk, "say%d" % k, "\"%s\"" % SAY[k], func() -> void: net.request("casino_poker_say", {"line": k}))
 	_button(talk, "cash_out", "CASH OUT", _leave)
 	_ui["look"] = _label(talk, "Hold RMB to look", UITheme.FONT_SM, UITheme.TEXT_DIM)
+	_ui["watch"] = _label(talk, "Watching", UITheme.FONT_MD, UITheme.TEXT)
 
 
 func _make_seat(i: int) -> Control:
@@ -596,6 +711,7 @@ func _draw_poker() -> void:
 	var results: Array = _poker.get("results", [])
 	var board: Array = _poker.get("board", [])
 	var night := _night()
+	var watching := bool(_poker.get("watching", false))
 	_ui["blinds"].text = "%s  $%d / $%d" % ["Match" if mode == "match" else "Cash game", int(_poker.get("small", 0)), int(_poker.get("big", 0))]
 	_ui["status"].text = _status(names, results)
 	if not night.is_empty():
@@ -666,11 +782,14 @@ func _draw_poker() -> void:
 	if _buy < int(buy[0]) or _buy > int(buy[1]):
 		_buy = int(buy[0]) if mode != "cash" else clampi(500, int(buy[0]), int(buy[1]))
 	var broke: bool = you >= 0 and int(_poker["seats"][you]["stack"]) == 0 and not (playing and bool(_poker["seats"][you]["in"]))
-	_ui["buy_row"].visible = mode != "match" and night.is_empty() and (you < 0 or broke)
+	_ui["buy_row"].visible = not watching and mode != "match" and night.is_empty() and (you < 0 or broke)
 	_ui["buy"].text = "%s %s" % ["BUY IN" if you < 0 else "REBUY", GameState.format_money(_buy)]
 	_ui["buy_less"].visible = int(buy[0]) != int(buy[1])
 	_ui["buy_more"].visible = int(buy[0]) != int(buy[1])
 	_ui["cash_out"].text = "CASH OUT" if you >= 0 and night.is_empty() else "STAND UP"
+	_ui["cash_out"].visible = not watching
+	_ui["look"].visible = not watching
+	_ui["watch"].visible = watching
 	for k in SAY.size():
 		_ui["say%d" % k].visible = you >= 0
 
@@ -751,8 +870,9 @@ func _make_pool() -> void:
 	_ui["pool_clock"] = _label(mid, "", UITheme.FONT_SM, UITheme.TEXT_DIM, true)
 	_pool_sides.append(_make_side(row))
 	_ui["pool_note"] = _label(box, "", UITheme.FONT_MD, UITheme.TEXT)
+	_ui["pool_watch"] = _label(box, "Watching", UITheme.FONT_SM, UITheme.TEXT)
 	_ui["pool_credit"] = _label(box, "8-ball by SirWiseKnight", UITheme.FONT_SM, UITheme.TEXT_DIM)
-	for key: String in ["pool_pot", "pool_clock", "pool_note", "pool_credit"]:
+	for key: String in ["pool_pot", "pool_clock", "pool_note", "pool_watch", "pool_credit"]:
 		(_ui[key] as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 
@@ -778,6 +898,12 @@ func _pool_table() -> BilliardTable:
 	if table is BilliardTable and not _pool.is_empty() and String((table as Node).get_path()) == String(_pool.get("table", "")):
 		return table
 	return null
+
+
+## The table we watch, for the balls that are down.
+func _watched_table() -> BilliardTable:
+	var path := String(_pool.get("table", ""))
+	return get_node_or_null(NodePath(path)) as BilliardTable if path != "" and bool(_pool.get("watching", false)) else null
 
 
 func _draw_pool() -> void:
@@ -808,9 +934,12 @@ func _draw_pool() -> void:
 			note = "Waiting for %s: %s" % [offer["to"], stake]
 		else:
 			note = "%s bets %s %s" % [offer["from"], offer["to"], stake]
+	elif _pool.has("over"):
+		note = String(_pool["over"])
 	elif _setup_on:
 		note = "Bet %s against %s" % [GameState.format_money(_stake_now()), _rival_name()]
 	_ui["pool_note"].text = note
+	_ui["pool_watch"].visible = bool(_pool.get("watching", false))
 	_pool_panel.visible = note != "" or not game.is_empty()
 
 
@@ -842,7 +971,7 @@ func _rival_name() -> String:
 
 func _tick_pool() -> void:
 	var table := _pool_table()
-	if not _preview and table == null and (_pool.is_empty() or not _pool.has("game")):
+	if not _preview and table == null and not _pool.has("game") and not bool(_pool.get("watching", false)):
 		if is_instance_valid(_pool_panel):
 			_pool_panel.visible = false
 		_setup_on = false
@@ -851,6 +980,7 @@ func _tick_pool() -> void:
 		return
 	var game: Dictionary = _pool.get("game", {})
 	if not game.is_empty():
+		var shown := table if table != null else _watched_table()
 		var since := (Time.get_ticks_msec() - _pool_at) / 1000.0
 		var rolling := bool(game.get("rolling", false))
 		_ui["pool_clock"].text = "ROLLING" if rolling else "%s%d s" % ["BREAK  " if bool(game["breaking"]) else "", maxi(0, ceili(float(game["clock"]) - since))]
@@ -859,7 +989,7 @@ func _tick_pool() -> void:
 			var away := int(game["away"][who])
 			if away > 0:
 				_pool_sides[k]["group"].text = "BACK IN %d s" % maxi(0, ceili(away - since))
-			_pool_sides[k]["balls"].show_group(int(game["groups"][who]), table.sim.pocketed if table != null else 0)
+			_pool_sides[k]["balls"].show_group(int(game["groups"][who]), shown.sim.pocketed if shown != null else 0)
 	if table == null:
 		_show_marker(null)
 		return

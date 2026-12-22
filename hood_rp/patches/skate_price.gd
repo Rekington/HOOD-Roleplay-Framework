@@ -1,4 +1,4 @@
-## By Rekington. All rights reserved (private test build, see LICENSE).
+## MIT, by Rekington.
 ## HOOD RP (hood_rp mod.json; it runs on the server too, which loads both mods): the skate shop's RP price for a
 ## board. On the server hood_rp_server modules/skate.gd answers (hook skate_price) and the checkout charges it; on a
 ## client views/gun_shops.gd shows the price the server sent. Not on an RP server: the game's price.

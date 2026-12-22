@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the Economy app's four categories (views/bank_app.gd, server modules/economy.gd), run by
-## parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Design: docs/research/jobs_rework/5-economy-app.md. Same shape as
+## parts/selftest.gd. MIT, by Rekington. Design: docs/research/jobs_rework/5-economy-app.md. Same shape as
 ## parts/selftest_calls.gd.
 ##
 ## Inert for players: it does anything only when the game was started with --hood-rp-selftest, and only answers
@@ -44,19 +44,19 @@ extends Node
 ##   economy_provenance  (J38) bank_watch_selftest is answered within TIMEOUT with every engine check passing:
 ##                       dirty_refused, legal_cash_banks, spend_dirty_first, unusual_flag, repeat_lead, small_quiet,
 ##                       sources, wage_needs_employee, contract_needs_contract, transfer_not_cash, wage_is_expense
-##                       (server modules/economy.gd run_watch_selftest, scratch rows only).
-##   economy_bank_leads  (J38) police {op bank_leads}: a civilian, an officer off duty or below the lead rank gets a
-##                       police_result refusal; an officer on duty at the rank gets police_bank_leads whose rows carry
-##                       name and why and never a place (no at, where, x, pos or peer key).
+##                       (server modules/economy.gd run_watch_selftest, scratch rows only), and crash_*: a crash
+##                       between our save and the world save, simulated in a scratch folder (data/pocket_moves.gd).
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 ## It listens to vault_contents and vault_list itself (only in a selftest run), to see the server's answers.
 
 const CHECKS := ["economy_categories", "economy_invoices", "economy_vault_refused", "economy_vault_list",
-	"economy_bank_clerk", "economy_stocks", "economy_bank_read_only", "economy_provenance", "economy_bank_leads"]
+	"economy_bank_clerk", "economy_stocks", "economy_bank_read_only", "economy_provenance"]
 const WATCH_CHECKS := ["dirty_refused", "legal_cash_banks", "spend_dirty_first", "unusual_flag", "repeat_lead",
-	"small_quiet", "sources", "wage_needs_employee", "contract_needs_contract", "transfer_not_cash", "wage_is_expense"]
-const PLACE_KEYS := ["at", "where", "x", "pos", "peer", "position"]
+	"small_quiet", "sources", "repeat_dropped", "history_kept", "note_for_cid", "dirty_sources", "admin_line", "cash_shares", "cash_key_patch", "cash_dropped", "cash_handed_over",
+	"cash_stored", "cash_taken_out", "wage_needs_employee", "contract_needs_contract", "transfer_not_cash", "wage_is_expense",
+	"crash_miner", "crash_deposit", "crash_withdraw", "crash_vault_in", "crash_vault_out", "crash_till_in", "crash_till_out",
+	"crash_half_saved", "crash_failed_write", "bill_paid_once"]
 const VAULT_WINDOW := &"hood_rp_vault"
 const SELFTEST_ARG := "--hood-rp-selftest="
 const APP_ID := "hood_rp_economy"
@@ -70,6 +70,9 @@ const STOCKS_ROW := 2
 const OLD_ACTION_LINES := ["Pocket cash into your vault", "Vault cash into your pockets", "Press to change"]
 const STOCKS_FEATURE := "stocks"
 const STOCK_NAMES := ["M-VIDI-YAR", "BRRT Rockets", "OUT-SPEAK"]
+const EXCHANGES_FEATURE := "exchanges"   # F10.3: the Inner City exchange's companies instead
+const INNER_NAMES := ["Quayside Couriers", "Tower Row Taxis", "Lockup Row Locksmiths", "Brookhatten Sanatation",
+	"Scrap Hill Salvage"]
 const FUTURE_KEYS := ["week", "steps", "target", "pos", "from", "weeks"]   # hood_rp_server modules/stocks.gd
 const TIMEOUT := 6.0
 const PAY_CHANNELS := ["police", "vehicles", "renew", "medical", "insurance", "car_finance", "credit"]
@@ -82,7 +85,6 @@ var _vault_lists: Array = []      # every vault_list heard, [{ms, data}]
 var _clerk_states: Array = []     # every bank_clerk_state heard
 var _bank_states: Array = []      # every bank_state heard
 var _watch_results: Array = []    # every bank_watch_selftest_result heard
-var _lead_answers: Array = []     # every police_bank_leads or police_result heard while asking for leads
 
 
 func setup(api, net_in: Node) -> void:
@@ -100,8 +102,6 @@ func setup(api, net_in: Node) -> void:
 		net.on("bank_clerk_state", func(d: Variant) -> void: _clerk_states.append(d))
 		net.on("bank_state", func(d: Variant) -> void: _bank_states.append(d))
 		net.on("bank_watch_selftest_result", func(d: Variant) -> void: _watch_results.append(d))
-		net.on("police_bank_leads", func(d: Variant) -> void: _lead_answers.append({"leads": d}))
-		net.on("police_result", func(d: Variant) -> void: _lead_answers.append({"result": d}))
 
 
 func has_check(check: String) -> bool:
@@ -128,8 +128,6 @@ func run_check(check: String) -> Dictionary:
 			return await _check_bank_read_only()
 		"economy_provenance":
 			return await _check_provenance()
-		"economy_bank_leads":
-			return await _check_bank_leads()
 	return _fail("no check named %s" % check)
 
 
@@ -452,13 +450,31 @@ func _check_stocks() -> Dictionary:
 	data["stocks_rows"] = texts
 	if mode != "stocks":
 		problems.append("the hub's Stock market row opened %s" % mode)
+	var names: Array = STOCK_NAMES
+	var market_mode := "stocks"   # where Back from a company goes
+	if net.feature_on(EXCHANGES_FEATURE):   # F10.3: the Inner City exchange first, its five companies inside
+		names = INNER_NAMES
+		market_mode = "exchange"
+		for i in rows.size():
+			if String((rows[i] as Node).get_meta(&"rp_row", "")) == "exchange":
+				(rows[i] as Button).pressed.emit()
+				break
+		await _frames(3)
+		rows = app.call(&"screen_rows")
+		texts = []
+		for row: Variant in rows:
+			texts.append(_row_text(row as Node))
+		data["exchange_mode"] = String(app.call(&"current_mode"))
+		data["exchange_rows"] = texts
+		if String(app.call(&"current_mode")) != "exchange":
+			problems.append("the first exchange row opened %s" % app.call(&"current_mode"))
 	var company_rows: Array = []   # [index, text]
 	for i in rows.size():
 		if String((rows[i] as Node).get_meta(&"rp_row", "")) == "company":   # the news rows open a day
 			company_rows.append([i, texts[i]])
-	if company_rows.size() != STOCK_NAMES.size():
-		problems.append("%d company row(s), not %d" % [company_rows.size(), STOCK_NAMES.size()])
-	for company_name: String in STOCK_NAMES:
+	if company_rows.size() != names.size():
+		problems.append("%d company row(s), not %d" % [company_rows.size(), names.size()])
+	for company_name: String in names:
 		var found := false
 		for pair: Array in company_rows:
 			if String(pair[1]).contains(company_name) and String(pair[1]).contains("$"):
@@ -502,13 +518,15 @@ func _check_stocks() -> Dictionary:
 	await _frames(3)
 	var back2 := String(app.call(&"current_mode"))
 	data["back"] = [back1, back2]
-	if back1 != "stocks" or back2 != "home":
-		problems.append("Back went %s then %s, not stocks then home" % [back1, back2])
+	var back_want: Array = ["stocks", "home"] if market_mode == "stocks" else ["exchange", "stocks"]
+	if [back1, back2] != back_want:
+		problems.append("Back went %s then %s, not %s then %s" % [back1, back2, back_want[0], back_want[1]])
 	phone.call(&"show_page", &"menu")
 	if not problems.is_empty():
 		return _fail("; ".join(problems), data)
-	return _pass("Stock market shows the three companies; a company shows %d past day(s) and its news, read only; "
-		% day_rows + "no week ahead in stocks_state", data)
+	return _pass(("Stock market shows the %s; a company shows %d past day(s) and its news, read only; "
+		% ["companies" if market_mode == "stocks" else "exchanges and the Inner City's companies", day_rows])
+		+ "no week ahead in stocks_state", data)
 
 
 func _check_bank_read_only() -> Dictionary:
@@ -628,36 +646,6 @@ func _check_provenance() -> Dictionary:
 		if not seen.has(want):
 			return _fail("the server did not run %s" % want, d)
 	return _pass("deposit and payment rules pass: %s" % ", ".join(PackedStringArray(seen)), d)
-
-
-func _check_bank_leads() -> Dictionary:
-	var since := _lead_answers.size()
-	if not net.request("police", {"op": "bank_leads"}):
-		return _fail("could not ask police bank_leads (RP not active)")
-	var waited := 0.0
-	while waited < TIMEOUT and _lead_answers.size() == since:
-		await get_tree().create_timer(0.2, true, false, true).timeout
-		waited += 0.2
-	if _lead_answers.size() == since:
-		return _fail("no answer to police bank_leads within %.0f s" % TIMEOUT)
-	var a: Dictionary = _lead_answers[since]
-	if a.has("result"):
-		var res: Variant = a["result"]
-		if res is Dictionary and not bool((res as Dictionary).get("ok", true)) \
-				and String((res as Dictionary).get("reason", "")) != "":
-			return _pass("refused: %s" % (res as Dictionary)["reason"], a)
-		return _fail("police_result without a refusal reason", a)
-	var leads: Variant = a.get("leads")
-	if not leads is Dictionary or not (leads as Dictionary).get("rows") is Array:
-		return _fail("police_bank_leads without rows", a)
-	for row: Variant in (leads as Dictionary)["rows"]:
-		if not row is Dictionary or String((row as Dictionary).get("name", "")) == "" \
-				or String((row as Dictionary).get("why", "")) == "":
-			return _fail("a lead row without name or why", a)
-		for key: String in PLACE_KEYS:
-			if (row as Dictionary).has(key):
-				return _fail("a lead row carries a place key: %s" % key, a)
-	return _pass("%d lead(s), none with a place" % ((leads as Dictionary)["rows"] as Array).size(), a)
 
 
 ## Every FUTURE_KEYS key anywhere in a message (dictionaries and arrays, all the way down).

@@ -1,6 +1,6 @@
 extends Node
 ## Kit, client side: civilian and kitted modes (server: hood_rp_server modules/kit.gd, feature `kit`; docs/kit.md).
-## Copyright (c) 2026 Rekington. Shows and asks; the server decides who is kitted.
+## MIT License, Copyright (c) 2026 Rekington. Shows and asks; the server decides who is kitted.
 ##
 ## - KIT on the Z menu (views/interact.gd; its only home since J81, K is kept for a vehicle menu) calls
 ##   Engine.get_meta(&"hood_rp_kit").toggle(), which sends kit {op: "toggle"}: kit up when civilian, put the gear away

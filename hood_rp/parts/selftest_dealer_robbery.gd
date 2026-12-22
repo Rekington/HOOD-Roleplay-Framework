@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for robbing the black market gun dealer (server modules/dealer_robbery.gd, docs/dealer_robbery.md), run by
-## parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Same shape as parts/selftest_invasion.gd.
+## parts/selftest.gd. MIT, by Rekington. Same shape as parts/selftest_invasion.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
 ## The server's checks use made up gangs and a clock of their own: nobody is robbed, told or given anything, so they also
@@ -101,6 +101,7 @@ func _staff() -> Dictionary:
 	if view == null:
 		return _fail("views/admin.gd is not loaded")
 	var was := [view.get(&"role"), view.get(&"ops"), view.get(&"_invasion"), view.get(&"page"), view.get(&"_invasion_sure")]
+	view.set(&"held", true)
 	hood.ui.open(ADMIN_WINDOW)
 	await _pause(0.5)
 	view.set(&"role", "admin")
@@ -135,6 +136,7 @@ func _staff() -> Dictionary:
 	view.set(&"page", was[3])
 	view.set(&"_invasion_sure", was[4])
 	hood.ui.close(ADMIN_WINDOW)
+	view.set(&"held", false)
 	return _pass("the robbery shows in the F9 panel, and UNDO ROBBERY waits for a second press (or is not there while it is off)") if bad.is_empty() else _fail("; ".join(PackedStringArray(bad)))
 
 

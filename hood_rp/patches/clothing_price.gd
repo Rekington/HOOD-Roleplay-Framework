@@ -1,4 +1,4 @@
-## By Rekington. All rights reserved (private test build, see LICENSE).
+## MIT, by Rekington.
 ## HOOD RP (hood_rp mod.json; it runs on the server too, which loads both mods): the clothing price rule (J12). On the
 ## server hood_rp_server modules/clothing_prices.gd answers (hook clothing_price) and the checkout charges it; on a
 ## client the shared value clothing_prices {vendors, prices} gives the same figure for the dressing room and the pawn

@@ -1,6 +1,6 @@
 extends Node
 ## Crypto's way in, kept for callers: the coins are on the phone, in the KASTEL Network app (views/darkweb.gd, Crypto).
-## Copyright (c) 2026 Rekington. Server: hood_rp_server modules/crypto.gd. Docs: docs/crypto.md.
+## MIT License, Copyright (c) 2026 Rekington. Server: hood_rp_server modules/crypto.gd. Docs: docs/crypto.md.
 ##
 ## The coin window that was here (BUY 1, BUY 10, SELL 1, SELL ALL, no quote) had no way to open it since I3. With the
 ## phone kit (J55) it is gone, so every coin trade shows its quote first.

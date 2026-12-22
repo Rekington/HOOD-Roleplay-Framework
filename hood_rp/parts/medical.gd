@@ -1,6 +1,6 @@
 extends Node
 ## Medical records, treatment and the EMS call history, client side (J50, feature switch `medical`; server: hood_rp_server
-## modules/medical.gd, design in docs/medical.md). By Rekington. All rights reserved (private test build, see LICENSE). Keeps the server's answers and turns them into rows;
+## modules/medical.gd, design in docs/medical.md). MIT, by Rekington. Keeps the server's answers and turns them into rows;
 ## it draws nothing itself and decides nothing. Engine meta `hood_rp_medical`.
 ##
 ## Used by views/stats.gd (the patient's own record: patient_rows), views/ems.gd (a medic's patients, their record and past

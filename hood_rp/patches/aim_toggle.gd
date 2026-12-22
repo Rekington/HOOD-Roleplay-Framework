@@ -1,4 +1,4 @@
-## HOOD RP keys (hood_rp mod.json, parts/binds.gd, docs/keys.md). Copyright (c) 2026 Rekington.
+## HOOD RP keys (hood_rp mod.json, parts/binds.gd, docs/keys.md). MIT License, Copyright (c) 2026 Rekington.
 ## Aim held or toggled: _update_gun_aim asks this instead of Input.is_action_pressed(&"alt_use_item"). For your own
 ## player with the HOOD RP keys loaded, binds.gd aim_held() answers (hold: the right mouse is down; toggle: on until
 ## the next press, off when the gun goes away). Anywhere else (the server, other players, no mod) the game's own.

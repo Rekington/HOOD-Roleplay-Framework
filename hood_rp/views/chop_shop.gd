@@ -1,13 +1,15 @@
 extends Node
-## Chop shop window (J47; server hood_rp_server/modules/chop_shop.gd, docs/chop_shop.md). By Rekington. All rights reserved (private test build, see LICENSE).
+## Chop shop window (J47; server hood_rp_server/modules/chop_shop.gd, docs/chop_shop.md). MIT, by Rekington.
 ## No NPC and no new key: near the workshop bay at Waterline Auto Body the Quick menu ring (hold Z) has a CHOP SHOP
 ## slice, and a short toast says so when you get there. The window has three choices for the stolen car beside you:
 ## STRIP, DISPOSE (pressed twice) and GETAWAY TUNE, each with what it gives or why it can't be done now.
 ## Never on a police phone. Shows and asks only: the server decides, prices and parts included.
 ##
-## Messages: chop_shop {op: open | strip | dispose | tune, car}; chop_shop_state {ok, reason, car {key, name, how,
+## CUT TRACKER (server feature `car_gadgets`) is a fourth: the server takes its time over it, stay beside the car.
+##
+## Messages: chop_shop {op: open | strip | dispose | tune | untrack, car}; chop_shop_state {ok, reason, car {key, name, how,
 ## player_car}, stock [{id, name, count}], strip {why, parts}, dispose {why, pay}, tune {why, price, minutes, tier,
-## driving, engineering, parts}}; chop_shop_result {ok, op, text}. While open it asks again every POLL seconds.
+## driving, engineering, parts}, untrack? {why, seconds}}; chop_shop_result {ok, op, text}. While open it asks again every POLL seconds.
 ## Game and loader pieces used: hood.ui.window / open / close / title / text / rule / button / toast,
 ## UIManager.find_window, GameState.format_money; views/interact.gd add_slice.
 
@@ -237,6 +239,10 @@ func _refresh() -> void:
 		_choice("Tune", "GETAWAY TUNE", String(tune.get("why", "")), hood.t("%s for %d min, %s") % [
 			hood.t(String(TIERS.get(int(tune.get("tier", 2)), "SPORT"))), roundi(float(tune.get("minutes", 0.0))),
 			GameState.format_money(int(tune.get("price", 0)))], _send.bind("tune"))
+		var untrack: Dictionary = _part("untrack")
+		if not untrack.is_empty():
+			_choice("Untrack", "CUT TRACKER", String(untrack.get("why", "")),
+				hood.t("Takes %d s beside the car") % int(untrack.get("seconds", 0)), _send.bind("untrack"))
 	_box.add_child(hood.ui.rule())
 	_box.add_child(_named("Shelf", hood.ui.button("HIDE SHOP PARTS" if _shelf else "SHOP PARTS", _toggle_shelf)))
 	if _shelf:

@@ -26,12 +26,16 @@
 				{"bind": "phone_search", "key": "F6", "what": "Quick search on your phone: type where you want to go."},
 				{"bind": "id_card", "key": "F7", "what": "Your ID card."},
 				{"bind": "hands_up", "key": "H", "what": "Hands up (tap), surrender (hold), struggle free (mash)."},
-				{"bind": "door_lock", "key": "L", "what": "Lock or unlock the door of a place you lease, or your car."},
-				{"bind": "case_open", "key": "O", "what": "Open a cargo case you look at."},
+				{"bind": "door_lock", "key": "L", "what": "Lock or unlock the door of a place you lease, or your car. At somebody else's home: knock."},
+				{"bind": "case_open", "key": "O", "what": "Open a cargo case you look at, examine evidence, or open a computer with the right tools in your hand."},
+				{"bind": "case_send", "key": "U", "what": "At your cargo case: what a courier to your bank costs, then yes or no."},
 				{"bind": "build_tilt", "key": "N", "what": "In build mode, hold it with the wheel to tilt a piece (Shift: left or right). N and R sets it level."},
 				{"bind": "give_up", "key": "R", "what": "While downed, hold to give up and respawn."},
 				{"bind": "report", "key": "F8", "what": "Report a problem to the staff."},
 				{"bind": "admin", "key": "F9", "what": "The staff panel (staff only)."},
+				{"bind": "indicator_left", "key": "Left", "what": "Driving: left indicator on or off. It goes off by itself after the turn."},
+				{"bind": "indicator_right", "key": "Right", "what": "Driving: right indicator on or off."},
+				{"bind": "hazards", "key": "Down", "what": "Driving: hazard lights on or off. They stay on when you park."},
 				{"game": "alt_use_item", "key": "Right Mouse", "what": "Racked miner, empty hands: change coin."}
 			]
 		},
@@ -57,7 +61,6 @@
 				{"reserved": "engine", "key": "Y", "what": "Engine on or off."},
 				{"reserved": "seatbelt", "key": "B", "what": "Seatbelt (in a car)."},
 				{"reserved": "cruise", "key": "G", "what": "Cruise control (in a car)."},
-				{"reserved": "indicator_left", "key": "Arrows", "what": "Indicators (left and right arrows)."},
 				{"reserved": "horn", "key": "H", "what": "Horn in a car (today the left mouse while driving)."},
 				{"reserved": "siren", "key": "J", "what": "Siren (today the right mouse while driving)."}
 			]

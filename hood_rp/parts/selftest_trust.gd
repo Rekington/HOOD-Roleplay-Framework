@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the player-driven underground (J35; server modules/underground_trust.gd, docs/underground_trust.md),
-## run by parts/selftest.gd through its has_check and run_check (prefix trust_). By Rekington. All rights reserved (private test build, see LICENSE).
+## run by parts/selftest.gd through its has_check and run_check (prefix trust_). MIT, by Rekington.
 ## The window helpers are those of parts/selftest_blueprints.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().

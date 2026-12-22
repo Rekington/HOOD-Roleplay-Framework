@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for Car Pimp's garage (J44; server modules/car_garage.gd, client views/car_garage.gd, docs/car_tunes.md
-## "The garage"), run by parts/selftest.gd through its has_check and run_check (prefix garage_). By Rekington. All rights reserved (private test build, see LICENSE).
+## "The garage"), run by parts/selftest.gd through its has_check and run_check (prefix garage_). MIT, by Rekington.
 ## Same shape as parts/selftest_chopshop.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().

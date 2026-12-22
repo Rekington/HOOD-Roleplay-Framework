@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the skateboard paywall (server modules/skate.gd; design in docs/skate.md), run by
-## parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Same shape as parts/selftest_licences.gd.
+## parts/selftest.gd. MIT, by Rekington. Same shape as parts/selftest_licences.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check(). Skips while `skate_paywall` is off.

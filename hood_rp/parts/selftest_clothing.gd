@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the clothing price rule (J12; server modules/clothing_prices.gd, docs/economy.md), run by
-## parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Same shape as parts/selftest_skate.gd.
+## parts/selftest.gd. MIT, by Rekington. Same shape as parts/selftest_skate.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check(). Skips while `clothing_prices` is off.

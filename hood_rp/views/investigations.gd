@@ -1,18 +1,22 @@
 extends Node
 ## Police investigations, client side (J39; server: hood_rp_server modules/investigations.gd, docs/investigations.md).
-## Copyright (c) 2026 Rekington.
+## MIT License, Copyright (c) 2026 Rekington.
 ##
 ## Asks only; the server decides, and never says who did it. Does nothing on a server without the `investigations` switch.
 ##
 ## - The "invest*" screens of the Police app. views/police.gd shows them: screen(mode) and back(mode), in the shape of its
 ##   own rows, like views/ems.gd. "Investigations" is in its lookups. Never called "cases": those are the couriers'.
-## - INTERACT (Z) with nobody in front, next to something the server says we noticed: start collecting it, or clearing it
-##   when we are no officer on duty (`clear` on the spot). `yours` on a spot: we left it, so we are told.
+## - What lies at a scene is seen, picked up, wiped and bagged in views/evidence.gd. Here: the toast for who notices it
+##   (an officer who stands close and sees it, or `yours`: we left it), and INTERACT (Z) with nobody in front for the pawnbroker's note.
 ## - Planted evidence (switch `planted_evidence`, docs/investigations.md): with something to leave, INTERACT next to a trace
-##   opens a small window (clean it up, or leave this). An officer's piece they hold has "Leave it at a scene" and "Say they
+##   opens a small window with it. An officer's piece they hold has "Leave it at a scene" and "Say they
 ##   had it", and every piece "Look closer". The server says what can be done (`leave`, `plant`, `look`), so with the switch off
 ##   nothing of it shows. Whoever sees a step being done gets a toast, without a name (investigations_seen).
 ## - CID (a duty an officer signs on to): two more record checks, and only the buttons for them.
+## - Prints of a person (`suspect_prints`): "Take prints" lists who stands next to us in cuffs, and a piece with hand prints can be
+##   compared with one person we name. The end of seized goods (`seized_end`): a Lieutenant gives a piece back or destroys it,
+##   asked twice while a case file uses it (`again`); its owner fetches it with INTERACT (Z) at the bank (`claim`).
+##   The server says what can be done (`take_prints`, `ends`, `seized`), so with the switches off nothing of it shows.
 ## - The line and bar while a step runs (the server's clock ends it), the same as kitting up.
 ## - The window a witness gets: the words, and YES or NO. Closing it is a no.
 
@@ -30,7 +34,7 @@ const FULL := "invest_file"
 ## The fixed choices, as the server has them: [id, text].
 const KINDS := [["break_in", "Break in"], ["shop", "Shop robbery"], ["robbery", "Street robbery"], ["kidnap", "Kidnap"],
 	["atm", "ATM robbery"], ["heist", "Heist"], ["car", "Car theft"], ["shooting", "Shooting"], ["goods", "Illegal goods"],
-	["other", "Something else"]]
+	["other", "Something else"], ["line", "Line tampering"]]
 const PARTS := [["evidence", "Evidence"], ["statements", "Statements"], ["checks", "Record checks"], ["people", "People"],
 	["leads", "Leads"], ["notes", "Notes"], ["warrants", "Warrants"], ["log", "Log"]]
 const NOTES := [["visited", "Went to the scene"], ["talked", "Talked to someone"], ["nothing", "Found nothing new"],
@@ -44,6 +48,8 @@ const HOW := [["saw", "Saw it"], ["heard", "Heard it"], ["guess", "Guessing"]]
 const TAKE_WHY := [["look", "Look at it again"], ["show", "Show it to someone"], ["hand", "Hand it to an officer"]]
 const WHY := [["stolen", "Stolen goods"], ["weapons", "Weapons"], ["illegal", "Illegal goods"], ["robbery", "Robbery"],
 	["break_in", "Break in"], ["car", "Car theft"], ["shooting", "Shooting"]]
+const END_WHY := {"give_back": [["over", "The case is over"], ["nothing", "No crime after all"], ["mistake", "Taken by mistake"]],
+	"destroy": [["over", "The case is over"], ["illegal", "Illegal to have"], ["danger", "Not safe to keep"], ["nobody", "Nobody comes for it"]]}
 const STATES := {"open": "Open", "hold": "On hold", "closed": "Closed"}
 const WARRANTS := {"waiting": "Waiting", "approved": "Signed", "refused": "Refused", "served": "Served", "expired": "Ran out",
 	"withdrawn": "Taken back"}
@@ -77,6 +83,7 @@ var _ask := {}               # the statement somebody wants us to confirm
 var _ask_box: VBoxContainer
 var _leave: Array = []       # [{id, text}]: what we could leave at the trace next to us
 var _leave_box: VBoxContainer
+var _claim := false          # we stand at the bank and goods of ours wait there
 
 
 func setup(api, net_in: Node) -> void:
@@ -127,6 +134,7 @@ func _forget() -> void:
 	_text = ""
 	_spots = []
 	_told = {}
+	_claim = false
 	if not _leave.is_empty():
 		_leave = []
 		hood.ui.close(LEAVE_WINDOW)
@@ -191,6 +199,11 @@ func _on_result(data: Variant) -> void:
 	var reason: String = hood.t(String((data as Dictionary).get("reason", "")))
 	if ok:
 		_text = ""   # kept after a refusal, so nothing typed is lost
+	if not ok and _file.is_empty() and _mode() == FULL:   # a case file that doesn't open for us
+		_file_id = ""
+		_go("invest_files")
+	if String((data as Dictionary).get("again", "")) == "end" and _mode() == "invest_end":
+		_form["again"] = true   # a case file uses it: the button asks once more
 	if reason != "":
 		hood.ui.toast(reason, 1 if ok else 2)
 		var police = _police()
@@ -207,22 +220,32 @@ func _on_near(data: Variant) -> void:
 	_spots = data["spots"]
 	_leave = data["leave"] if data.get("leave") is Array else []
 	_reach = float((data as Dictionary).get("reach", 2.5))
+	var waits := bool((data as Dictionary).get("claim", false))
+	if waits and not _claim:
+		hood.ui.toast(hood.t("Your things are here. Hold Z."), 0)
+	_claim = waits
 	var fresh := ""
 	for spot: Variant in _spots:
 		if not spot is Dictionary or _told.has(String(spot.get("id", ""))):
 			continue
 		if not bool(spot.get("clear", false)):
-			fresh = "Something was left here. Go close, hold Z."
+			fresh = "Something was left here. Go close, hold Z." if bool(spot.get("step", false)) else "Something was left here. Look around."
 		elif bool(spot.get("yours", false)):
-			fresh = "You left traces here. Go close, hold Z."
+			fresh = "You left traces here. Look around."
 		else:
-			continue   # somebody else's: INTERACT offers it, nobody is told
+			continue   # somebody else's: they have eyes
 		_told[String(spot.get("id", ""))] = true
 	if fresh != "":
 		hood.ui.toast(hood.t(fresh), 0)
 
 
-## The spot within reach, the nearest first, or {}.
+## What lies at a scene is picked up, wiped or bagged by looking at it (views/evidence.gd). INTERACT is only for the
+## pawnbroker's note (`step`), and for leaving something of ours at a spot.
+func _for_z(spot: Dictionary) -> bool:
+	return bool(spot.get("step", false)) or (bool(spot.get("clear", false)) and not _leave.is_empty())
+
+
+## The spot within reach that INTERACT is for, the nearest first, or {}.
 func _spot_here() -> Dictionary:
 	var me = UIManager.local_player
 	if me == null or not is_instance_valid(me) or not me is Node3D:
@@ -230,7 +253,7 @@ func _spot_here() -> Dictionary:
 	var best := {}
 	var best_d := _reach
 	for spot: Variant in _spots:
-		if not spot is Dictionary or not spot.get("at") is Array or (spot["at"] as Array).size() != 3:
+		if not spot is Dictionary or not spot.get("at") is Array or (spot["at"] as Array).size() != 3 or not _for_z(spot):
 			continue
 		var at := Vector3(float(spot["at"][0]), float(spot["at"][1]), float(spot["at"][2]))
 		var d := (me as Node3D).global_position.distance_to(at)
@@ -241,30 +264,33 @@ func _spot_here() -> Dictionary:
 
 
 func _can_collect() -> bool:
-	return enabled() and _step.is_empty() and not _spots.is_empty() and not _spot_here().is_empty()
+	return enabled() and _step.is_empty() and (_claim or not _spot_here().is_empty())
 
 
 func _on_z() -> bool:
 	if not _can_collect():
 		return false
 	var spot := _spot_here()
-	if bool(spot.get("clear", false)) and not _leave.is_empty():
+	if spot.is_empty():
+		_send("claim")
+		return true
+	if bool(spot.get("clear", false)):
 		hood.ui.open(LEAVE_WINDOW)
 		return true
-	_send("clear" if bool(spot.get("clear", false)) else "collect", {"spot": String(spot.get("id", ""))})
+	_send("collect", {"spot": String(spot.get("id", ""))})
 	return true
 
 
 # ------------------------------------------------------------------ leaving something at a scene
 
-## Clean up, or one button for each thing we could leave. The server starts the step, or says why not.
+## One button for each thing we could leave. The server says where it goes, and presses there put it down
+## (views/evidence.gd), or why not.
 func _on_leave_open(_w: Node) -> void:
 	if not is_instance_valid(_leave_box):
 		return
 	for child: Node in _leave_box.get_children():
 		_leave_box.remove_child(child)
 		child.queue_free()
-	_leave_box.add_child(hood.ui.button("CLEAN IT UP", _leave_pick.bind("")))
 	for thing: Variant in _leave:
 		if not thing is Dictionary:
 			continue
@@ -279,12 +305,7 @@ func _on_leave_open(_w: Node) -> void:
 
 func _leave_pick(thing: String) -> void:
 	hood.ui.close(LEAVE_WINDOW)
-	if thing != "":
-		_send("leave", {"thing": thing})
-		return
-	var spot := _spot_here()
-	if bool(spot.get("clear", false)):
-		_send("clear", {"spot": String(spot.get("id", ""))})
+	_send("leave", {"thing": thing})
 
 
 func _on_seen(data: Variant) -> void:
@@ -295,6 +316,10 @@ func _on_seen(data: Variant) -> void:
 func _on_step(data: Variant) -> void:
 	if data is Dictionary:
 		_set_step(data if bool((data as Dictionary).get("on", false)) else {})
+		if not _step.is_empty() and _mode() == "invest_end":
+			_go("invest_piece")
+		elif not _step.is_empty() and _mode() == "invest_match":
+			_go("invest_piece")
 
 
 func _set_step(d: Dictionary) -> void:
@@ -501,6 +526,31 @@ func _ask_people() -> void:
 	_go("invest_say_who")
 
 
+## Who stands next to us in cuffs, to take their prints.
+func _ask_cuffed() -> void:
+	_people = []
+	_send("cuffed")
+	_go("invest_cuffed")
+
+
+func _ask_cuffed_again() -> void:
+	_people = []
+	_send("cuffed")
+
+
+func _take_prints(person: Dictionary) -> void:
+	_send("take_prints", {"peer": int(person.get("peer", 0))})
+
+
+func _match_prints() -> void:
+	_send("match_prints", {"evidence": String(_piece.get("id", "")), "who": _text})
+
+
+func _end_piece() -> void:
+	_send("end", {"evidence": String(_piece.get("id", "")), "how": String(_form.get("how", "")), "why": String(_form.get("why", "")),
+		"yes": bool(_form.get("again", false))})
+
+
 func _pick_person(person: Dictionary) -> void:
 	_form_for("invest_say", {"peer": int(person.get("peer", 0)), "name": String(person.get("name", ""))})
 
@@ -573,7 +623,7 @@ func back(mode: String) -> String:
 			return "home"
 		"invest_piece":
 			return _piece_back
-		"invest_take", "invest_describe":
+		"invest_take", "invest_describe", "invest_match", "invest_end":
 			return "invest_piece"
 		"invest_part", "invest_state":
 			return FULL
@@ -618,6 +668,16 @@ func screen(mode: String) -> Dictionary:
 				_para("The old words stay in its list, with your name.", PhoneWindow.DIM), _button("Write", "Write it down", _describe, CHIP_GOOD)])
 		"invest_say_who":
 			return _say_who_page()
+		"invest_cuffed":
+			return _cuffed_page()
+		"invest_loose":
+			return _loose_page()
+		"invest_match":
+			return _page("Compare the prints", [_said(String(_piece.get("text", ""))), _para("With whom? Their prints must be on file."),
+				_field_row("Tap here: name or ID card number"), _button("Match", "Compare", _match_prints, CHIP_GOOD),
+				_para("At the bank. The check is logged.", PhoneWindow.DIM)])
+		"invest_end":
+			return _end_page()
 	if mode == "invest" or mode == "":
 		return _front_page()
 	if _file.is_empty():
@@ -719,6 +779,10 @@ func _front_page() -> Dictionary:
 	var to_sign: Array = _list.get("to_sign", [])
 	if not to_sign.is_empty():
 		entries.append(_entry("Sign", "To sign", _go.bind("invest_sign"), str(to_sign.size())))
+	if bool(_list.get("take_prints", false)):
+		entries.append(_entry("TakePrints", "Take prints", _ask_cuffed))
+	if bool(_list.get("ends", false)):
+		entries.append(_entry("Loose", "Seized goods", _go.bind("invest_loose"), str((_list.get("loose", []) as Array).size())))
 	rows.append(_grid(entries))
 	var cid := bool(_list.get("cid", false))
 	rows.append(_row("CID", hood.t("On") if cid else hood.t("Off"), CHIP_GOOD if cid else PhoneWindow.DIM, Callable(),
@@ -755,6 +819,43 @@ func _held_page() -> Dictionary:
 			CHIP_YELLOW, _open_piece.bind(ev, "invest_held"),
 			_file_name(String(ev["file"])) if String(ev.get("file", "")) != "" else hood.t("In no case file")))
 	return _page("My evidence", rows if not rows.is_empty() else [_para("You hold no evidence.")])
+
+
+## Who is in cuffs next to us, as we know them.
+func _cuffed_page() -> Dictionary:
+	var rows: Array = [_para("Whose? In cuffs, next to you, at the bank.")]
+	for p: Dictionary in _people:
+		rows.append(_row(String(p.get("name", "")), "", PhoneWindow.FG, _take_prints.bind(p)))
+	if _people.is_empty():
+		rows.append(_para("Nobody in cuffs is close enough.", PhoneWindow.DIM))
+	rows.append(_button("Again", "Look again", _ask_cuffed_again))
+	return _page("Take prints", rows)
+
+
+## A Lieutenant: seized goods in the locker that are in no case file.
+func _loose_page() -> Dictionary:
+	var rows: Array = [_para("In no case file. The others are in theirs.", PhoneWindow.DIM)]
+	var loose: Array = _list.get("loose", [])
+	for i in range(loose.size() - 1, -1, -1):
+		var ev: Dictionary = loose[i]
+		rows.append(_row(String(ev.get("text", "")), hood.t("Locker"), CHIP_YELLOW, _open_piece.bind(ev, "invest_loose"), _place_and_time(ev)))
+	if loose.is_empty():
+		rows.append(_para("Nothing in the locker."))
+	return _page("Seized goods", rows)
+
+
+## Giving a seized piece back, or destroying it: why, then the button. While a case file uses it the server asks once more.
+func _end_page() -> Dictionary:
+	var how := String(_form.get("how", "destroy"))
+	var back_to := how == "give_back"
+	var again := bool(_form.get("again", false))
+	var words := "Give it back" if back_to else "Destroy it"
+	return _page(words, [_said(String(_piece.get("text", ""))),
+		_para("Its owner can fetch it at the bank." if back_to else "Gone for good. The record stays."),
+		_head("Why?"), _choices(END_WHY.get(how, []), _pick.bind("why"), String(_form.get("why", ""))),
+		_para("A case file still uses it. It won't count any more.", CHIP_BAD) if again else {},
+		_button("End", "Do it anyway" if again else words, _end_piece, CHIP_BAD if _form.has("why") else PhoneWindow.DIM),
+		_para("At the bank. The list keeps your name.", PhoneWindow.DIM)])
 
 
 ## The front of a case file: what it is about, who works on it, and a button for each part.
@@ -839,7 +940,8 @@ func _item_rows(r: Dictionary, on_it: bool) -> Array:
 			out.append(_said(hood.t("Taken by %s") % by, PhoneWindow.DIM))
 			return out
 		"checks":
-			var out: Array = [_row(String(r.get("text", "")), "", PhoneWindow.FG, Callable(), hood.t("%d days back, %s") % [int(r.get("days", 0)), by])]
+			var out: Array = [_row(String(r.get("text", "")), "", PhoneWindow.FG, Callable(),
+				hood.t("Copied by %s") % by if String(r.get("what", "")) == "copy" else hood.t("%d days back, %s") % [int(r.get("days", 0)), by])]
 			for line: Variant in r.get("lines", []):
 				out.append(_said(String(line)))
 			return out
@@ -867,9 +969,15 @@ func _place_and_time(r: Dictionary) -> String:
 func _where_is(r: Dictionary) -> String:
 	if String(r.get("state", "")) == "lost":
 		return hood.t("Lost")
+	if _is_ended(r):
+		return hood.t("Returned") if String(r["state"]) == "returned" else hood.t("Destroyed")
 	if bool(r.get("doubt", false)):
 		return hood.t("Doesn't fit")
 	return hood.t("Locker") if String(r.get("state", "")) == "locker" else hood.t("With an officer")
+
+
+func _is_ended(r: Dictionary) -> bool:
+	return ["returned", "destroyed"].has(String(r.get("state", "")))
 
 
 func _warrant_rows(w: Dictionary, on_it: bool) -> Array:
@@ -881,6 +989,8 @@ func _warrant_rows(w: Dictionary, on_it: bool) -> Array:
 		detail += ", " + hood.t("by %s") % String(w["signed_by"])
 	var out: Array = [_row("%s: %s" % [_kind_name(w), String(w.get("name", ""))], hood.t(String(WARRANTS.get(state, state))),
 		CHIP_GOOD if state == "approved" else (CHIP_YELLOW if state == "waiting" else PhoneWindow.DIM), Callable(), detail)]
+	if String(w.get("signed_by", "")) != "" and w.has("pieces"):
+		out.append(_said(hood.t("Pieces reviewed: %d") % int(w["pieces"]), PhoneWindow.DIM))
 	if on_it and (state == "waiting" or state == "approved"):
 		var id := "back" + String(w["id"])
 		out.append(_button(id, "Tap again to take it back" if _is_sure(id) else "Take it back",
@@ -925,9 +1035,15 @@ func _piece_page() -> Dictionary:
 		rows.append(_button("Look", "Look closer", _on_piece_do.bind("look")))
 		rows.append(_para("At the bank. Does it fit?", PhoneWindow.DIM))
 	if bool(_list.get("cid", false)) and bool(_piece.get("prints", false)) and String(_piece.get("file", "")) != "" \
-			and String(_piece.get("state", "")) != "lost":
+			and String(_piece.get("state", "")) != "lost" and not _is_ended(_piece):
 		rows.append(_button("Prints", "Compare the prints", _on_piece_do.bind("check_prints")))
+		if bool(_list.get("take_prints", false)):
+			rows.append(_button("Match", "Compare with a person", _form_for.bind("invest_match")))
 		rows.append(_para("At the bank.", PhoneWindow.DIM))
+	if bool(_list.get("ends", false)) and bool(_piece.get("seized", false)) and String(_piece.get("state", "")) == "locker":
+		rows.append(_button("GiveBack", "Give it back", _form_for.bind("invest_end", {"how": "give_back"})))
+		rows.append(_button("Destroy", "Destroy it", _form_for.bind("invest_end", {"how": "destroy"}), CHIP_BAD))
+		rows.append(_para("A Lieutenant, at the bank.", PhoneWindow.DIM))
 	rows.append(_head("Who had it"))
 	var custody: Array = _piece.get("custody", [])
 	for i in range(custody.size() - 1, -1, -1):
@@ -972,7 +1088,7 @@ func _ask_them() -> void:
 
 func _check_page() -> Dictionary:
 	return _page("Record check", [_said(hood.t("The last %d days. Each check is logged.") % int(_file.get("days", 7))),
-		_field_row("Tap here: plate or serial number"),
+		_field_row("Tap here: plate or serial number"), _para("Only serials you found.", PhoneWindow.DIM),
 		_grid([_entry("Plate", "Check the plate", _check.bind("check_car", "plate")),
 			_entry("Serial", "Check the serial", _check.bind("check_item", "serial"))])])
 
@@ -990,10 +1106,15 @@ func _warrant_page() -> Dictionary:
 			continue
 		any = true
 		var on: bool = String(t.get("person", "")) == String(_form.get("person", "")) and String(t.get("plate", "")) == String(_form.get("plate", "")) \
+			and String(t.get("shop", "")) == String(_form.get("shop", "")) \
 			and _form.has("person")
 		rows.append(_row(String(t.get("name", "")), hood.t("Picked") if on else "", CHIP_GOOD, _pick_target.bind(t)))
 	if not any:
 		rows.append(_para("Add a suspect first." if kind == "arrest" else "Add a suspect or check a plate first.", CHIP_BAD))
+	if kind == "arrest":
+		rows.append(_para("One piece must point at them.", PhoneWindow.DIM))
+	elif bool(_file.get("shops", false)):
+		rows.append(_para("A shop's books? Stand in that shop.", PhoneWindow.DIM))
 	rows.append(_head("What for?"))
 	rows.append(_choices(WHY, _pick.bind("why"), String(_form.get("why", ""))))
 	rows.append(_button("Send", "Ask for it", _ask_warrant, CHIP_GOOD if _form.has("person") and _form.has("why") else PhoneWindow.DIM))
@@ -1004,12 +1125,13 @@ func _warrant_page() -> Dictionary:
 func _pick_target(t: Dictionary) -> void:
 	_form["person"] = String(t.get("person", ""))
 	_form["plate"] = String(t.get("plate", ""))
+	_form["shop"] = String(t.get("shop", ""))
 	_refresh()
 
 
 func _ask_warrant() -> void:
 	_submit("warrant", {"kind": String(_form.get("kind", "")), "person": String(_form.get("person", "")),
-		"plate": String(_form.get("plate", "")), "why": String(_form.get("why", ""))})
+		"plate": String(_form.get("plate", "")), "shop": String(_form.get("shop", "")), "why": String(_form.get("why", ""))})
 
 
 func _sign_page() -> Dictionary:
@@ -1030,6 +1152,7 @@ func _sign_one_page() -> Dictionary:
 		return _page("To sign", [_para("Nothing to sign.")])
 	return _page("To sign", [_row(_kind_name(_sign), hood.t(String(_sign.get("why", ""))), CHIP_YELLOW, Callable(), String(_sign.get("name", ""))),
 		_row(hood.t("Asked by"), String(_sign.get("by", ""))),
+		_row(hood.t("Pieces that count"), str(int(_sign.get("pieces", 0)))),
 		_row(hood.t("Separate sources"), str(int(_sign.get("sources", 0)))), _row(hood.t("Kinds of evidence"), str(int(_sign.get("kinds", 0)))),
 		_button("Read", "Read the case file", _open_file.bind(String(_sign.get("file", "")))),
 		_button("Yes", "Tap again to sign" if _is_sure("yes") else "Sign it", _twice.bind("yes", _decide.bind(true)), CHIP_GOOD),

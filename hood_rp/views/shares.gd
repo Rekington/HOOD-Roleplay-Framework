@@ -1,6 +1,6 @@
 extends Node
 ## Stocks and Shares (legal): the window the bank clerk's SHOW THE MARKET opens (banker_run, views/banker.gd).
-## Copyright (c) 2026 Rekington. Server: hood_rp_server modules/stocks.gd (rules: data/stock_orders.gd).
+## MIT License, Copyright (c) 2026 Rekington. Server: hood_rp_server modules/stocks.gd (rules: data/stock_orders.gd).
 ## Docs: docs/stocks.md.
 ##
 ## Two pages (J63, Rekington 2026-12-14):
@@ -8,8 +8,12 @@ extends Node
 ##     it), today's price, the move since yesterday (green up, red down) and your position (shares held or short).
 ##     The news below.
 ##   - A company: price, last days, floor, your position (shares and what they sell for, or a short: what covering
-##     gives back now and where it is force covered), TRADE (a box for how many shares, what it costs, BUY, SELL,
-##     SELL ALL, SHORT, COVER, COVER ALL) and ORDERS (a stop loss and a take profit price, SET ORDERS, CLEAR).
+##     gives back now and where it is force covered), TRADE (a box for how many shares with 1, 10 and 100 beside it, what
+##     it costs, BUY, SELL, SELL ALL, SHORT, COVER, COVER ALL) and ORDERS (a stop loss and a take profit price, SET
+##     ORDERS, CLEAR).
+##   - Confirm (as on the KASTEL stocks, views/darkweb.gd _fill_s_confirm): the shares, the price, the collateral, the fee
+##     and the total; only CONFIRM sends. Then "Sent..." stands in place of the buttons until the server's answer, so one
+##     trade is never sent twice.
 ## Shows what the server sends and asks only:
 ##   stocks_open {} -> stocks_state {ok, at_counter, day, fee, min_fee, cash, total, margin, companies, news}
 ##   stocks_trade {id, side: "buy" | "sell" | "short" | "cover", shares} (0 = all) -> stocks_result, stocks_state
@@ -19,13 +23,16 @@ extends Node
 ##
 ## Hooks: Engine.get_meta(&"hood_rp_shares") is this node; ask_open() asks the server and opens on the answer.
 ## Tester: page() -> "" (the market) or the company id, open_company(id) ("" back to the market), drawn() ->
-## {labels: [text], buttons: [text]} of what the window shows now.
+## {labels: [text], buttons: [text]} of what the window shows now; preview(state) draws a made up state and sends nothing
+## ({} ends it), previewed() is what would have been sent.
 ## Game and loader pieces used: hood.ui.window / open / close / title / text / rule / button / toast,
 ## UIManager.find_window, GameState.format_money, UITheme fonts.
 
 const WINDOW := &"hood_rp_shares"
 const META := &"hood_rp_shares"
 const ASK_WAIT := 3.0
+const SENT_WAIT := 6.0    # seconds without an answer until the buttons come back
+const PICKS := [1, 10, 100]
 const _SHAKEN := "The market is shaken: buying costs more than selling pays until it calms down."
 const UP := Color(0.45, 0.85, 0.45)
 const DOWN := Color(0.95, 0.42, 0.38)
@@ -42,6 +49,11 @@ var _company := ""        # the company page shown, "" = the market
 var _count_text := ""     # the TRADE box
 var _stop_text := ""      # the ORDERS boxes
 var _take_text := ""
+var _order := {}          # the trade on the Confirm page: {side, count (0 = all)}
+var _sent := false        # a trade or orders are on their way: no buttons until the answer
+var _sent_no := 0
+var _held := false        # the tester's made up state is on show: nothing is sent, the server's answers are left out
+var _held_sent: Array = []
 var _cost_label: Label
 var _Row: GDScript
 var _scroll: ScrollContainer
@@ -61,12 +73,15 @@ func setup(api, net_in: Node) -> void:
 		if not on:
 			_data = {}
 			_asked_at = -1.0
+			_order = {}
+			_sent = false
 			hood.ui.close(WINDOW))
 
 
 func _on_close(_w: Node) -> void:
 	_last_text = ""
 	_company = ""
+	_order = {}
 
 
 func _exit_tree() -> void:
@@ -94,8 +109,22 @@ func open_company(id: String) -> void:
 	_count_text = ""
 	_stop_text = ""
 	_take_text = ""
-	_last_text = ""
+	_order = {}
+	_last_text = "Sent..." if _sent else ""
 	_refresh()
+
+
+## Tester: a made up state instead of the server's, {} ends it.
+func preview(state: Dictionary) -> void:
+	_held = not state.is_empty()
+	_held_sent = []
+	_data = state
+	_sent = false
+	open_company("")
+
+
+func previewed() -> Array:
+	return _held_sent
 
 
 ## What the window shows now (tester): every label's and every button's text.
@@ -111,7 +140,7 @@ func drawn() -> Dictionary:
 
 
 func _on_state(data: Variant) -> void:
-	if not data is Dictionary:
+	if _held or not data is Dictionary:
 		return
 	var asked := _asked_at >= 0.0
 	_asked_at = -1.0
@@ -129,8 +158,16 @@ func _on_state(data: Variant) -> void:
 
 
 func _on_result(data: Variant) -> void:
-	if data is Dictionary:
-		_last_text = String((data as Dictionary).get("text", ""))
+	if data is Dictionary and not _held:
+		_heard(String((data as Dictionary).get("text", "")))
+
+
+## The server's answer to a trade or to orders: what it said, and the buttons again.
+func _heard(text: String) -> void:
+	_last_text = text
+	_sent = false
+	if _held or _is_open():
+		_refresh()
 
 
 func _is_open() -> bool:
@@ -142,13 +179,59 @@ func _build(box: VBoxContainer, _w: Node) -> void:
 	_box = box
 
 
+## BUY, SELL and the rest: the Confirm page. Nothing is sent yet.
 func _trade(side: String, all: bool) -> void:
+	if _sent:
+		return   # "Sent..." stays until the answer
 	var n := 0 if all else _count()
-	if n < 0:
-		_last_text = "Type how many shares first."
+	_last_text = "Type how many shares first." if n < 0 else ""
+	if n >= 0:
+		_order = {"side": side, "count": n}
+	_refresh()
+
+
+func _drop_order() -> void:
+	_order = {}
+	_refresh()
+
+
+func _confirm_order() -> void:
+	if _order.is_empty():
+		return
+	var ask := {"id": _company, "side": _order["side"], "shares": _order["count"]}
+	_order = {}
+	_count_text = ""
+	_send("stocks_trade", ask)
+
+
+func _pick(n: int) -> void:
+	_count_text = str(n)
+	_refresh()
+
+
+## One at a time: until the server answers, the window shows "Sent..." and has no button that sends.
+func _send(channel: String, ask: Dictionary) -> void:
+	if _sent:
+		return
+	if _held:
+		_held_sent.append([channel, ask])
+	elif not net.request(channel, ask):
+		_last_text = "Information unavailable."
 		_refresh()
 		return
-	net.request("stocks_trade", {"id": _company, "side": side, "shares": n})
+	_sent = true
+	_sent_no += 1
+	_last_text = "Sent..."
+	_refresh()
+	_give_up(_sent_no)
+
+
+func _give_up(no: int) -> void:
+	await get_tree().create_timer(SENT_WAIT).timeout
+	if _sent and no == _sent_no:
+		_sent = false
+		_last_text = "No answer. Check your position before you try again."
+		_refresh()
 
 
 func _send_orders(clear: bool) -> void:
@@ -161,7 +244,7 @@ func _send_orders(clear: bool) -> void:
 	if clear:
 		_stop_text = ""
 		_take_text = ""
-	net.request("stocks_orders", {"id": _company, "stop": stop, "take": take})
+	_send("stocks_orders", {"id": _company, "stop": stop, "take": take})
 
 
 # ------------------------------------------------------------------ the market page
@@ -185,7 +268,10 @@ func _refresh() -> void:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if _company == "":
 		_market(list)
+	elif not _numbers(c).is_empty():
+		_confirm_page(list, c, _numbers(c))
 	else:
+		_order = {}
 		_company_page(list, c)
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0, 480)
@@ -195,7 +281,7 @@ func _refresh() -> void:
 	_box.add_child(scroll)
 	_box.add_child(hood.ui.button("CLOSE", func() -> void: hood.ui.close(WINDOW)))
 	_scroll = scroll
-	_drawn_page = _company
+	_drawn_page = _company + ("/confirm" if not _order.is_empty() else "")
 	_put_back(keep, scroll)
 
 
@@ -230,8 +316,8 @@ func _put_back(keep: Dictionary, scroll: ScrollContainer) -> void:
 
 
 func _market(list: VBoxContainer) -> void:
-	list.add_child(hood.ui.text("Market day %d. Your account: %s. Your positions would close for %s now." % [
-		int(_data.get("day", 0)), _money(float(_data.get("cash", 0))), _money(float(_data.get("total", 0)))]))
+	list.add_child(hood.ui.text(_cdate().today("Market day %d" % int(_data.get("day", 0))) + (". Your account: %s. Your positions would close for %s now." % [
+		_money(float(_data.get("cash", 0))), _money(float(_data.get("total", 0)))])))
 	list.add_child(hood.ui.text("Prices step once a market day, and every trade pushes them a little. Fee: %d%% of every trade, at least %s." % [
 		roundi(float(_data.get("fee", 0.0)) * 100.0), _money(float(_data.get("min_fee", 0)))], true))
 	if _last_text != "":
@@ -252,7 +338,7 @@ func _market(list: VBoxContainer) -> void:
 			var row: Dictionary = n
 			var bail := bool(row.get("bailout", false))
 			var up := bool(row.get("up", false))
-			list.add_child(_coloured("Day %d, %s: %s" % [int(row.get("day", 0)), "BAILOUT" if bail else ("UP" if up else
+			list.add_child(_coloured("%s, %s: %s" % [_cdate().day(int(row.get("day", 0)) + 1, "Day %d" % int(row.get("day", 0))), "BAILOUT" if bail else ("UP" if up else
 				"DOWN"), String(row.get("text", ""))], DANGER if bail else (UP if up else DOWN)))
 
 
@@ -287,6 +373,61 @@ func _position_short(c: Dictionary) -> String:
 	if bool(c.get("danger", false)):
 		return "Close to its floor"
 	return "You: none"
+
+
+# ------------------------------------------------------------------ the Confirm page
+
+## The order on the Confirm page in numbers, {} without one or when there is nothing (left) to sell or cover. The KASTEL
+## stocks' Confirm has the same ones; the server works them out again.
+func _numbers(c: Dictionary) -> Dictionary:
+	if _order.is_empty() or c.is_empty() or not bool(_data.get("at_counter", false)):
+		return {}
+	var side := String(_order["side"])
+	var out: bool = side == "buy" or side == "short"   # money leaves the account
+	var price := float(c.get("buy_at" if side in ["buy", "cover"] else "sell_at", c.get("price", 0.0)))
+	var held := int(c.get("short" if side == "cover" else "held", 0))
+	var milli := int(_order["count"]) * 1000 if int(_order["count"]) > 0 else held
+	if not out:
+		milli = mini(milli, held)
+	if milli <= 0:
+		return {}
+	var value := price * float(milli) / 1000.0
+	var fee := _fee_of(value)
+	var collateral := ceili(value * float(_data.get("margin", 0.5)) - 0.0001) if side == "short" else 0
+	var total := 0
+	match side:
+		"buy":
+			total = ceili(value - 0.0001) + fee
+		"sell":
+			total = maxi(0, floori(value + 0.0001) - fee)
+		"short":
+			total = collateral + fee
+		_:
+			var part := float(milli) / float(maxi(1, held))
+			var back := float(c.get("short_col", 0)) * part + float(c.get("short_sold", 0.0)) * part
+			total = maxi(0, floori(back - value + 0.0001) - fee)
+	return {"side": side, "milli": milli, "price": price, "collateral": collateral, "fee": fee, "total": total, "out": out}
+
+
+func _confirm_page(list: VBoxContainer, c: Dictionary, n: Dictionary) -> void:
+	list.add_child(hood.ui.title("Confirm"))
+	list.add_child(hood.ui.text("%s %s %s: %s %s" % [String(n["side"]).capitalize(), _shares(int(n["milli"])),
+		String(c.get("tag", "")), "pay" if bool(n["out"]) else "get", _money(float(n["total"]))]))
+	list.add_child(hood.ui.text("Price a share: %s" % _money(float(n["price"]))))
+	if int(n["collateral"]) > 0:
+		list.add_child(hood.ui.text("Collateral, held: %s" % _money(float(n["collateral"]))))
+	list.add_child(hood.ui.text("Fee: %s" % _money(float(n["fee"]))))
+	list.add_child(hood.ui.text("Your account: %s" % _money(float(_data.get("cash", 0)))))
+	if bool(n["out"]) and int(n["total"]) > int(_data.get("cash", 0)):
+		list.add_child(_coloured("Not enough in your account.", DANGER))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	row.add_child(hood.ui.button("CONFIRM", _confirm_order))
+	row.add_child(hood.ui.button("CANCEL", _drop_order))
+	list.add_child(row)
+	list.add_child(hood.ui.text("Your trade pushes the price a little: it fills about here.", true))
+	if c.has("buy_at"):
+		list.add_child(hood.ui.text(_SHAKEN, true))
 
 
 # ------------------------------------------------------------------ a company page
@@ -328,9 +469,17 @@ func _company_page(list: VBoxContainer, c: Dictionary) -> void:
 		list.add_child(_coloured("Come up to the clerk's counter to trade or set orders.", DANGER))
 		_orders_info(list, c, held, short)
 		return
+	if _sent:   # no button that sends until the server has answered
+		_orders_info(list, c, held, short)
+		return
 	list.add_child(_field(_count_text, "How many shares", func(t: String) -> void:
 		_count_text = _digits(t)
 		_update_cost()))
+	var picks := HBoxContainer.new()
+	picks.add_theme_constant_override("separation", 6)
+	for n: int in PICKS:
+		picks.add_child(hood.ui.button(str(n), _pick.bind(n)))
+	list.add_child(picks)
 	_cost_label = hood.ui.text("", true)
 	list.add_child(_cost_label)
 	_update_cost()
@@ -467,3 +616,8 @@ func _shares(milli: int) -> String:
 	if milli % 1000 == 0:
 		return str(int(milli / 1000.0))
 	return String.num(float(milli) / 1000.0, 3)
+
+
+## ../city_date.gd: the city's date while `city_date` is on (docs/city_date.md).
+func _cdate() -> GDScript:
+	return load((get_script() as Script).resource_path.get_base_dir().get_base_dir().path_join("city_date.gd"))

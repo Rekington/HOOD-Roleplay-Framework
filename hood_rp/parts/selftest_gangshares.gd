@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for investing in gangs (J32: server modules/gang_shares.gd, views/gang_shares.gd), run by parts/selftest.gd.
-## Copyright (c) 2026 Rekington. Docs: docs/gang_shares.md.
+## MIT License, Copyright (c) 2026 Rekington. Docs: docs/gang_shares.md.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check(). The
 ## screens are drawn from made-up answers on a net that sends nothing, and put back after. No money moves.

@@ -1,5 +1,5 @@
 ## HOOD RP (hood_rp mod.json, crypto): a crypto miner's tray holds coins, not cash, so a rack's "Ready: $" readout
-## counts printer shelves only. Copyright (c) 2026 Rekington.
+## counts printer shelves only. MIT License, Copyright (c) 2026 Rekington.
 if not _slots.is_empty():
 	var __rpc_cash := 0
 	for __rpc_i in _slots.size():

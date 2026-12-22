@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for civilian and kitted modes (server modules/kit.gd, client views/kit.gd, feature `kit`), run by
-## parts/selftest.gd. Copyright (c) 2026 Rekington. Docs: docs/kit.md.
+## parts/selftest.gd. MIT License, Copyright (c) 2026 Rekington. Docs: docs/kit.md.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check(). Every check but kit_bind skips while the server has `kit` off.

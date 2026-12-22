@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the Harbour Boy Invasion (J41; server modules/invasion.gd, docs/invasion.md), run by
-## parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Same shape as parts/selftest_patrols.gd.
+## parts/selftest.gd. MIT, by Rekington. Same shape as parts/selftest_patrols.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
 ## The server's checks use made up districts and a clock of their own: nobody is spawned or told, so they also run while
@@ -104,6 +104,7 @@ func _staff() -> Dictionary:
 	if view == null:
 		return _fail("views/admin.gd is not loaded")
 	var was := [view.get(&"role"), view.get(&"ops"), view.get(&"_invasion"), view.get(&"page"), view.get(&"_invasion_sure")]
+	view.set(&"held", true)
 	hood.ui.open(ADMIN_WINDOW)
 	await _pause(0.5)
 	view.set(&"role", "admin")
@@ -134,6 +135,7 @@ func _staff() -> Dictionary:
 	view.set(&"page", was[3])
 	view.set(&"_invasion_sure", was[4])
 	hood.ui.close(ADMIN_WINDOW)
+	view.set(&"held", false)
 	return _pass("the invasion shows in the F9 panel, and START waits for a second press") if bad.is_empty() else _fail("; ".join(PackedStringArray(bad)))
 
 

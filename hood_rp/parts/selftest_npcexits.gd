@@ -1,5 +1,5 @@
 extends Node
-## Tester checks for the NPC edges (server modules/npc_exits.gd, J83), run by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE).
+## Tester checks for the NPC edges (server modules/npc_exits.gd, J83), run by parts/selftest.gd. MIT, by Rekington.
 ## Docs: docs/npc_exits.md. Same shape as parts/selftest_heistdoors.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers

@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the map's own computers going away (J56; server modules/map_computers.gd, parts/map_computers.gd,
-## docs/map_computers.md), run by parts/selftest.gd. Copyright (c) 2026 Rekington. Same shape as
+## docs/map_computers.md), run by parts/selftest.gd. MIT License, Copyright (c) 2026 Rekington. Same shape as
 ## parts/selftest_ledgerline.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().

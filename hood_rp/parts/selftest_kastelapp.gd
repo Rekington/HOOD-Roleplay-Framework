@@ -2,7 +2,7 @@ extends Node
 ## Tester checks for the KASTEL Network app (G1) and the crypto exchange (G2): client views/darkweb.gd (the Dark web
 ## app downstairs), views/phone_layout.gd (set_app_label, the "kastel" look), views/stash_window.gd; server
 ## modules/underground.gd (stash_open {app}), modules/crypto.gd (crypto_quote, the exchange), run by
-## parts/selftest.gd. Copyright (c) 2026 Rekington. Docs: docs/kastel_network.md, docs/crypto.md.
+## parts/selftest.gd. MIT License, Copyright (c) 2026 Rekington. Docs: docs/kastel_network.md, docs/crypto.md.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check(). The downstairs checks need tools/tester/run_tester.py (the steps underground_in and underground_out
@@ -525,12 +525,12 @@ func _supply_network(app: Object, data: Dictionary) -> Dictionary:
 ## {} when every screen is right, else the failing result.
 func _views(app: Object, data: Dictionary) -> Dictionary:
 	app.call(&"open_kastel", "crypto")
-	if not await _wait(func() -> bool: return _has_section(app.call(&"drawn"), "BANKED COINS")):
+	if not await _wait(func() -> bool: return _has_section(app.call(&"drawn"), "COINS ON THE BLOCKCHAIN")):
 		data["crypto"] = app.call(&"drawn")
 		return _fail("the crypto screen never drew the wallet heading", data)
 	var crypto: Array = app.call(&"drawn")
 	data["crypto"] = crypto
-	if not crypto[0] is Dictionary or String((crypto[0] as Dictionary).get("section", "")) != "BANKED COINS":
+	if not crypto[0] is Dictionary or String((crypto[0] as Dictionary).get("section", "")) != "COINS ON THE BLOCKCHAIN":
 		return _fail("the wallet is not pinned at the top of the crypto screen", data)
 	if not _row(crypto, "Your wallet").is_empty():
 		return _fail("the wallet is still a row in the menu", data)

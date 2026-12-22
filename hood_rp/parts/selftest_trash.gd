@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the trash shift (server modules/trash_shift.gd, docs/trash_shift.md), run by parts/selftest.gd
-## through its has_check and run_check. By Rekington. All rights reserved (private test build, see LICENSE). Same shape as parts/selftest_calls.gd.
+## through its has_check and run_check. MIT, by Rekington. Same shape as parts/selftest_calls.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check(). Nothing here changes the world: a shift the tester clocks on is clocked off again at once.
@@ -28,11 +28,14 @@ extends Node
 ##   trash_cargo_pack       the same answer's mixed load (printers of three sizes, money bags, bin bags) packed on
 ##                          paper into each van: per kind count, Full. ones, layers; fails if a box pokes out of the bay
 ##                          or two boxes overlap.
+##   trash_bin_dispose      with city_bins on, every dumpster's prompt says Dispose with its line for whoever may not open
+##                          bins, and the game's own prompt without the line for a collector the server lets in
+##                          (parts/bin_gate.gd, patches/bin_prompt.gd). Client only, changes nothing.
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
 const CHECKS := ["trash_state", "trash_shift_clock", "trash_officer_refused", "trash_bin_refused", "trash_van_stack",
-	"trash_cargo_pack"]
+	"trash_cargo_pack", "trash_bins_engine", "trash_bin_dispose"]
 const BIN_WHY_MAX := 80               # characters: a short line
 const SELFTEST_ARG := "--hood-rp-selftest="
 const GAP := 0.6                      # between requests (the server takes one per 400 ms)
@@ -45,6 +48,7 @@ var _states: Array = []               # every trash_shift_state from the server,
 var _police_states: Array = []        # every police_state, in order
 var _cargo_at := 0                   # Time.get_ticks_msec() of the last cargo_selftest_result
 var _selftests: Array = []            # every cargo_selftest_result, in order
+var _bins: Array = []                 # every city_bins_selftest_result
 
 
 func setup(api, net_in: Node) -> void:
@@ -60,6 +64,9 @@ func setup(api, net_in: Node) -> void:
 		net.on("police_state", func(d: Variant) -> void:
 			if d is Dictionary:
 				_police_states.append((d as Dictionary).duplicate(true)))
+		net.on("city_bins_selftest_result", func(d: Variant) -> void:
+			if d is Dictionary:
+				_bins.append(d))
 		net.on("cargo_selftest_result", func(d: Variant) -> void:
 			if d is Dictionary:
 				_selftests.append((d as Dictionary).duplicate(true)))
@@ -81,10 +88,14 @@ func run_check(check: String) -> Dictionary:
 			return await _check_officer()
 		"trash_bin_refused":
 			return await _check_bin()
+		"trash_bin_dispose":
+			return _check_dispose()
 		"trash_van_stack":
 			return await _check_cargo(["cargo_kinds", "cargo_patches", "cargo_bin_bags"])
 		"trash_cargo_pack":
 			return await _check_cargo(["cargo_mixed"])
+		"trash_bins_engine":
+			return await _check_bins()
 	return _fail("unknown check " + check)
 
 
@@ -205,7 +216,7 @@ func _check_bin() -> Dictionary:
 	if bool(bins.get("ok", false)):
 		if not problems.is_empty():
 			return _fail("; ".join(problems), data)
-		return _pass("this account holds the Trash Collector licence and may open bins; %d dumpsters gated" % gated, data)
+		return _pass("this account may open bins; %d dumpsters gated" % gated, data)
 	if why == "":
 		problems.append("refused with no line")
 	elif why.length() > BIN_WHY_MAX:
@@ -215,6 +226,46 @@ func _check_bin() -> Dictionary:
 	if not problems.is_empty():
 		return _fail("; ".join(problems), data)
 	return _pass("refused: \"%s\"; %d dumpsters gated" % [why, gated], data)
+
+
+func _check_dispose() -> Dictionary:
+	var gate: Object = Engine.get_meta(&"hood_rp_bin_gate") if Engine.has_meta(&"hood_rp_bin_gate") else null
+	if gate == null:
+		return _fail("parts/bin_gate.gd is not loaded")
+	if not net.feature_on("city_bins") or not bool(gate.call(&"active")):
+		return _skip("city_bins or job_tools is off: the game's own prompt")
+	gate.call(&"gate_all")
+	var bins := get_tree().get_nodes_in_group(&"dumpster")
+	if bins.is_empty():
+		return _fail("no dumpster in the world")
+	var was: bool = bool(gate.get(&"_collector"))
+	var problems: Array[String] = []
+	for bin: Node in bins:
+		var it: Object = bin.get(&"interactable")
+		if it == null:
+			continue
+		gate.set(&"_collector", false)
+		if String(it.call(&"get_prompt", null)) != String(hood.t("Dispose")) or String(gate.call(&"line_for", it.get_instance_id())) == "":
+			problems.append("%s: says %s" % [bin.name, it.call(&"get_prompt", null)])
+		gate.set(&"_collector", true)
+		if String(it.call(&"get_prompt", null)) == String(hood.t("Dispose")) or String(gate.call(&"line_for", it.get_instance_id())) != "":
+			problems.append("%s: says Dispose to a collector on shift" % bin.name)
+	gate.set(&"_collector", was)
+	if String(gate.call(&"line_for", get_instance_id())) != "":
+		problems.append("the line shows on things that are no dumpster")
+	return _pass("%d dumpsters say Dispose" % bins.size()) if problems.is_empty() else _fail("; ".join(problems))
+
+
+## The server's own checks of the city's bins and perfume (modules/city_bins.gd run_selftest).
+func _check_bins() -> Dictionary:
+	if not net.feature_on("city_bins"):
+		return _skip("city_bins is off on this server")
+	await _wait(GAP)
+	net.request("city_bins_selftest", {})
+	if not await _wait_for(func() -> bool: return not _bins.is_empty(), WAIT):
+		return _fail("no city_bins_selftest_result within %d s" % int(WAIT))
+	var bad: Array = (_bins[-1].get("results", []) as Array).filter(func(r: Dictionary) -> bool: return not bool(r.get("ok", false)))
+	return _pass("bins, pay and perfume all pass", _bins[-1]) if bad.is_empty() else _fail("failed: %s" % str(bad), _bins[-1])
 
 
 ## Asks the server's cargo selftest (one per 3 s: a recent answer is reused) and reports the rows named.

@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the business computer, Ledgerline 2000 (J56): server modules/business_computer.gd, the five programs
-## of computer/ledgerline_os.gd and the shops' own computers (parts/computer_screen.gd). Run by parts/selftest.gd. All rights reserved
+## of computer/ledgerline_os.gd and the shops' own computers (parts/computer_screen.gd). Run by parts/selftest.gd. MIT
 ## License, Copyright (c) 2026 Rekington. Same shape as parts/selftest_hearth.gd; the window checks use
 ## selftest_computers.gd fits(). Nothing is bought, ordered or paid: the programs run on made up numbers, unsent.
 ##
@@ -22,7 +22,7 @@ extends Node
 
 const CHECKS := ["ledger_engine", "ledger_refused", "ledger_shops", "ledger_programs", "ledger_stock", "ledger_prices",
 	"ledger_takings", "ledger_staff", "ledger_contracts", "ledger_long"]
-const ENGINE := ["ledger_switches", "ledger_rights", "ledger_locked", "ledger_days", "ledger_place"]
+const ENGINE := ["ledger_switches", "ledger_rights", "ledger_locked", "ledger_days", "ledger_place", "ledger_police"]
 const ALL := ["stock", "prices", "takings", "staff", "contracts"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const WAIT := 6.0
@@ -147,7 +147,7 @@ func _check_shops() -> Dictionary:
 		if screen == null or monitor == null:
 			return _fail("%s: the computer has no screen of ours" % id)
 		var at := monitor.global_transform.orthonormalized().affine_inverse() * screen.global_transform
-		if at.basis.z.dot(Vector3.BACK) < 0.99 or at.origin.distance_to(Vector3(0.0, 0.3025, 0.256)) > 0.01:
+		if at.basis.z.dot(Vector3.BACK) < 0.99 or at.origin.distance_to(Vector3(0.0, 0.30235, 0.2534)) > 0.002:
 			return _fail("%s: our screen is not on the glass (%s)" % [id, at])
 	return _pass("%d of the %d shop computers here run Ledgerline%s" % [ours, all, "" if on else " (switched off)"])
 
@@ -189,7 +189,7 @@ func _open(os: Object, id: String) -> String:
 
 
 func _table(os: Object, node_name: String) -> Object:
-	return os.root.find_child(node_name, true, false)
+	return os.on_top().find_child(node_name, true, false)
 
 
 func _cell(table: Object, row: int, col: int) -> String:
@@ -208,12 +208,16 @@ func _pick(os: Object, table: String, row: int) -> void:
 
 ## The words of a button, "" when it is not there.
 func _words(os: Object, node_name: String) -> String:
-	var b := os.root.find_child(node_name, true, false) as Button
+	var b := os.on_top().find_child(node_name, true, false) as Button
 	return b.text if b != null and b.is_visible_in_tree() else ""
 
 
+func _ticked(os: Object, node_name: String) -> bool:
+	return bool((os.on_top().find_child(node_name, true, false) as Object).get(&"on"))
+
+
 func _press(os: Object, node_name: String) -> void:
-	var b := os.root.find_child(node_name, true, false) as Button
+	var b := os.on_top().find_child(node_name, true, false) as Button
 	if b != null and b.is_visible_in_tree() and not b.disabled:
 		b.pressed.emit()
 
@@ -351,17 +355,38 @@ func _takings(os: Object, sent: Array) -> String:
 	var bad := await _open(os, "takings")
 	if bad != "":
 		return bad
-	var plot: Object = os.root.find_child("Plot", true, false)
+	var plot: Object = os.on_top().find_child("Plot", true, false)
 	if plot == null or plot.line.size() != 7 or plot.line[6].y != 0.5 or plot.line[5].y != 1.0 or plot.line[0].y != 0.0:
 		return "the last 7 days are drawn as %s" % [plot.line if plot != null else null]
-	if (os.root.find_child("Best", true, false) as Label).text != "Best day: $2,000":
-		return "the best day says \"%s\"" % (os.root.find_child("Best", true, false) as Label).text
-	_press(os, "Span_30")
+	if (os.on_top().find_child("Best", true, false) as Label).text != "Best day: $2,000":
+		return "the best day says \"%s\"" % (os.on_top().find_child("Best", true, false) as Label).text
+	_press(os, "Span")
+	(os.root.find_child("Pick_30", true, false) as Button).pressed.emit()
 	_press(os, "Figure_n")
-	if plot.line.size() != 10 or (os.root.find_child("Sum", true, false) as Label).text != "Together: 6":
-		return "all sales together: \"%s\" over %d days" % [(os.root.find_child("Sum", true, false) as Label).text, plot.line.size()]
+	if plot.line.size() != 10 or (os.on_top().find_child("Sum", true, false) as Label).text != "Together: 6":
+		return "all sales together: \"%s\" over %d days" % [(os.on_top().find_child("Sum", true, false) as Label).text, plot.line.size()]
 	if _cell(_table(os, "Sales"), 0, 1) != "$1,000" or _cell(_table(os, "Moves"), 0, 1) != "-$140":
 		return "the last sale is %s, the last move %s" % [_cell(_table(os, "Sales"), 0, 1), _cell(_table(os, "Moves"), 0, 1)]
+	if _words(os, "Figure_cash") != "" or _words(os, "Figure_top") != "":
+		return "cash is there though the server sends none"
+	var with_cash := sample()
+	for day: Dictionary in with_cash["ledger"]["days"]:
+		day.merge({"cash": floori(int(day["money"]) / 2.0), "top": floori(int(day["money"]) / 4.0)})
+	os.set_state(with_cash)
+	await _frames(2)
+	bad = _fits(os)
+	if bad != "":
+		return "with cash: " + bad
+	if _words(os, "Figure_cash") == "" or _words(os, "Figure_top") == "":
+		return "the cash of a day can't be picked"
+	_press(os, "Figure_top")
+	if (os.on_top().find_child("Best", true, false) as Label).text != "Best day: $500":
+		return "the biggest cash sale says \"%s\"" % (os.on_top().find_child("Best", true, false) as Label).text
+	_press(os, "Figure_cash")
+	if (os.on_top().find_child("Sum", true, false) as Label).text != "Together: $2,500":
+		return "all cash together says \"%s\"" % (os.on_top().find_child("Sum", true, false) as Label).text
+	os.set_state(sample())
+	await _frames(2)
 	if _words(os, "PutIn") != "":
 		return "nothing can be put in"
 	_press(os, "AmountMore4")
@@ -394,8 +419,9 @@ func _staff(os: Object, sent: Array) -> String:
 	bad = _fits(os)
 	if bad != "":
 		return "somebody picked: " + bad
-	if _words(os, "Right_stock") != "Stock: yes" or _words(os, "Right_till") != "Till: no":
-		return "the rights read \"%s\" and \"%s\"" % [_words(os, "Right_stock"), _words(os, "Right_till")]
+	if _words(os, "Right_stock") != "Stock" or _words(os, "Right_till") != "Till" or not _ticked(os, "Right_stock") \
+			or _ticked(os, "Right_till"):
+		return "the rights are not ticked as they are"
 	if _words(os, "Pay") != "":
 		return "a wage of nothing can be paid"
 	_press(os, "WageMoreMore1")

@@ -1,5 +1,5 @@
 extends Node
-## The two phone markets' screens, drawn inside other apps. Copyright (c) 2026 Rekington. All rights reserved (private test build, see LICENSE).
+## The two phone markets' screens, drawn inside other apps. Copyright (c) 2026 Rekington. MIT licence.
 ## Server: hood_rp_server/modules/market.gd (it decides everything); design and test list: docs/market.md.
 ##   - "legal": the Market, Economy > Market (views/bank_app.gd; it was in Contacts until 2026-12-08).
 ##   - "black": the Black Market, Dark web > Black Market (views/darkweb.gd, feature `darkweb`).
@@ -43,7 +43,8 @@ extends Node
 const META := &"hood_rp_market"
 const LEGAL := "legal"
 const BLACK := "black"
-const DRUGS := ["canabis_jar_full", "weed_pack", "canabis_dry", "canabis_grown"]
+const DRUGS := ["canabis_jar_full", "weed_pack", "canabis_dry", "canabis_grown",
+	"hood_rp_coca_leaf", "hood_rp_coca_dry", "hood_rp_coca_paste", "hood_rp_cocaine"]   # F12.2
 const NOT_SOLD := ["hood_rp_phone"]
 const MAX_COUNT := 20
 const LABEL := {"legal": "Market", "black": "Black Market"}
@@ -65,6 +66,7 @@ var _at := {}           # market -> ticks ms when it came
 var _screen := {}       # market -> "front", "sell", "item", "mine", "theirs", "offer", "deal", "local"
 var _pick := {}         # market -> the item id (item screen) or listing id (mine, theirs, local)
 var _count := {}        # market -> the count on the item screen
+var _herald := false    # herald_smallads (N16): the Black Market listing is also offered to the Herald's Small Ads
 var _status := {}       # market -> a line from the last result
 var _redraw := {}       # market -> Callable
 var _reopen := {}       # market -> Callable: puts the app back on this market (Back from Texts, phone_layout.gd)
@@ -485,10 +487,20 @@ func _fill_item(market: String, entry: Dictionary) -> void:
 	more.name = "More"
 	line.add_child(more)
 	list.add_child(line)
+	if market == BLACK and net.feature_on("smallads"):   # herald_smallads: only by this tick (Decision 11)
+		var tick: Button = _Row.action(hood.t("Also in the Herald: %s") % hood.t("YES" if _herald else "NO"), func() -> void:
+			_herald = not _herald
+			_redraw_market(market))
+		tick.name = "HeraldTick"
+		list.add_child(tick)
+		list.add_child(_Row.para(hood.t("It may show in the Small Ads, in this week's words. Never your name or number.")))
 	list.add_child(_Row.action(hood.t("List %d here") % n, func() -> void:
 		_stop_typing()
 		_status[market] = hood.t("Listing...")
-		net.request("market_list", {"market": market, "item": id, "count": int(_count[market])})
+		var ask := {"market": market, "item": id, "count": int(_count[market])}
+		if market == BLACK and net.feature_on("smallads"):
+			ask["herald"] = _herald
+		net.request("market_list", ask)
 		_redraw_market(market)))
 	var secs := int((_state[market] as Dictionary).get("listing_secs", 600))
 	list.add_child(_Row.para(hood.t("Up for %d min while it stays with you: in your pockets, or a printer or miner in hand, close by or in your van nearby.") % (secs / 60)))

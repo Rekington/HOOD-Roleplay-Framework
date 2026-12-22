@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the ID card piece's licence card (J2b: showable licences; client views/id_card.gd, server
-## modules/careers.gd licence_card and modules/characters.gd licence_show), run by parts/selftest.gd. All rights reserved, by
+## modules/careers.gd licence_card and modules/characters.gd licence_show), run by parts/selftest.gd. MIT, by
 ## Rekington. Docs: docs/id_card.md "Licence card". Same shape as parts/selftest_npcexits.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
@@ -11,13 +11,15 @@ extends Node
 ##                              card's, the issuer is the bank, and every row is a legal licence (pistol, shotgun,
 ##                              rifle or <job>_1..3), never one of the illegal line (street_*, explosives, terror,
 ##                              safecracking); kind, level 1..3 and state (valid, suspended, revoked) are sane; at most
-##                              one row per job and one for the weapon line.
+##                              one row per job and one for the weapon line. M29: a held LSSMD certificate is one row
+##                              {id lssmd, kind certificate, level 0, state valid}.
 ##   idcard_licence_show_alone  licence_show {} with nobody near (the tester stands alone): the server answers with a
 ##                              toast, "Nobody is close enough to see your licences." or "You hold no licences to
 ##                              show.", and no licence_seen comes back to us.
 ##   idcard_licence_window      the card from idcard_licence_card opened as if shown to us ("Shown to you by
 ##                              Selftest"): the Licences window opens with every licence title, LEVEL n and the
-##                              issuer on it, and no SHOW button; then it closes.
+##                              issuer on it, and no SHOW button; then it closes. M29: a certificate row is added to
+##                              the drawn card: its title and CERTIFICATE are on it, with no LEVEL for it.
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
@@ -112,6 +114,12 @@ func _check_card() -> Dictionary:
 		if ILLEGAL.has(id):
 			problems.append("illegal licence %s on the card" % id)
 			continue
+		if kind == "certificate":   # M29: the LSSMD (server modules/lssmd.gd card_row)
+			if id != "lssmd" or level != 0 or String(row.get("state", "")) != "valid" or String(row.get("title", "")) == "" \
+					or groups.has("certificate"):
+				problems.append("a certificate row reads %s" % str(row))
+			groups["certificate"] = true
+			continue
 		var group := ""
 		if LEGAL_WEAPONS.has(id):
 			group = "weapons"
@@ -170,6 +178,10 @@ func _check_window() -> Dictionary:
 		return _fail("no licence card to draw", {"card": card})
 	var shown := card.duplicate(true)
 	shown["from_name"] = "Selftest"
+	var lic: Array = shown.get("licences", []) if shown.get("licences") is Array else []
+	if not lic.any(func(r: Variant) -> bool: return r is Dictionary and String((r as Dictionary).get("kind", "")) == "certificate"):
+		lic.append({"id": "lssmd", "kind": "certificate", "level": 0, "title": "LSSMD certificate", "state": "valid"})   # M29
+	shown["licences"] = lic
 	view.call(&"_lic_open", shown, "Selftest")
 	var opened := await _wait(func() -> bool: return _is_open())
 	await get_tree().process_frame
@@ -187,17 +199,21 @@ func _check_window() -> Dictionary:
 		problems.append("no 'Shown to you by Selftest' line")
 	if not texts.has(ISSUER):
 		problems.append("issuer %s not on the card" % ISSUER)
-	for row: Variant in card.get("licences", []):
+	for row: Variant in lic:
 		if row is Dictionary:
 			if not texts.has(String(row.get("title", ""))):
 				problems.append("%s not on the card" % row.get("title", ""))
+			if String(row.get("kind", "")) == "certificate":   # M29
+				if not texts.has("CERTIFICATE") or texts.has("LEVEL 0"):
+					problems.append("the certificate row has no CERTIFICATE caption, or a LEVEL")
+				continue
 			if not texts.has("LEVEL %d" % int(row.get("level", 0))):
 				problems.append("LEVEL %d not on the card" % int(row.get("level", 0)))
 	if buttons.has("SHOW"):
 		problems.append("a SHOW button on a card shown to us")
 	if not problems.is_empty():
 		return _fail("; ".join(PackedStringArray(problems)), data)
-	return _pass("drawn: %d licence row(s), issuer, no SHOW" % (card.get("licences", []) as Array).size(), data)
+	return _pass("drawn: %d licence row(s) with a certificate, issuer, no SHOW" % lic.size(), data)
 
 
 # ------------------------------------------------------------------ helpers

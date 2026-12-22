@@ -1,6 +1,6 @@
 ## HOOD RP (hood_rp mod.json, store_computer.gd activate_local): the computer or till in a shop a player runs opens the phone
 ## on that shop (views/businesses.gd open_shop), not the game's store manager, which works for one crew with a family
-## bank. While `business_computer` is on it runs Ledgerline 2000 instead (parts/computer_screen.gd open_shop). All rights reserved, by
+## bank. While `business_computer` is on it runs Ledgerline 2000 instead (parts/computer_screen.gd open_shop). MIT, by
 ## Rekington.
 var __rpbm = Engine.get_meta(&"hood_rp_net") if Engine.has_meta(&"hood_rp_net") else null
 if __rpbm != null and is_instance_valid(__rpbm) and __rpbm.active:

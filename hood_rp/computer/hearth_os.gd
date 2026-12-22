@@ -2,14 +2,15 @@ extends VBoxContainer
 ## J56: the programs of Hearth 98, the home computer (views/computer_os.gd PROGRAMS): Lease (time left, rent, doors, who
 ## has access, renew), Storage (what is in the home's boxes), Production (what its printers and miners make, only to look
 ## at) and Bills (the same bills as the Economy app, paid the same way). It shows what hood_rp_server
-## modules/home_computer.gd sent. Copyright (c) 2026 Rekington. See docs/home_computer.md.
+## modules/home_computer.gd sent. MIT License, Copyright (c) 2026 Rekington. See docs/home_computer.md.
 ##
 ## Paying and renewing need two presses, as on the phone, and go out as the phone's own messages (computer_os.gd pay()).
 
+const NO_MACHINES := "No machines. Only you work here"
 const CONFIRM_SECONDS := 4.0   # "Pay $80?" waits this long for the second press
 const AFTER_PAY := 1.0         # the module that took the money has answered by then: fresh numbers
 const COLUMNS := {
-	"lease": [{"title": "Lease", "wide": 1.0}, {"title": "", "wide": 2.4}],
+	"lease": [{"title": "Lease", "wide": 1.0, "fixed": true}, {"title": "", "wide": 2.4}],
 	"boxes": [{"title": "Storage", "wide": 1.5}, {"title": "Inside", "wide": 1.0, "right": true}],
 	"things": [{"title": "Thing", "wide": 1.8}, {"title": "Count", "wide": 0.8, "right": true}],
 	"production": [{"title": "Machine", "wide": 1.5}, {"title": "Running", "wide": 0.9},
@@ -35,6 +36,8 @@ var _box := ""                # the picked box's id
 var _bills: Array = []
 var _bill := ""               # the picked bill's key
 var _detail: Label
+var _frame: Control
+var _graph: Control
 
 
 func setup(os, page_id: String) -> void:
@@ -49,7 +52,7 @@ func setup(os, page_id: String) -> void:
 		"bills":
 			_build_bills()
 		"production":
-			_table = _new_table("Table", "production", false, "No machines in this home")
+			_table = _new_table("Table", "production", false, NO_MACHINES)
 			add_child(_table)
 		_:
 			_table = _new_table("Table", "lease", false, "No lease here")
@@ -65,6 +68,8 @@ func fill_toolbar(box: HBoxContainer) -> void:
 	_hint.name = "Hint"
 	_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	box.add_child(_hint)
+	if page == "bills" and _os.net.feature_on("statistics"):
+		box.add_child(_os.tabs([["list", "Bills"], ["graph", "Spending"]], "list", _turn_to))
 
 
 func refresh(state: Dictionary) -> void:
@@ -83,6 +88,9 @@ func refresh(state: Dictionary) -> void:
 func status_text() -> String:
 	match page:
 		"storage":
+			var all: Variant = _hearth().get("total")
+			if all is Dictionary:
+				return "Storage places: %d. Slots in use: %d of %d" % [int(all["places"]), int(all["used"]), int(all["slots"])]
 			return "Storage places: %d" % _boxes().size()
 		"bills":
 			var total := int(_bill_state().get("total", 0))
@@ -90,7 +98,7 @@ func status_text() -> String:
 		"production":
 			var rows: Array = _state.get("rows", [])
 			var running := rows.filter(func(row: Dictionary) -> bool: return String(row["status"]) == "run").size()
-			return "%d of %d running" % [running, rows.size()]
+			return "%d of %d running" % [running, rows.size()] + _press.unread_text(_state)
 	return String(_lease().get("name", ""))
 
 
@@ -188,7 +196,8 @@ func _refresh_lease() -> void:
 		rows.append(["Time left", String(lease["left_text"])])
 		rows.append(["Rent", "%s a day" % _money(int(lease["price"]))])
 		rows.append(["Doors", doors_text(bool(lease["locked"]), bool(lease.get("open", false)))])
-		rows.append(["Leased by", String(lease["holder"])])
+		if String(lease["holder"]) != "":   # a stranger is not told
+			rows.append(["Leased by", String(lease["holder"])])
 		var people: Array = lease.get("people", [])
 		for i: int in people.size():
 			rows.append(["Who has access" if i == 0 else "", String(people[i])])
@@ -215,7 +224,7 @@ func _build_storage() -> void:
 	line.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	line.add_theme_constant_override(&"separation", 12)
 	add_child(line)
-	_table = _new_table("Boxes", "boxes", true, "No storage in this home")
+	_table = _new_table("Boxes", "boxes", true, "No storage. Travel light")
 	_things = _new_table("Things", "things", false, "")
 	line.add_child(_table)
 	line.add_child(_things)
@@ -225,7 +234,9 @@ func _build_storage() -> void:
 
 
 func _boxes() -> Array:
-	return _hearth().get("boxes", []) if _hearth().get("boxes") is Array else []
+	var boxes: Array = _hearth().get("boxes", []) if _hearth().get("boxes") is Array else []
+	var all: Variant = _hearth().get("total")   # everything in the home, first in the list
+	return [all] + boxes if all is Dictionary and not boxes.is_empty() else boxes
 
 
 func _refresh_storage() -> void:
@@ -261,7 +272,7 @@ func _fill_things() -> void:
 			rows.append([String(thing["name"]), _money(int(thing["count"])) if bool(thing["cash"]) else str(int(thing["count"]))])
 		if int(box["more"]) > 0:
 			rows.append(["and more", str(int(box["more"]))])
-		empty = "Nobody opened it yet" if bool(box["fresh"]) else "Nothing in it"
+		empty = "Nobody opened it yet" if bool(box["fresh"]) else "Nothing in it but air"
 	(_things.get_node(^"Empty") as Label).text = empty
 	_things.set_rows(rows)
 
@@ -301,6 +312,7 @@ func _refresh_production() -> void:
 		var what := "%s %s" % [String(sum["size"]).capitalize(), String(sum["kind"])]
 		rows.append([what + (", " + tag if miner else ""), "%d of %d" % [int(sum["running"]), int(sum["count"])],
 			_made(float(sum["tray"]), miner, tag), _made(float(sum["per_hour"]), miner, tag)])
+	(_table.get_node(^"Empty") as Label).text = _press.empty_text(_state, NO_MACHINES)
 	_table.set_rows(rows)
 	if _hint != null:
 		_hint.text = "Change it on PressRoom or NodeOS"
@@ -315,7 +327,7 @@ func _made(amount: float, miner: bool, tag: String) -> String:
 # ------------------------------------------------------------------ Bills
 
 func _build_bills() -> void:
-	_table = _new_table("Table", "bills", true, "Nothing to pay")
+	_table = _new_table("Table", "bills", true, "Nothing to pay. Frame this moment")
 	add_child(_table)
 	_table.picked.connect(func(index: int) -> void:
 		_bill = _bill_key(_bills[index])
@@ -325,7 +337,20 @@ func _build_bills() -> void:
 	_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_detail.custom_minimum_size = Vector2(0, 64)
 	_detail.max_lines_visible = 3
-	add_child(_detail)
+	_frame = _os.group("The picked bill")
+	_frame.add_child(_detail)
+	add_child(_frame)
+
+
+## Spending: the phone's own graph of it, larger (views/phone_chart.gd asks the server and knows when to).
+func _turn_to(tab: String) -> void:
+	if tab == "graph" and _graph == null:
+		_graph = _os.graph("stat:money_spent", {"title": "Money spent", "unit": "money", "neutral": true, "height": 170})
+		add_child(_graph)
+	if _graph != null:
+		_graph.visible = tab == "graph"
+	_table.visible = tab != "graph"
+	_frame.visible = tab != "graph"
 
 
 func _bill_state() -> Dictionary:

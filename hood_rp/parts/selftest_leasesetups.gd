@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for lease setups (J71) and rigs back to the vault at 80/20 (J28): server modules/lease_setups.gd and
-## vault.gd, the Leases app (views/lease_window.gd). Run by parts/selftest.gd. Copyright (c) 2026
+## vault.gd, the Leases app (views/lease_window.gd). Run by parts/selftest.gd. MIT License, Copyright (c) 2026
 ## Rekington. Same shape as parts/selftest_cases.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
@@ -11,7 +11,11 @@ extends Node
 ##                         nothing), setup_settings_only (no contents in a saved state), setup_mounts (a rack's
 ##                         printers and miners, no tray), setup_miner_any_coin, setup_plan_missing (only what the
 ##                         vaults hold is placed, the rest is listed), setup_xform_round_trip (a tilt on all three
-##                         axes comes back exactly).
+##                         axes comes back exactly), and setup_crash_*: a crash between our save and the world save,
+##                         simulated in a scratch folder (data/pocket_moves.gd run_setup_selftest). Of
+##                         data/left_pieces.gd: setup_pieces_found (low, tall, wall, ceiling and door pieces in every
+##                         flat, garage and The Crib are found in that home alone), setup_pieces_packed (each goes into a
+##                         vault once, none stays, and a crash gives them back), setup_sweep_owner.
 ##   leasesetup_refused    SAVE SETUP on a place we do not lease is refused (lease_setup_result ok false); skipped if
 ##                         every listing is ours or the feature is off.
 ##   leasesetup_view       the Leases app has the setup part (views/lease_window.gd _fill_setup, _setup_op).
@@ -23,7 +27,10 @@ const SELFTEST_ARG := "--hood-rp-selftest="
 const FEATURE := "lease_setups"
 const WAIT := 6.0
 const ENGINE_CHECKS := ["rig_payout_80_20", "setup_settings_only", "setup_mounts", "setup_miner_any_coin",
-	"setup_plan_missing", "setup_xform_round_trip"]
+	"setup_plan_missing", "setup_xform_round_trip", "setup_crash_load", "setup_crash_lease_end", "setup_crash_many",
+	"setup_crash_compact", "setup_crash_bag", "setup_link_types", "setup_sweep_owner", "setup_pieces_found", "setup_pieces_packed"]
+## Server files these cover besides lease_setups.gd, for tools/tester/pick_checks.py.
+const COVERS := ["left_pieces.gd", "flat_to_ceiling.gd", "leases.gd", "vault.gd", "pocket_moves.gd"]
 
 var hood
 var net: Node
@@ -121,7 +128,22 @@ func _check_view() -> Dictionary:
 		return _fail("views/lease_window.gd is not loaded")
 	if not view.has_method(&"_fill_setup") or not view.has_method(&"_setup_op"):
 		return _fail("views/lease_window.gd has no setup part")
-	return _pass("the Leases app has SAVE SETUP and LOAD SETUP")
+	var was := [view._pid, view._setup_pid, view._setup]
+	view._pid = "selftest"
+	view._setup_pid = "selftest"
+	view._setup = {"saved": true, "items": 3, "types": [{"id": "power", "n": 5, "open": 2}, {"id": "network", "n": 8, "open": 0}]}
+	var said := PackedStringArray()
+	for made: Control in view._fill_setup():
+		for label: Node in [made] + made.find_children("*", "Label", true, false):
+			if label is Label:
+				said.append((label as Label).text)
+		made.free()
+	view._pid = was[0]
+	view._setup_pid = was[1]
+	view._setup = was[2]
+	if not said.has("Power wires") or not said.has("5, 2 to put in") or not said.has("Network cables") or not said.has("8") or said.has("Water pipes"):
+		return _fail("the kinds of links are told as %s" % ", ".join(said))
+	return _pass("the Leases app has SAVE SETUP and LOAD SETUP, and tells the kinds of links apart")
 
 
 func _wait(done: Callable) -> bool:

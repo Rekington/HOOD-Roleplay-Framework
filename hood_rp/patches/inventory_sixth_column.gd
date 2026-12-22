@@ -1,4 +1,4 @@
-## By Rekington. All rights reserved (private test build, see LICENSE).
+## MIT, by Rekington.
 ## HOOD RP sixth column (J82, docs/inventory_columns.md): the pockets sheet gets one more column at the game's own slot
 ## size and spacing. Before the game sizes its sheet (_setup_world_sheet, right after this): the bag grid goes to
 ## HOTBAR_SIZE columns (the hotbar row is an HBox and takes the sixth slot by itself), the sheet texture grows by one

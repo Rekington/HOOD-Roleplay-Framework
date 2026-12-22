@@ -1,6 +1,6 @@
 extends Node
 ## Kidnapping and escorts, client side (docs/kidnap.md; server: hood_rp_server modules/kidnap.gd, which decides
-## everything). Copyright (c) 2026 Rekington. All rights reserved (private test build, see LICENSE). Shows and asks.
+## everything). Copyright (c) 2026 Rekington. MIT licence. Shows and asks.
 ##
 ## - Z radial (views/interact.gd add()), aimed at a player: GRAB sends kidnap {op: "grab", target}. While you hold
 ##   someone the entry reads RELEASE (the same request lets go), and HUMAN SHIELD / SHIELD OFF (op "shield") and
@@ -45,6 +45,7 @@ const FROZEN := [&"move_forward", &"move_back", &"move_left", &"move_right", &"j
 	&"hotbar_6", &"use_item", &"alt_use_item", &"skate_flip", &"ping", &"hotbar_next", &"hotbar_prev",
 	&"car_radio_next", &"car_radio_prev", &"drive_gas", &"drive_brake",
 	&"hood_rp_quick", &"hood_rp_lean_left", &"hood_rp_lean_right", &"hood_rp_id_card", &"hood_rp_door_lock", &"hood_rp_case_open",
+	&"hood_rp_case_send",
 	&"hood_rp_phone_search"]
 ## A captor walks.
 const CAPTOR_WALK := [&"sprint", &"jump", &"crouch", &"drag_body", &"skate_flip", &"toggle_build"]

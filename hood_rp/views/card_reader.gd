@@ -1,5 +1,5 @@
 extends Node
-## Chip and pin on the client (J22 follow-up). By Rekington. All rights reserved (private test build, see LICENSE). Server: hood_rp_server/modules/card_reader.gd
+## Chip and pin on the client (J22 follow-up). MIT, by Rekington. Server: hood_rp_server/modules/card_reader.gd
 ## (message shapes there). Design: docs/cases.md "Chip and pin". Shows and asks only: the server checks the reach,
 ## the facing, the PIN and the money.
 ##

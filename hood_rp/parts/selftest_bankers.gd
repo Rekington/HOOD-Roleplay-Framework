@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the bankers' talk (I3: hood_rp_server modules/banker_talk.gd, data/banker_lines.gd; client
-## views/banker.gd), run by parts/selftest.gd. Copyright (c) 2026 Rekington. Same shape as
+## views/banker.gd), run by parts/selftest.gd. MIT License, Copyright (c) 2026 Rekington. Same shape as
 ## parts/selftest_atm.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
@@ -47,20 +47,21 @@ const SELFTEST_ARG := "--hood-rp-selftest="
 ## check) brings us back there, so the tester never stays saved downstairs (no phone service, already "downstairs")
 ## and the next run starts up top.
 var _before_vault := Vector3.INF
-## J22: rpb_case (STORE A CASE) after the vault, shown always (with cargo_cases off it says so).
-const BANK_ROOT := ["rpb_withdraw", "rpb_deposit", "rpb_vault", "rpb_case", "rpb_licences", "rpb_shares", "rpb_phones", "rpb_cards",
-	"leave"]
-const LUCKY_ROOT := ["rpl_stash_info", "rpl_show_vault", "rpl_crypto", "rpl_investments", "rpl_plates", "rpl_blueprints", "leave"]
+## J22: rpb_case (STORE A CASE) in the vault's group, shown always (with cargo_cases off it says so). The client folds
+## them into groups (docs/talk_menu.md).
+const BANK_ROOT := ["rpb_withdraw", "rpb_deposit", "rpb_vault_open", "rpb_case", "rpb_vault", "rpb_shares", "rpb_licences",
+	"rpb_cards", "rpb_phones", "leave"]
+const LUCKY_ROOT := ["rpl_show_vault", "rpl_crypto", "rpl_investments", "rpl_plates", "rpl_blueprints", "rpl_stash_info", "leave"]
 ## J62 command words: the first buttons' labels, in order (Leave is the game's own).
-const BANK_LABELS := ["WITHDRAW", "DEPOSIT", "VAULT INFORMATION", "STORE A CASE", "LICENCES", "STOCKS AND SHARES", "PHONE SERVICES",
-	"BANK CARD", "Leave"]
-const LUCKY_LABELS := ["INFO: STASH", "OPEN THE STASH", "CRYPTO", "INVESTMENTS", "FAKE PLATES", "BLUEPRINTS", "Leave"]
+const BANK_LABELS := ["WITHDRAW", "DEPOSIT", "OPEN MY VAULT", "STORE A CASE", "VAULT INFORMATION", "STOCKS AND SHARES", "LICENCES",
+	"BANK CARD", "PHONE SERVICES", "Leave"]
+const LUCKY_LABELS := ["OPEN THE STASH", "CRYPTO", "INVESTMENTS", "FAKE PLATES", "BLUEPRINTS", "INFO: STASH", "Leave"]
 ## Words that send the player to the phone instead of the banker doing it (J62: never in a line or a label).
 const PHONE_WORDS := ["on your phone", "open the app", "app on your"]
 ## hood_rp_server data/banker_lines.gd ILLEGAL_WORDS: never in a bank line.
 const ILLEGAL_WORDS := ["stash", "crypto", "coin", "kastel", "gang", "illegal", "lucky", "downstairs", "bet "]
-const BANK_ACTIONS := ["vault", "deposit", "withdraw", "shares", "licences", "phone_buy", "case_store", "card_pin", "loan"]
-const LUCKY_ACTIONS := ["stash", "kastel_crypto", "kastel_stocks", "wallets", "fake_plate", "blueprints", "usb_look", "usb_sell"]
+const BANK_ACTIONS := ["vault", "deposit", "withdraw", "shares", "licences", "phone_buy", "case_store", "card_pin", "loan", "wallets", "number"]
+const LUCKY_ACTIONS := ["stash", "kastel_crypto", "kastel_stocks", "wallets", "fake_plate", "blueprints", "tunnel_card", "usb_look", "usb_sell", "number"]
 ## J64: the cashier's coin talk: option id, the coin's name, and what a line must never say.
 const COIN_ASKS := {"rpl_ask_kastelkoin": "KastelKoin", "rpl_ask_harbourium": "Harbourium", "rpl_ask_chromecoin": "ChromeCoin"}
 const CERTAIN_WORDS := ["guarantee", "sure thing", "can't lose", "cannot lose", "for certain", "definitely will"]
@@ -140,8 +141,10 @@ func _check_options() -> Dictionary:
 		want_lucky.erase("rpl_investments")
 		want_lucky.erase("rpl_plates")
 		want_lucky.erase("rpl_blueprints")
+	elif net.feature_on("web_hidden"):
+		want_lucky.insert(want_lucky.find("rpl_stash_info"), "rpl_tunnel")
 	var problems: Array[String] = []
-	var want_bank := _with_loan(BANK_ROOT, "rpb_loan")
+	var want_bank := _with_more(BANK_ROOT, "rpb_loan", "rpb_wallets", bank)
 	if _root_ids(bank) != want_bank:
 		problems.append("bank buttons %s, expected %s" % [_root_ids(bank), want_bank])
 	if _root_ids(lucky) != want_lucky:
@@ -158,11 +161,13 @@ func _check_options() -> Dictionary:
 		want_lucky.size()], data)
 
 
-## J52: BANK LOAN stands after STOCKS AND SHARES while `credit` is on.
-func _with_loan(root: Array, loan: String) -> Array:
+## J52: BANK LOAN stands after STOCKS AND SHARES while `credit` is on; MY WALLETS after OPEN MY VAULT for who has one.
+func _with_more(root: Array, loan: String, wallets: String, bank: Dictionary) -> Array:
 	var out := root.duplicate()
 	if net.feature_on("credit"):
 		out.insert(6, loan)
+	if (bank.get("nodes", {}) as Dictionary).has("rpb_wallets"):
+		out.insert(3, wallets)
 	return out
 
 
@@ -214,9 +219,11 @@ func _check_command_words() -> Dictionary:
 		want_lucky.erase("INVESTMENTS")
 		want_lucky.erase("FAKE PLATES")
 		want_lucky.erase("BLUEPRINTS")
+	elif net.feature_on("web_hidden"):
+		want_lucky.insert(want_lucky.find("INFO: STASH"), "TUNNEL CARD")
 	var data := {"bank": _root_labels(bank), "lucky14": _root_labels(lucky)}
 	var problems: Array[String] = []
-	var want_bank := _with_loan(BANK_LABELS, "BANK LOAN")
+	var want_bank := _with_more(BANK_LABELS, "BANK LOAN", "MY WALLETS", bank)
 	if _root_labels(bank) != want_bank:
 		problems.append("bank buttons read %s, expected %s" % [_root_labels(bank), want_bank])
 	if _root_labels(lucky) != want_lucky:
@@ -459,7 +466,7 @@ func _try(kind: String, option: String) -> Dictionary:
 func _root_labels(t: Dictionary) -> Array:
 	var out: Array = []
 	for b: Variant in t.get("root", []):
-		if b is Dictionary:
+		if b is Dictionary and not String((b as Dictionary).get("id", "")).ends_with("_number"):
 			out.append(String((b as Dictionary).get("label", "")))
 	return out
 
@@ -467,7 +474,7 @@ func _root_labels(t: Dictionary) -> Array:
 func _root_ids(t: Dictionary) -> Array:
 	var out: Array = []
 	for b: Variant in t.get("root", []):
-		if b is Dictionary:
+		if b is Dictionary and not String((b as Dictionary).get("id", "")).ends_with("_number"):   # only until the phone has it
 			out.append(String((b as Dictionary).get("id", "")))
 	return out
 

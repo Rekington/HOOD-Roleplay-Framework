@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for car sales and auctions (J54; server modules/car_sales.gd and auctions.gd, views/car_sales.gd and
-## auctions.gd, docs/car_sales.md and docs/auctions.md), run by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE).
+## auctions.gd, docs/car_sales.md and docs/auctions.md), run by parts/selftest.gd. MIT, by Rekington.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
 ## Nothing is sold, bid or paid: the rules run on scratch books, the windows on made-up answers.

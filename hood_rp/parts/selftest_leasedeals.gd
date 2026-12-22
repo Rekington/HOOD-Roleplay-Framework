@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for longer leases (J31: server modules/leases.gd DEALS, views/lease_window.gd), run by parts/selftest.gd.
-## Copyright (c) 2026 Rekington. Docs: docs/leases.md.
+## MIT License, Copyright (c) 2026 Rekington. Docs: docs/leases.md.
 ##
 ## Inert for players: it works only when the game was started with --hood-rp-selftest, and only answers run_check().
 ##
@@ -14,7 +14,7 @@ extends Node
 ##                       parts/selftest_phone_places.gd, so nothing reaches the server.
 
 const CHECKS := ["leasedeal_engine", "leasedeal_refused", "leasedeal_view"]
-const SERVER_CHECKS := ["deals_prices", "deals_rounded", "deals_off", "deals_days", "deals_no_gain", "deals_one_day"]
+const SERVER_CHECKS := ["flats_to_the_ceiling", "deals_prices", "deals_rounded", "deals_off", "deals_days", "deals_no_gain", "deals_one_day"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const FEATURE := "lease_deals"
 const LEASES := "hood_rp_leases"

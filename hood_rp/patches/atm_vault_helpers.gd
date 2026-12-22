@@ -1,6 +1,6 @@
 
 
-## HOOD RP (hood_rp mod.json, parts/atm.gd, docs/vault_bank.md "ATMs"). Copyright (c) 2026 Rekington.
+## HOOD RP (hood_rp mod.json, parts/atm.gd, docs/vault_bank.md "ATMs"). MIT License, Copyright (c) 2026 Rekington.
 ## On an RP server the ATM screen shows and moves this player's own vault cash, as the server holds it, instead of
 ## the shared family bank. Off an RP server every helper gives the game's own value, so the screen is the game's.
 ## The fallbacks go through call(): mod.json rewrites every literal call of the game's bank_balance and

@@ -204,6 +204,11 @@ const BUTTON := 18
 const TITLE := 24
 const ROW_H := 36
 const BUTTON_H := 44
+const ICON := 26              # the glyph of a row, and beside a screen's name
+const ICON_BIG := 36          # the glyphs of a board
+const CELL_GAP := 4           # between the things of a board
+const BAR_H := 4              # the thin progress bar under a row's lines
+const BAR_TRACK := Color(0.34, 0.34, 0.31)
 const INK_META := &"hood_rp_inks"
 const HINT_GROUP := &"hood_rp_back_hint"
 
@@ -289,14 +294,35 @@ static func header(title_text: String) -> Control:
 	return box
 
 
-## A long name steps down to 20 and then wraps.
-static func set_header(box: Control, title_text: String) -> void:
+## A long name steps down to 20 and then wraps. With `glyph_id` the thing's glyph stands right before its name.
+static func set_header(box: Control, title_text: String, glyph_id := &"", ink := Color(0.92, 0.92, 0.86)) -> void:
 	var l := box.get_node_or_null(^"Pad/Title") as Label
-	if l == null or l.text == title_text:
+	var mark := "%s|%s" % [glyph_id, ink.to_html()] if glyph_id != &"" else ""
+	if l == null or (l.text == title_text and String(l.get_meta(&"mark", "")) == mark):
 		return
 	l.text = title_text
-	var size := TITLE if text_width(title_text, TITLE) <= SCREEN_W - MARGIN * 2.0 else 20
+	l.set_meta(&"mark", mark)
+	var side := MARGIN + (ICON + GAP if mark != "" else 0)   # on both sides, so the name stays in the middle
+	var pad := l.get_parent() as MarginContainer
+	for margin: String in ["margin_left", "margin_right"]:
+		pad.add_theme_constant_override(margin, side)
+	var room := SCREEN_W - side * 2.0
+	var size := TITLE if text_width(title_text, TITLE) <= room else 20
 	l.add_theme_font_size_override("font_size", size)
+	var old := l.get_node_or_null(^"Glyph")
+	if old != null:
+		l.remove_child(old)
+		old.queue_free()
+	if mark == "":
+		return
+	var g := icon(glyph_id, ICON, ink)
+	l.add_child(g)
+	var half := minf(text_width(title_text, size), room) * 0.5
+	g.set_anchors_preset(Control.PRESET_CENTER)
+	g.offset_left = -half - GAP - ICON
+	g.offset_right = -half - GAP
+	g.offset_top = -ICON * 0.5
+	g.offset_bottom = ICON * 0.5
 
 
 ## The kit's button look: black with a 2 px border, white under the pointer. `selected` has a 3 px border.
@@ -352,6 +378,47 @@ static func _ink(btn: Button, hot: bool) -> void:
 		if not l.has_meta(INK_META):
 			l.set_meta(INK_META, (l as Label).get_theme_color(&"font_color"))
 		(l as Label).add_theme_color_override("font_color", Color.BLACK if hot else l.get_meta(INK_META))
+	for g: Node in btn.find_children("Glyph", "Control", true, false):   # icon()
+		if g.has_meta(INK_META):
+			g.set(&"ink", Color.BLACK if hot else g.get_meta(INK_META))
+			(g as Control).queue_redraw()
+	for fill: Node in btn.find_children("BarFill", "ColorRect", true, false):   # bar()
+		(fill as ColorRect).color = Color.BLACK if hot else fill.get_meta(INK_META)
+
+
+## One of the game's own glyphs (ui/hub_tile.gd GLYPHS), in a colour. Its node is named Glyph. In a button it turns
+## black with the text.
+static func icon(glyph_id: StringName, side: int, ink: Color) -> Control:
+	var g = PhoneWindow.GlyphIcon.new()   # an inner class of phone_window.gd
+	g.name = "Glyph"
+	g.glyph = glyph_id
+	g.ink = ink
+	g.set_meta(INK_META, ink)
+	g.custom_minimum_size = Vector2(side, side)
+	g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	g.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return g
+
+
+## A thin progress bar: how much of the way is done, 0 to 1.
+static func bar(share: float, colour: Color) -> Control:
+	var track := ColorRect.new()
+	track.name = "Bar"
+	track.color = BAR_TRACK
+	track.custom_minimum_size = Vector2(0, BAR_H)
+	track.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var fill := ColorRect.new()
+	fill.name = "BarFill"
+	fill.color = colour
+	fill.set_meta(INK_META, colour)
+	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	track.add_child(fill)
+	fill.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fill.anchor_right = clampf(share, 0.0, 1.0)
+	fill.offset_right = 0.0
+	return track
 
 
 ## Put `inner` into the button and give it the button's room. It hangs on the button's four sides, so it also shrinks
@@ -457,6 +524,63 @@ static func grid(entries: Array, opts := {}) -> GridContainer:
 	return g
 
 
+## How a board's things stand: {columns, cell (the width of one)}. All side by side, or three, two or one a line when a
+## text is too long.
+static func board_plan(cells: Array, width: float) -> Dictionary:
+	var columns := maxi(cells.size(), 1)
+	var cell := width
+	while true:
+		cell = floorf((width - float(CELL_GAP * (columns - 1))) / float(columns))
+		var fits := true
+		for c: Dictionary in cells:
+			fits = fits and text_width(String(c.get("text", "")), TEXT) <= cell
+		if columns == 1 or fits:
+			break
+		columns = 3 if columns > 3 else columns - 1
+	return {"columns": columns, "cell": cell}
+
+
+## One full width button over a set of things: its name, and under it every thing as a big glyph over its short text, in
+## even columns. cells: [{id, glyph, text, colour}]. Two boards under each other with as many things line up. The things
+## are named after their id, under the node Cells.
+static func board(title_text: String, cells: Array, on_press: Callable) -> Button:
+	var inner := CONTENT_W - PAD_X * 2.0
+	var p := board_plan(cells, inner)
+	var btn := bare(on_press)
+	var words := VBoxContainer.new()
+	words.alignment = BoxContainer.ALIGNMENT_CENTER
+	words.add_theme_constant_override("separation", CELL_GAP)
+	var title := label(title_text, BUTTON, PhoneWindow.FG, true)
+	title.name = "Title"
+	words.add_child(title)
+	var g := GridContainer.new()
+	g.name = "Cells"
+	g.columns = int(p["columns"])
+	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	g.add_theme_constant_override("h_separation", CELL_GAP)
+	g.add_theme_constant_override("v_separation", GAP)
+	words.add_child(g)
+	for c: Dictionary in cells:
+		var box := VBoxContainer.new()
+		box.name = String(c.get("id", "Cell")).validate_node_name()
+		box.custom_minimum_size = Vector2(float(p["cell"]), 0)
+		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_theme_constant_override("separation", 2)
+		box.add_child(icon(StringName(String(c.get("glyph", ""))), ICON_BIG, c.get("colour", PhoneWindow.FG)))
+		var l := number_label(String(c.get("text", "")), TEXT, c.get("colour", PhoneWindow.FG))
+		l.add_theme_constant_override("line_spacing", 0)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(l)
+		g.add_child(box)
+	var lines := ceili(float(cells.size()) / float(p["columns"]))
+	btn.custom_minimum_size = Vector2(0, text_height(title_text, BUTTON, inner) + CELL_GAP + PAD_Y * 2.0
+		+ lines * (ICON_BIG + 2.0 + ceilf(font().get_height(TEXT))) + maxi(lines - 1, 0) * GAP)
+	hold(btn, words)
+	return btn
+
+
 ## One full width button. It gets taller when its text needs two lines.
 static func action(text: String, on_press: Callable, colour := Color(0.92, 0.92, 0.86), selected := false) -> Button:
 	var btn := bare(on_press, selected)
@@ -470,11 +594,14 @@ static func action(text: String, on_press: Callable, colour := Color(0.92, 0.92,
 
 ## One tight row: what it is on the left, its number or state on the right. With on_press it is a button with a border;
 ## without it is plain text. A long title wraps and the row grows; a long value goes under the title. `detail` is an
-## optional line under both: only for something the player needs (a time, a place), never filler.
+## optional line under both: only for something the player needs (a time, a place), never filler. extra: glyph (one of the
+## game's, on the left, with its colour `ink`) and bar (0 to 1: a thin progress bar under the lines).
 static func row(title_text: String, value := "", colour := Color(0.92, 0.92, 0.86), on_press := Callable(),
-		detail := "") -> Control:
+		detail := "", extra := {}) -> Control:
 	var pressable := on_press.is_valid()
-	var inner := CONTENT_W - (PAD_X * 2.0 if pressable else 0.0)
+	var glyph_id := StringName(String(extra.get("glyph", "")))
+	var ink: Color = extra.get("ink", PhoneWindow.FG)
+	var inner := CONTENT_W - (PAD_X * 2.0 if pressable else 0.0) - (float(ICON + GAP) if glyph_id != &"" else 0.0)
 	var high := ceilf(font().get_height(TEXT))
 	var title := label(title_text, TEXT, PhoneWindow.FG)
 	title.name = "Title"
@@ -512,12 +639,28 @@ static func row(title_text: String, value := "", colour := Color(0.92, 0.92, 0.8
 		var d := label(detail, TEXT, PhoneWindow.DIM)
 		d.name = "Detail"
 		words.add_child(d)
+	if extra.has("bar"):
+		var pad := MarginContainer.new()
+		pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pad.add_theme_constant_override("margin_top", BAR_H)
+		pad.add_child(bar(float(extra["bar"]), ink))
+		words.add_child(pad)
+		height += BAR_H * 2.0
+	var body: Control = words
+	if glyph_id != &"":
+		body = HBoxContainer.new()
+		body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		body.add_theme_constant_override("separation", GAP)
+		body.add_child(icon(glyph_id, ICON, ink))
+		body.add_child(words)
+		height = maxf(height, ICON)
 	if not pressable:
-		words.custom_minimum_size = Vector2(0, maxf(height, high))
-		return words
+		body.custom_minimum_size = Vector2(0, maxf(height, high))
+		return body
 	var btn := bare(on_press)
 	btn.custom_minimum_size = Vector2(0, maxf(ROW_H, height + PAD_Y * 2.0))
-	hold(btn, words)
+	hold(btn, body)
 	return btn
 
 
@@ -536,6 +679,22 @@ static func head(text: String) -> Control:
 ## A line or two of plain text: an explanation, or what to do when a screen is empty.
 static func para(text: String, colour := Color(0.92, 0.92, 0.86), centred := false) -> Label:
 	return label(text, TEXT, colour, centred)
+
+
+## A question with a screen of its own: big ARE YOU SURE?, a few plain lines, then YES and NO side by side (nodes Yes and
+## No). The app puts what it is about in its header and lets Back do what on_no does. Nothing happens before YES is tapped.
+## words: {ask, yes, no}, already translated. offer: {text, press}: another way to get there, one row under the buttons.
+static func question(list: VBoxContainer, words: Dictionary, lines: Array, on_yes: Callable, on_no: Callable,
+		offer := {}) -> void:
+	var big := label(String(words["ask"]), TITLE, PhoneWindow.FG, true)
+	big.name = "Question"
+	list.add_child(big)
+	for line: String in lines:
+		list.add_child(para(line, PhoneWindow.FG, true))
+	list.add_child(grid([{"id": "Yes", "title": String(words["yes"]), "press": on_yes, "colour": Color(0.36, 0.86, 0.46)},
+		{"id": "No", "title": String(words["no"]), "press": on_no, "colour": Color(0.86, 0.33, 0.30)}], {"columns": 2}))
+	if not offer.is_empty():
+		list.add_child(row(String(offer["text"]), "", PhoneWindow.FG, offer["press"]))
 
 
 ## The period selector of a graph. on_pick(period). show_period(selector, period) says which one is on.

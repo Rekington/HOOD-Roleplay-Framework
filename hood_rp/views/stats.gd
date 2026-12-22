@@ -1,6 +1,6 @@
 extends Node
 ## Services app on the in-game phone (v0.2.104; it was the Statistics app and keeps its id `hood_rp_stats` and icon
-## slot, so the phone keeps nine icons). By Rekington. All rights reserved (private test build, see LICENSE). Design: docs/services.md and docs/phone_redesign.md section
+## slot, so the phone keeps nine icons). MIT, by Rekington. Design: docs/services.md and docs/phone_redesign.md section
 ## 3. Drawn with the phone kit (phone_row.gd, docs/phone_kit.md). It only asks and shows; the server decides everything.
 ##
 ## The first page, in order:
@@ -126,6 +126,8 @@ var _ask_left := 0.0
 var _svc_left := 0.0
 var _svc_asked_ms := -100000
 var _taxi_hooked := false
+var _via_settings := false           # Statistics or Achievements was opened from SETTINGS AND STATISTICS: Back goes there
+var _computing_hooked := false
 
 
 func setup(api, net_in: Node) -> void:
@@ -163,6 +165,9 @@ func setup(api, net_in: Node) -> void:
 		medical.connect(&"changed", _refresh)
 	_hook_police.call_deferred()
 	_add_to_search.call_deferred()
+	var prefs := _prefs()   # parts/phone_settings.gd (F12.1), loaded before the views
+	if prefs != null:
+		prefs.connect(&"changed", _refresh)
 
 
 func _exit_tree() -> void:
@@ -249,14 +254,19 @@ func _search_rows() -> Array:
 		rows.append(["services_report", "Report a problem", "police help call", "report"])
 	if _dispatch_on():
 		rows.append(["services_dispatch", "Call a dispatch", "police officer help", ""])
-	if net.feature_on("taxi") and _taxi() != null:
+	if net.feature_on("taxi") and _taxi() != null and _shown("services_taxi"):
 		rows.append(["services_taxi", "Call a taxi", "cab lift ride", "taxi"])
-	if net.feature_on("courier_hire"):
+	if net.feature_on("courier_hire") and _shown("services_couriers"):
 		rows.append(["services_couriers", "Hire a courier", "courier hires send a bag bank", "couriers"])
-	if net.feature_on("careers") and _careers_view() != null:
+	if _computing() != null and bool(_computing().call(&"live")):
+		rows.append(["services_computing", "Computing Services", "lssmd computer network printer tech help", "computing"])
+	if net.feature_on("careers") and _careers_view() != null and _shown("services_careers"):
 		rows.append(["services_careers", "Careers", "licence licences police", "careers"])
-	if _medical_on():
+	if _medical_on() and _shown("services_medical"):
 		rows.append(["services_medical", "Medical record", "doctor medic injury ems bill", "medical"])
+	if _settings_on():
+		rows.append(["services_settings", "Settings and statistics", "settings phone hide show stats", "settings"])
+		rows.append(["services_phone", "Your phone", "settings hide show parts apps", "settings/phone"])
 	if net.feature_on(FEATURE):
 		rows.append(["services_numbers", "Statistics", "stats numbers", "numbers"])
 		rows.append(["services_achievements", "Achievements", "earned locked", "achievements"])
@@ -304,6 +314,7 @@ func _build(page: VBoxContainer, ui) -> void:
 func _on_open(_page: Control, _phone) -> void:
 	_stop_typing()
 	_opened = true
+	_via_settings = false
 	_view = _pending
 	_from_other = _pending != ""
 	_pending = ""
@@ -329,6 +340,13 @@ func _on_back(_page: Control, phone) -> bool:
 			return true
 	if _view.begins_with("numbers/"):
 		_show("numbers")
+		return true
+	if _view.begins_with("settings/"):   # F12.1: one screen back
+		_show(_view.get_slice("/", 0) if _view.count("/") == 1 else "settings/phone")
+		return true
+	if _view in ["numbers", "achievements"] and _via_settings and _settings_on():
+		_via_settings = false
+		_show("settings")
 		return true
 	if _view == "medical/older":
 		_show("medical")
@@ -361,6 +379,9 @@ func _show(view: String) -> void:
 		"taxi":
 			if _taxi() != null:
 				_taxi().call(&"ask")
+		"computing":
+			if _computing() != null:
+				_computing().call(&"ask")
 		"medical":
 			if _medical_on():
 				_medical().call(&"open_mine")
@@ -383,6 +404,19 @@ func _taxi() -> Object:
 			if _view == "" or _view == "taxi":
 				_refresh())
 		_taxi_hooked = true
+	return v
+
+
+## views/computing.gd (F11.2, Computing Services and the LSSMD), or null. Its `changed` redraws this app.
+func _computing() -> Object:
+	var v: Variant = Engine.get_meta(&"hood_rp_computing") if Engine.has_meta(&"hood_rp_computing") else null
+	if not is_instance_valid(v) or not v is Object:
+		return null
+	if not _computing_hooked and (v as Object).has_signal(&"changed"):
+		(v as Object).connect(&"changed", func() -> void:
+			if _view == "" or _view == "computing":
+				_refresh())
+		_computing_hooked = true
 	return v
 
 
@@ -432,6 +466,8 @@ func _ask_services() -> void:
 		taxi.call(&"ask")   # the Taxi page (throttled there)
 	if net.feature_on("courier_hire"):
 		net.request("courier_hire", {"op": "state"})
+	if _computing() != null:
+		_computing().call(&"ask")
 
 
 func _on_stats(data: Variant) -> void:
@@ -489,11 +525,13 @@ func _refresh() -> void:
 
 ## What the page shows, as a number: it is drawn again only when this changes. Ages count in minutes, as they show.
 func _key() -> int:
-	var parts: Array = [net.active, _view, _typing(), net.shared("features", {})]
+	var parts: Array = [net.active, _view, _typing(), net.shared("features", {}), _prefs_key()]
 	match _view:
 		"":
 			parts.append_array([_calls_key(), _panic_wait() > 0, _dispatch_on(), _taxi_line(), _live_hires(), _earned(),
 				_achievements().size(), _medical_on()])
+			if _computing() != null:
+				parts.append_array([_computing().call(&"live"), _computing().call(&"chip")])
 		"taxi":
 			parts.append(String(_taxi().call(&"key")) if _taxi() != null else "")
 		"report":
@@ -504,8 +542,12 @@ func _key() -> int:
 					_medical().call(&"older_count")])
 		"couriers":
 			parts.append(_hires)
+		"computing":
+			parts.append(String(_computing().call(&"key")) if _computing() != null else "")
 		"call", "end":
 			parts.append_array([_calls_key(), _call_id, _reason])
+		"settings":
+			parts.append_array([_answer.get("achievements", []), _police_phone()])
 		_:
 			parts.append_array([_answer, _waiting, _locked_tab, _police_phone()])
 	return str(parts).hash()
@@ -557,14 +599,21 @@ func _fill(entry: Dictionary) -> void:
 			_fill_report(entry)
 		"couriers":
 			_fill_couriers(list)
+		"computing":
+			_fill_computing(entry["ui"], list)
 		"medical", "medical/older":
 			_fill_medical(list)
 		"call":
 			_fill_call(list)
 		"end":
 			_fill_end(entry)
+		"settings":
+			_fill_settings(list)
 		_:
-			_fill_stats(list)
+			if _view.begins_with("settings/"):
+				_fill_phone(list)
+			else:
+				_fill_stats(list)
 
 
 func _title() -> String:
@@ -577,6 +626,8 @@ func _title() -> String:
 			return "Police"
 		"couriers":
 			return "Courier"
+		"computing":
+			return "Computing"
 		"medical", "medical/older":
 			return "Medical record"
 		"call":
@@ -587,6 +638,12 @@ func _title() -> String:
 			return "Achievements"
 		"numbers":
 			return "Statistics"
+		"settings":
+			return "SETTINGS AND STATISTICS"
+		"settings/phone":
+			return "Your phone"
+	if _view.begins_with("settings/phone/"):
+		return _app_name(_view.trim_prefix("settings/phone/"))
 	for group: Array in GROUPS:
 		if _view == "numbers/" + String(group[0]):
 			return String(group[1])
@@ -622,13 +679,15 @@ func _fill_front(entry: Dictionary, list: VBoxContainer) -> void:
 		grid.name = "Summons"
 		list.add_child(grid)
 	var rows: Array = []   # [view, title, value]
-	if net.feature_on("careers") and _careers_view() != null:
+	if net.feature_on("careers") and _careers_view() != null and _shown("services_careers"):
 		rows.append(["careers", "Careers", ""])
-	if net.feature_on(FEATURE):
+	if _settings_on():
+		rows.append(["settings", "Settings and statistics", ""])   # F12.1: Statistics and Achievements are inside
+	elif net.feature_on(FEATURE):
 		var all := _achievements().size()
 		rows.append(["numbers", "Statistics", ""])
 		rows.append(["achievements", "Achievements", "%d/%d" % [_earned(), all] if all > 0 else ""])
-	if _medical_on():
+	if _medical_on() and _shown("services_medical"):
 		rows.append(["medical", "Medical record", ""])
 	if rows.is_empty():
 		return
@@ -661,15 +720,21 @@ func _fill_medical(list: VBoxContainer) -> void:
 ## way to summon (an electrician, a medic) has no button.
 func summons() -> Array:
 	var out: Array = []
-	if net.feature_on("taxi") and _taxi() != null:
+	if net.feature_on("taxi") and _taxi() != null and _shown("services_taxi"):
 		out.append({"id": "Taxi", "title": hood.t("Taxi"), "press": _show.bind("taxi")})
 	if _calls_on():
 		out.append({"id": "Police", "title": hood.t("Police"), "press": _show.bind("report")})
-	if net.feature_on("courier_hire"):
+	if net.feature_on("courier_hire") and (_shown("services_couriers") or _live_hires() > 0):
 		var entry := {"id": "Courier", "title": hood.t("Courier"), "press": _show.bind("couriers")}
 		if _live_hires() > 0:
 			entry["parts"] = [[hood.t("%d booked") % _live_hires(), YELLOW]]
 		out.append(entry)
+	if _computing() != null and bool(_computing().call(&"live")):
+		var computing := {"id": "Computing", "title": hood.t("Computing"), "press": _show.bind("computing")}
+		var chip: Array = _computing().call(&"chip")
+		if chip.size() == 2:
+			computing["parts"] = [chip]
+		out.append(computing)
 	return out
 
 
@@ -732,6 +797,17 @@ func _fill_taxi(ui, list: VBoxContainer) -> void:
 		_note(list, "Player taxis are switched off on this server.")
 		return
 	for node: Variant in taxi.call(&"rider_rows", ui):
+		if node is Control:
+			list.add_child(node)
+
+
+## The Computing page: views/computing.gd draws it (F11.2).
+func _fill_computing(ui, list: VBoxContainer) -> void:
+	var computing := _computing()
+	if computing == null or not bool(computing.call(&"live")):
+		_note(list, "Computing Services are switched off on this server.")
+		return
+	for node: Variant in computing.call(&"rows", ui):
 		if node is Control:
 			list.add_child(node)
 
@@ -931,6 +1007,11 @@ func _customer_rows() -> Array:
 	return rows.filter(func(c) -> bool: return c is Dictionary and String(c.get("role", "")) == "customer")
 
 
+func _send_key() -> String:
+	var view: Variant = Engine.get_meta(&"hood_rp_cases") if Engine.has_meta(&"hood_rp_cases") else null
+	return String((view as Object).call(&"send_key_text")) if is_instance_valid(view) else "U"
+
+
 func _live_hires() -> int:
 	return _customer_rows().filter(func(c: Dictionary) -> bool:
 		return String(c.get("state", "")) in ["posted", "active"]).size()
@@ -944,7 +1025,7 @@ func _fill_couriers(list: VBoxContainer) -> void:
 		_note(list, "Courier hires are off on this server.")
 		return
 	_note(list, "A courier takes your case to the bank. The fee is held until it arrives.")
-	_note(list, "To book one, set the case down, then pick Deliver under it in My cases.")
+	_note(list, "To book one, go to your case and press %s. The price comes up first." % _send_key())
 	if net.feature_on("cargo_cases") and Engine.has_meta(&"hood_rp_jobs"):
 		list.add_child(_Row.action(hood.t("My cases"), _open_my_cases))
 	list.add_child(_Row.head(hood.t("Your bookings")))
@@ -969,7 +1050,12 @@ func _withdraw(id: String) -> void:
 func _open_my_cases() -> void:
 	var jobs: Variant = Engine.get_meta(&"hood_rp_jobs") if Engine.has_meta(&"hood_rp_jobs") else null
 	if is_instance_valid(jobs) and (jobs as Object).has_method(&"open_page"):
-		(jobs as Object).call(&"open_page", "courier", "cases")
+		(jobs as Object).call(&"open_page", "courier", "cases", true, _back_to_couriers)
+
+
+## Back from My cases: this app again, on the page it was opened from.
+func _back_to_couriers() -> void:
+	_open_from(UIManager.find_window(&"phone"), "", "couriers", Callable())
 
 
 ## views/cases.gd state_words, so the Jobs app and this page say the same.
@@ -1179,7 +1265,10 @@ func _header(char_name: String, since: int) -> String:
 
 ## "7 Dec 2026" (UTC, as the server stores it).
 static func _date(unix: int) -> String:
-	var d := Time.get_date_dict_from_unix_time(unix)
+	var d: Dictionary = Time.get_date_dict_from_unix_time(unix)
+	var city: Variant = Engine.get_meta(&"hood_rp_city_date", null)   # ../city_date.gd, put there by parts/city_date.gd
+	if city != null and bool(city.on()):
+		d = city.unix_dict(unix, d)
 	var months := ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 	return "%d %s %d" % [int(d["day"]), months[clampi(int(d["month"]) - 1, 0, 11)], int(d["year"])]
 
@@ -1212,3 +1301,102 @@ static func _thousands(n: int) -> String:
 		out = "," + digits.right(3) + out
 		digits = digits.left(digits.length() - 3)
 	return ("-" if n < 0 else "") + digits + out
+
+
+# ------------------------------------------------------------------ settings and statistics (F12.1)
+
+## The apps whose parts a player can hide, in the order the page lists them: [app, name].
+const SETTING_APPS := [["economy", "Economy"], ["contacts", "Contacts"], ["services", "Services"]]
+
+
+## parts/phone_settings.gd, or null.
+func _prefs() -> Object:
+	return Engine.get_meta(&"hood_rp_phone_settings") if Engine.has_meta(&"hood_rp_phone_settings") else null
+
+
+func _prefs_key() -> String:
+	return String(_prefs().call(&"key")) if _prefs() != null else ""
+
+
+## Does this part of the phone show (always while the switch is off)?
+func _shown(id: String) -> bool:
+	return _prefs() == null or bool(_prefs().call(&"shown", id))
+
+
+func _settings_on() -> bool:
+	return net.feature_on("phone_settings") and _prefs() != null
+
+
+func _app_name(app: String) -> String:
+	for a: Array in SETTING_APPS:
+		if String(a[0]) == app:
+			return String(a[1])
+	return "Your phone"
+
+
+## SETTINGS AND STATISTICS: your phone, then your numbers and achievements.
+func _fill_settings(list: VBoxContainer) -> void:
+	if not _settings_on():
+		_note(list, "Phone settings are off on this server.")
+		return
+	var rows: Array = []   # [view, title, value]
+	var hidden := int(_prefs().call(&"hidden_count", "", _police_phone()))
+	rows.append(["settings/phone", "Your phone", hood.t("%d hidden") % hidden if hidden > 0 else ""])
+	if net.feature_on(FEATURE):
+		var all := _achievements().size()
+		rows.append(["numbers", "Statistics", ""])
+		rows.append(["achievements", "Achievements", "%d/%d" % [_earned(), all] if all > 0 else ""])
+	for r: Array in rows:
+		var btn: Button = _Row.row(hood.t(r[1]), String(r[2]), PLAIN, _show_from_settings.bind(String(r[0])))
+		btn.name = "Open_" + String(r[0]).replace("/", "_")
+		list.add_child(btn)
+
+
+func _show_from_settings(view: String) -> void:
+	_via_settings = view in ["numbers", "achievements"]
+	_show(view)
+
+
+## Your phone: the apps, then one app's parts. A tap hides or shows a part; it is sent once and waits for the answer.
+func _fill_phone(list: VBoxContainer) -> void:
+	var prefs := _prefs()
+	if not _settings_on():
+		_note(list, "Phone settings are off on this server.")
+		return
+	if not bool(prefs.call(&"answered")):
+		prefs.call(&"ask")
+		_note(list, "Asking...")
+		return
+	var why := String(prefs.call(&"reason"))
+	var police := _police_phone()
+	if _view == "settings/phone":
+		if why != "":
+			_note(list, why)
+		for a: Array in SETTING_APPS:
+			var app := String(a[0])
+			if (prefs.call(&"parts_of", app, police) as Array).is_empty():
+				continue
+			var n := int(prefs.call(&"hidden_count", app, police))
+			var btn: Button = _Row.row(hood.t(String(a[1])), hood.t("%d hidden") % n if n > 0 else "", PLAIN,
+				_show.bind("settings/phone/" + app))
+			btn.name = "App_" + app
+			list.add_child(btn)
+		_note(list, "A hidden part leaves its app and the search. Calls, texts and police help always show.")
+		return
+	if why != "":
+		_note(list, why)
+	var waiting := String(prefs.call(&"sending"))
+	for p: Dictionary in prefs.call(&"parts_of", _view.trim_prefix("settings/phone/"), police):
+		var id := String(p.get("id", ""))
+		var on := bool(prefs.call(&"shown", id))
+		var value: String = hood.t("Sent...") if waiting == id else (hood.t("Shown") if on else hood.t("Hidden"))
+		var press: Callable = Callable() if waiting != "" else _toggle.bind(id, not on)
+		var btn: Button = _Row.row(hood.t(String(p.get("title", id))), value, GREEN if on else PhoneWindow.DIM, press)
+		btn.name = "Part_" + id
+		list.add_child(btn)
+
+
+func _toggle(id: String, show: bool) -> void:
+	var prefs := _prefs()
+	if prefs != null and not bool(prefs.call(&"set_shown", id, show)):
+		hood.ui.toast(hood.t("Not connected to an RP server."), 2)

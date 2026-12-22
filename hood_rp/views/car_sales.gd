@@ -1,5 +1,5 @@
 extends Node
-## Selling a car to another player (J54; server hood_rp_server/modules/car_sales.gd, docs/car_sales.md). All rights reserved, by
+## Selling a car to another player (J54; server hood_rp_server/modules/car_sales.gd, docs/car_sales.md). MIT, by
 ## Rekington. No NPC and no new key: beside your own car the Quick menu ring (hold Z) has a CAR SALE slice; it is also
 ## there while you owe, or are owed, for a car.
 ## - The seller picks the car, who buys it and a price, at once or in payments, and sends the offer.

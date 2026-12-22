@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the Vehicles and Leases apps on the phone kit (J55: views/vehicles.gd, the rows of views/plates.gd,
-## views/lease_window.gd), run by parts/selftest.gd. Copyright (c) 2026 Rekington. Docs: docs/vehicles.md,
+## views/lease_window.gd), run by parts/selftest.gd. MIT License, Copyright (c) 2026 Rekington. Docs: docs/vehicles.md,
 ## docs/leases.md, docs/phone_kit.md.
 ##
 ## Inert for players: it works only when the game was started with --hood-rp-selftest, and only answers run_check().
@@ -28,11 +28,12 @@ const CHECKS := ["places_vehicles", "places_fee", "places_officer", "places_leas
 const SELFTEST_ARG := "--hood-rp-selftest="
 const VEHICLES := "hood_rp_vehicles"
 const LEASES := "hood_rp_leases"
+const HEARTH := &"hood_rp_pc_hearth"   # the home computer (computer/computer_item.gd)
 const SCREEN := Vector2(320, 426)
 const LONG := "The Extraordinarily Long Harbour Boulevard Warehouse Apartment"
 const LONG_NAME := "Bartholomew Featherstonehaugh Witherspoon"
 ## What a screen may ask the server by itself.
-const LOOKS := [["vehicles", "state"], ["car_keys", "state"], ["plates", "nearby"], ["lease_setup", "info"]]
+const LOOKS := [["vehicles", "state"], ["car_keys", "state"], ["plates", "nearby"], ["lease_setup", "info"], ["home_pc", ""], ["house_list", "list"]]
 
 var hood
 var net: Node
@@ -268,11 +269,38 @@ func _walk_leases(bad: Array[String], data: Dictionary) -> void:
 	await _look(LEASES, ["Free Garage"], "garages", bad, walked)
 	l.call(&"_open_place", "t_garage")
 	await _look(LEASES, ["Lease 1 day", "Garages", "Price a day", "Your cash"], "a free place", bad, walked)
+	if _all_words(LEASES).contains("Home computer"):
+		bad.append("a free place says where to buy the home computer")
 	if _all_words(LEASES).contains("Unlock doors") or _all_words(LEASES).contains("Saved setup"):
 		bad.append("a free place shows the doors or a setup")
 	l.call(&"_open_kind", "flat")
 	l.call(&"_open_place", "t_own")
-	await _look(LEASES, ["Unlock doors", "Renew 1 day", "Ends in", "closed, locked", "Saved setup"], "your place", bad, walked)
+	await _look(LEASES, ["Unlock doors", "Renew 1 day", "Ends in", "closed, locked", "Saved setup", "Home computer",
+		"$%d" % Npc.vendor_price(ItemDB.get_item(HEARTH), &"hardware_vendor"), "Hardware store, Downtown", "mark it on your map"],
+		"your place", bad, walked)
+	# with a computer standing there the row opens what it has, on or without power
+	var one := {"name": "Test Computer", "power": true, "used": false, "online": true, "racks": 2, "boost": 15.0}
+	l.set(&"_pc", {"pid": "t_own", "computers": [one]})
+	l.call(&"_refresh")
+	await _frames(4)
+	if _all_words(LEASES).contains("Hardware store, Downtown"):
+		bad.append("a home with a computer still says where to buy one")
+	l.call(&"_open_computer")
+	await _look(LEASES, ["Test Computer", "On", "Online", "Racks it reads", "Memory", "Disk", "Expansion card", "Overclock", "15%"],
+		"the computer", bad, walked)
+	one["power"] = false
+	l.call(&"_refresh")
+	await _look(LEASES, ["Test Computer", "No power", "splitter"], "the computer without power", bad, walked)
+	_phone().call(&"_back_step")
+	await _frames(4)
+	if String(l.get(&"_mode")) != "place":
+		bad.append("Back from the computer went to '%s'" % l.get(&"_mode"))
+	l.set(&"_pc", {})
+	(l.get(&"net") as FakeNet).tables["hardware_stock"] = []   # as while the switch is off
+	l.call(&"_refresh")
+	await _frames(4)
+	if _all_words(LEASES).contains("Home computer"):
+		bad.append("the home computer is advertised while nobody sells it")
 	for saved: Array in [[{"saved": false}, ["Save setup", "Nothing saved yet"]],
 			[{"saved": true, "items": 12, "standing": 3, "have": 8, "price": 340,
 				"missing": [{"name": "Couch", "count": 2}, {"name": "Small printer", "count": 1}]},
@@ -528,6 +556,7 @@ func _take_leases() -> Dictionary:
 	var fake := _fake_net()
 	var ends := int(GameState.clock() * 86400.0) + 200000
 	fake.tables = {
+		"hardware_stock": [String(HEARTH)],
 		"listings": {
 			"t_own": {"name": "Own Flat", "kind": "flat", "price_per_day": 500, "area": "The Square"},
 			"t_free": {"name": "Free Flat", "kind": "flat", "price_per_day": 700, "area": "The Square"},
@@ -537,6 +566,7 @@ func _take_leases() -> Dictionary:
 			"t_taken": {"holder": "acct:somebody", "ends_at": ends, "locked": true, "open": false}},
 		"city_shops": {"s1": {"name": "Test Market", "kind": "food", "area": "Market Street", "at": [0.0, 0.0, 0.0]},
 			"s2": {"name": "Test Threads", "kind": "clothes", "area": "Pizza Row", "at": [0.0, 0.0, 0.0]},
+			"hardware_test": {"name": "Test Hardware", "kind": "home", "area": "Downtown", "at": [0.0, 0.0, 0.0]},
 			"s3": {"name": "Test Thing", "kind": "unheard_of", "area": "", "at": [0.0, 0.0, 0.0]}}}
 	var was := {"net": l.get(&"net"), "setup": l.get(&"_setup"), "fake": fake}
 	l.set(&"net", fake)
@@ -548,6 +578,7 @@ func _put_leases(was: Dictionary) -> void:
 	l.set(&"net", was["net"])
 	l.set(&"_setup", was["setup"])
 	l.set(&"_setup_pid", "")
+	l.set(&"_pc", {})
 	l.set(&"_status", "")
 	l.set(&"_mode", "kinds")
 	l.call(&"_refresh")

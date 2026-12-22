@@ -1,6 +1,6 @@
 extends Node
 ## Lean (J76): Q left, E right, held or toggled (parts/binds.gd lean_left, lean_right, mode "lean"), with or without
-## a weapon. Client side, By Rekington. All rights reserved (private test build, see LICENSE). Design: docs/lean.md. The server decides (hood_rp_server modules/lean.gd).
+## a weapon. Client side, MIT, by Rekington. Design: docs/lean.md. The server decides (hood_rp_server modules/lean.gd).
 ##
 ## The client only asks. Each physics frame it works out the lean the player wants (binds.gd lean_dir(); both keys
 ## held is upright), straightened by the rules it can see itself (local_block: a window open or typing, the inventory
@@ -206,7 +206,7 @@ func _put_pivot(p: Player, side: float, roll: float) -> void:
 	var pivot := p.camera_pivot
 	if pivot == null or pivot.get_parent() != p or p.is_inventory_view():
 		return
-	var free: bool = not p.is_in_vehicle() and not p.is_sitting() and not p.is_ragdolling()
+	var free: bool = not p.is_in_vehicle() and not p.is_sitting() and p.net_state != Player.MoveState.SIT and not p.is_ragdolling()
 	if not free:
 		side = 0.0
 		roll = 0.0

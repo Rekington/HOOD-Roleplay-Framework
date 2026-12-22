@@ -1,6 +1,6 @@
 extends Node
 ## EMS screens inside the Police app (feature switch `ems`; server: hood_rp_server modules/ems.gd, design in
-## docs/ems.md). By Rekington. All rights reserved (private test build, see LICENSE). Not an app of its own: the phone keeps its nine icons and Police lives inside
+## docs/ems.md). MIT, by Rekington. Not an app of its own: the phone keeps its nine icons and Police lives inside
 ## Contacts, so views/police.gd shows an "EMS" button on its home screen (mark) and asks this view for its screen
 ## whenever its mode starts with "ems" (screen, back), drawn on the phone kit (J55). Engine meta `hood_rp_ems_view`.
 ##
@@ -13,7 +13,7 @@ extends Node
 ##
 ## Patients (their record, treatment) and Past calls are parts/medical.gd (J50, feature `medical`): its rows and screens.
 ##
-## Requests: `ems` {op: state | join | leave | duty {on} | car | roster | radio_freq}. Replies: `ems_state`, `ems_roster`,
+## Requests: `ems` {op: state | join | leave | duty {on} | car | roster | radio_freq | radio_lost}. Replies: `ems_state`, `ems_roster`,
 ## `ems_result` {ok, reason}. Police mini-job rows for EMS come from views/police_jobs.gd rows("ems").
 
 const FEATURE := "ems"
@@ -216,8 +216,12 @@ func _home_page() -> Dictionary:
 			rows.append(_para("Nobody is down."))
 		for c: Dictionary in calls:
 			var distance := float(c.get("distance", -1.0))
-			var title: String = hood.t("Body bag to collect") if String(c.get("kind", "")) == "bag" \
-				else hood.t("%s is down") % String(c.get("name", "?"))
+			var title: String = hood.t("%s is down") % String(c.get("name", "?"))
+			match String(c.get("kind", "")):
+				"bag":
+					title = hood.t("Body bag to collect")
+				"hurt":
+					title = hood.t("Somebody is hurt")
 			rows.append(_row(title, hood.t("%.0f m") % distance if distance >= 0.0 else hood.t("On your map"), CHIP_BAD, Callable(),
 				hood.t("%ds ago") % int(c.get("ago", 0))))
 		var medical := _medical()   # Patients and Past calls
@@ -251,6 +255,7 @@ func _home_page() -> Dictionary:
 		var armed := Time.get_ticks_msec() - _freq_armed_ms < CONFIRM_MS
 		rows.append(_row(hood.t("New radio frequency"), hood.t("Sure?") if armed else "", CHIP_BAD, _new_frequency,
 			hood.t("Tap again to confirm") if armed else hood.t("Cuts off lost EMS radios")))
+		rows.append(_row(hood.t("Report my radio"), "", PhoneWindow.FG, _ask.bind("radio_lost"), hood.t("Lost or robbed")))
 	rows.append(_row(hood.t("Leave EMS"), "", PhoneWindow.FG, _ask.bind("leave"), hood.t("You stay in the police")))
 	rows.append(_head("Station"))
 	var price := int(_state.get("car_price", 0))

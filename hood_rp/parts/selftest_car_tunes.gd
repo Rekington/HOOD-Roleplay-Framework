@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for car tunes (J45, J46: parts/car_tunes.gd, server modules/car_tunes.gd), run by parts/selftest.gd.
-## By Rekington. All rights reserved (private test build, see LICENSE). Docs: docs/car_tunes.md. Same shape as parts/selftest_plates.gd.
+## MIT, by Rekington. Docs: docs/car_tunes.md. Same shape as parts/selftest_plates.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
 ## cartune_saved and cartune_timed need a car of our own on the server: feature `car_keys` and rp_admin/plates_test.json,
@@ -136,7 +136,7 @@ func _check_rows() -> Dictionary:
 				want.append([tier[0], _price(String(row["id"]), String(tier[0]), int(tier[1])), tier[2]])
 			if str(here) != str(want) or (row["options"] as Array).size() != 4:
 				problems.append("%s %s: here %s, server %s" % [String(key).get_file(), row["id"], here, want])
-		if ids != PERF_IDS:
+		if ids.filter(func(id: String) -> bool: return id != "remote" and id != "tracker") != PERF_IDS:   # car_gadgets
 			problems.append("%s lists %s" % [String(key).get_file(), ids])
 	var data := {"server": shared, "models": keys.size()}
 	if not problems.is_empty():

@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the Kastel network (server modules/kastel_network.gd, feature `kastel_network`), run by
-## parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Design: docs/research/jobs_rework/6-npc-removal-kastel.md. Same shape as
+## parts/selftest.gd. MIT, by Rekington. Design: docs/research/jobs_rework/6-npc-removal-kastel.md. Same shape as
 ## parts/selftest_calls.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers

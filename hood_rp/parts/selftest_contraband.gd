@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for printers and miners as Black Market contraband, searches and seizure rewards (server
-## modules/market.gd and modules/contraband.gd, client views/market.gd and views/police.gd), run by parts/selftest.gd. All rights reserved (private test build, see LICENSE).,
+## modules/market.gd and modules/contraband.gd, client views/market.gd and views/police.gd), run by parts/selftest.gd. MIT License,
 ## Copyright (c) 2026 Rekington. Docs: docs/market.md "Printers and miners", docs/police.md "Searches".
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
@@ -27,7 +27,7 @@ const SELFTEST_ARG := "--hood-rp-selftest="
 const WAIT := 8.0
 const SIZES := ["small", "medium", "large"]
 const SERVER_CHECKS := ["black_market_only", "legal_refused", "kept_listings", "kept_never_expires", "found_kinds",
-	"whole_kit_listed", "reward_rules", "case_goods_found", "case_goods_once", "case_goods_moved"]
+	"licences", "whole_kit_listed", "reward_rules", "case_goods_found", "case_goods_once", "case_goods_moved"]
 
 var hood
 var net: Node

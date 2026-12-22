@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the public parking (client views/place_readout.gd pin, server modules/parking.gd attendant and
-## modules/vehicles.gd), run by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Docs: docs/vehicles.md, "The parking
+## modules/vehicles.gd), run by parts/selftest.gd. MIT, by Rekington. Docs: docs/vehicles.md, "The parking
 ## attendant". Same shape as parts/selftest_services.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers

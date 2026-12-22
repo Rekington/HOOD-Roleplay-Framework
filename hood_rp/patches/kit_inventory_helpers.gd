@@ -1,5 +1,5 @@
 ## HOOD RP kit: the inventory's Kit and Disguise tabs, and the item menu (hood_rp mod.json; views/kit.gd, docs/kit.md).
-## Copyright (c) 2026 Rekington. Appended to ui/inventory_window.gd.
+## MIT License, Copyright (c) 2026 Rekington. Appended to ui/inventory_window.gd.
 ## On an RP server with kitting on, the sheet gets two more tab tiles after Pockets and Character, drawn with the
 ## game's own glyphs: KIT (`gear`, a cog; your main set) and DISGUISE (`face`). Each is a page of the game's own
 ## inventory slots:
@@ -10,7 +10,8 @@
 ## piece from your pockets in it; left click a filled one takes it back to your pockets. Changes only while civilian.
 ## The Character tab (Clothes) no longer shows Mask, Chest armor and Legs armor slots.
 ## Item menu (J1, patches/kit_inventory_menu.gd on _on_sheet_gui_input): on an RP server a right click over a pocket
-## item opens a small menu in the game's window look: Open (a phone), Wear (clothing) or Hold (hotbar), Set as main
+## item opens a small menu in the game's window look: Open (a phone), Look at card and Tear up card (a business card),
+## Wear (clothing) or Hold (hotbar), Set as main
 ## set / Set as disguise (clothing that fits a slot there, kitting on), Split (a stack), Drop. Over a Kit or Disguise
 ## slot: Back to pockets, and Put in / Swap for each matching pocket piece. Elsewhere right click closes, as before.
 ## Off the RP server (or kitting off) the extra tiles are hidden and the window is the game's own.
@@ -276,6 +277,15 @@ func __hood_rp_menu_entries(index: int) -> Array:
 	var phone := __hood_rp_menu_phone(id)
 	if phone != null:
 		out.append(["Open", func () -> void: phone.call(&"open_slot", index)])
+	var cards: Variant = Engine.get_meta(&"hood_rp_front_cards") if Engine.has_meta(&"hood_rp_front_cards") else null
+	if cards is Object and is_instance_valid(cards):   # a business card: Look at card, Tear up card (views/front_cards.gd)
+		out.append_array((cards as Object).call(&"menu_entries", index, id))
+	var bins: Variant = Engine.get_meta(&"hood_rp_city_bins") if Engine.has_meta(&"hood_rp_city_bins") else null
+	if bins is Object and is_instance_valid(bins):   # perfume: Put on (views/city_bins.gd)
+		out.append_array((bins as Object).call(&"menu_entries", index, id))
+	var house_keys: Variant = Engine.get_meta(&"hood_rp_house_keys") if Engine.has_meta(&"hood_rp_house_keys") else null
+	if house_keys is Object and is_instance_valid(house_keys):   # a house key: Look at key (parts/house_keys.gd)
+		out.append_array((house_keys as Object).call(&"menu_entries", index, id))
 	if item.is_armor():
 		out.append(["Wear", func () -> void: _wear_slot(index)])
 	elif index < Inventory.HOTBAR_SIZE:

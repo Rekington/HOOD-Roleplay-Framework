@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the line graphs (J89: views/phone_chart.gd, server modules/number_history.gd), run by
-## parts/selftest.gd. Copyright (c) 2026 Rekington. Inert for players: it only answers run_check() in a
+## parts/selftest.gd. MIT License, Copyright (c) 2026 Rekington. Inert for players: it only answers run_check() in a
 ## game started with --hood-rp-selftest.
 ##
 ##   numbers_chart_states  a made up graph, phone wide: 0 points and 1 point read "No history yet", many draw a line
@@ -22,6 +22,7 @@ const SELFTEST_ARG := "--hood-rp-selftest="
 const WIDTH := 280.0
 const WAIT := 8.0
 const COMPANY := "outspeak"
+const EX_COMPANY := "shs"   # F10.3: with `exchanges` on, Scrap Hill Salvage in its place
 const KASTEL_PAGES := [["coin", "coin:"], ["supply", "supply:"], ["company", "kco:"]]   # screen, its graph's key
 
 var hood
@@ -29,6 +30,11 @@ var net: Node
 var _on := false
 var _answers: Array = []
 var _engine: Array = []
+
+
+## The company whose graph is looked at: OUT-SPEAK, or with `exchanges` on Scrap Hill Salvage.
+func _co() -> String:
+	return EX_COMPANY if net.feature_on("exchanges") else COMPANY
 
 
 func setup(api, net_in: Node) -> void:
@@ -112,6 +118,14 @@ func _check_states() -> Dictionary:
 		var drawn := int(now.get("points", 0))
 		if (String(state[2]) == "") != (drawn >= 2):
 			problems.append("%s draws %d points" % [state[0], drawn])
+	charts.call(&"feed", "test:states", {"ok": false})
+	await _frames(3)
+	var failed: Dictionary = charts.call(&"state_of", chart)
+	if String(failed.get("message", "")) != hood.t("Information unavailable.") or int(failed.get("points", 0)) != 0:
+		problems.append("a refused line reads \"%s\"" % failed.get("message", ""))
+	charts.call(&"feed", "test:states", _line([1, 50, 2, 50, 3, 50], 30.0))
+	await _frames(3)
+	data["flat"] = charts.call(&"state_of", chart)
 	var flat: Dictionary = data["flat"]
 	if not String(flat.get("note", "")).begins_with(hood.t("No change")):
 		problems.append("flat says \"%s\"" % flat.get("note", ""))
@@ -184,7 +198,7 @@ func _check_engine() -> Dictionary:
 
 
 func _check_answer() -> Dictionary:
-	var keys: Array = ["vault", "co:" + COMPANY, "xp:courier", "stat:money_earned", "nothing", "stat:felonies"]
+	var keys: Array = ["vault", "co:" + _co(), "xp:courier", "stat:money_earned", "nothing", "stat:felonies"]
 	var lines := {}
 	for attempt in 3:   # the graphs on screen may have just asked: the server takes one request per 0.4 s
 		_answers.clear()
@@ -196,7 +210,7 @@ func _check_answer() -> Dictionary:
 	if lines.is_empty():
 		return _result("fail", "numbers_get was not answered")
 	var problems: Array = []
-	for pair: Array in [["vault", ""], ["co:" + COMPANY, "stocks"], ["xp:courier", "job_levels"],
+	for pair: Array in [["vault", ""], ["co:" + _co(), "stocks"], ["xp:courier", "job_levels"],
 			["stat:money_earned", "statistics"]]:
 		var line: Dictionary = lines.get(pair[0], {})
 		var on: bool = String(pair[1]) == "" or bool(net.feature_on(pair[1]))
@@ -238,8 +252,8 @@ func _check_phone() -> Dictionary:
 	if net.feature_on("stocks"):
 		bank.call(&"_go", "stocks")
 		await _until(func() -> bool: return bool((bank.call(&"stocks_info")["state"] as Dictionary).get("ok", false)))
-		bank.call(&"_open_stock", COMPANY)
-		await _screen("Stock market, a company", "co:" + COMPANY, seen, problems)
+		bank.call(&"_open_stock", _co())
+		await _screen("Stock market, a company", "co:" + _co(), seen, problems)
 	phone.call(&"show_page", &"menu")
 	if net.feature_on("statistics"):
 		var services: Object = _piece("stats")
@@ -332,10 +346,10 @@ func _check_window() -> Dictionary:
 	view.call(&"ask_open")
 	if not await _until(func() -> bool: return bool(view.call(&"_is_open"))):
 		return _result("fail", "the Stocks and Shares window did not open")
-	view.call(&"open_company", COMPANY)
+	view.call(&"open_company", _co())
 	await get_tree().create_timer(0.8).timeout
 	var problems: Array = []
-	var chart := _chart_on_screen("co:" + COMPANY)
+	var chart := _chart_on_screen("co:" + _co())
 	if chart == null:
 		problems.append("no graph on the company page")
 	else:

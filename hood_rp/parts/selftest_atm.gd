@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the city's ATMs on an RP server (G12, parts/atm.gd, patches/atm_vault_*.gd, server
-## modules/economy.gd bank_open / bank_move), run by parts/selftest.gd. Copyright (c) 2026 Rekington.
+## modules/economy.gd bank_open / bank_move), run by parts/selftest.gd. MIT License, Copyright (c) 2026 Rekington.
 ## Same shape as parts/selftest_economy.gd and selftest_police.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers

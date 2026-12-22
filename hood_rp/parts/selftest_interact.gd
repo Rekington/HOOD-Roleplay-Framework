@@ -1,7 +1,7 @@
 extends Node
 ## Tester checks for the RP menus (views/interact.gd: the Z ring and its INTERACT actions, and no second home for "self" rows since they folded
 ## into the F5 menu; views/jobs_levels.gd: the courier's cases and hires pages in the phone's Jobs app), run by
-## parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Design:
+## parts/selftest.gd. MIT, by Rekington. Design:
 ## docs/interact_menu.md, docs/research/menus_voice_hud_and_kastel_quest.md sections 2 and 3. Same shape as
 ## parts/selftest_economy.gd.
 ##
@@ -40,20 +40,24 @@ extends Node
 ##                           `robbery` or `downed` is on, and greyed as coming soon while both are off.
 ##   interact_loot_engine    (J73) loot_selftest: the server's own checks on scratch inventories all pass
 ##                           (hood_rp_server modules/robbery.gd: move_whole, move_partial, move_no_room,
-##                           move_keeps_state, not_takeable, phone_takeable, loot_rules, loot_still). Runs whether or
-##                           not the features are on (the take is shared with ROB).
+##                           move_keeps_state, not_takeable, phone_takeable, loot_rules, loot_still; logout_rules: who
+##                           logged out of a robbery; robbery_seen: police.gd answers, only a live call near counts).
+##                           Runs whether or not the features are on (the take is shared with ROB).
 ##   interact_ring_tied      (J98) downed, cuffed, surrendered or held: Z doesn't open the ring and an open one closes;
 ##                           with free hands it opens. The keys that go quiet name hood_rp_quick and no key that is gone.
 ##                           The server refuses the ring's asks in each state and lets every other ask through
 ##                           (tied_selftest: tied_table, tied_asks).
+##   interact_ring_walk      (F1.3) with the ring open the movement keys work and no other game key; a slice runs when the
+##                           mouse button comes up; the INTERACT ring closes when its player is out of reach; after it
+##                           the game has its focus back.
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
 const CHECKS := ["interact_z_bind", "interact_radial_player", "interact_no_self", "interact_phone_rows",
 	"interact_ring_top", "interact_ring_more", "interact_ring_rules", "interact_ring_frameless", "interact_search_live",
-	"interact_loot_engine", "interact_ring_tied"]
+	"interact_loot_engine", "interact_ring_tied", "interact_ring_walk"]
 const LOOT_ENGINE := ["move_whole", "move_partial", "move_no_room", "move_keeps_state", "not_takeable",
-	"phone_takeable", "loot_rules", "loot_still"]
+	"phone_takeable", "loot_rules", "loot_still", "logout_rules", "robbery_seen"]
 const LOOT_WAIT := 8.0
 const SELFTEST_ARG := "--hood-rp-selftest="
 const MENU_META := &"hood_rp_interact"
@@ -128,6 +132,8 @@ func run_check(check: String) -> Dictionary:
 			return await _check_loot_engine()
 		"interact_ring_tied":
 			return await _check_ring_tied()
+		"interact_ring_walk":
+			return await _check_ring_walk()
 	return _fail("no interact check named " + check)
 
 
@@ -182,6 +188,71 @@ func _check_ring_tied() -> Dictionary:
 	if not problems.is_empty():
 		return _fail("; ".join(problems), {"engine": engine})
 	return _pass("the ring opens with free hands only, closes when cuffed, and the server refuses its asks then", {"engine": engine})
+
+
+## What keeps the movement keys from the player now, "" when nothing does (the game's UIManager.movement_has_focus, taken apart).
+func _holding() -> String:
+	if UIManager.movement_has_focus():
+		return ""
+	for w: Node in UIManager.open_stack:
+		if bool(w.get(&"blocks_gameplay")) and not bool(w.get(&"allows_movement")):
+			return "the window %s" % w.name
+	return "gameplay off" if not UIManager.gameplay_active else ("a scene" if UIManager.cinematic else "the chat or the controller")
+
+
+func _check_ring_walk() -> Dictionary:
+	var menu: Object = _menu()
+	if menu == null:
+		return _fail("views/interact.gd is not running (no hood_rp_interact meta)")
+	if String(menu.call(&"tied_by", menu.call(&"facts"))) != "":
+		return _skip("the tester is tied now")
+	var problems: Array = []
+	var waited := 0.0   # a window of the check before this one may still be closing
+	while _holding() != "" and waited < 4.0:
+		await get_tree().create_timer(0.2).timeout
+		waited += 0.2
+	if _holding() != "":
+		return _fail("before the ring opened, %s held the player still" % _holding())
+	menu.set(&"_target", 0)
+	menu.call(&"open_page", "top")
+	await _ring_frames()
+	if not _ring_open():
+		return _fail("the ring did not open")
+	if not UIManager.movement_has_focus():
+		problems.append("the open ring holds the player still: %s" % _holding())
+	if UIManager.gameplay_has_focus():
+		problems.append("the open ring lets the other game keys through")
+	# a slice runs when the button comes up, not when it goes down
+	var ran := [0]
+	menu.call(&"add_slice", "selftest_walk", {"label": "TEST", "order": 1, "stays": true,
+		"run": func() -> void: ran[0] += 1})
+	menu.set_process(false)   # the mouse would pick another slice
+	for pressed: bool in [true, false]:
+		menu.call(&"_pick", "selftest_walk")
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = pressed
+		menu.call(&"_input", click)
+		if int(ran[0]) != (0 if pressed else 1):
+			problems.append("a slice ran %d times after the button went %s" % [ran[0], "down" if pressed else "up"])
+	menu.set_process(true)
+	menu.call(&"remove_slice", "selftest_walk")
+	hood.ui.close(RADIAL)
+	await _ring_frames()
+	# aimed at a player who is not there: the INTERACT ring closes by itself
+	menu.set(&"_target", 999999999)
+	menu.call(&"open_page", "player")
+	await get_tree().create_timer(1.0).timeout
+	if _ring_open():
+		problems.append("the INTERACT ring stayed open with its player out of reach")
+		hood.ui.close(RADIAL)
+	menu.set(&"_target", 0)
+	await get_tree().create_timer(0.5).timeout
+	if not UIManager.gameplay_has_focus():
+		problems.append("the game did not get its keys and mouse back after the ring")
+	if not problems.is_empty():
+		return _fail("; ".join(PackedStringArray(problems)))
+	return _pass("you walk with the ring open, a slice runs on release, and it closes when its player is gone")
 
 
 func _ring_open() -> bool:

@@ -1,4 +1,4 @@
-## By Rekington. All rights reserved (private test build, see LICENSE).
+## MIT, by Rekington.
 ## HOOD RP (hood_rp mod.json): a gun dealer's row the local player has no licence for, or a skate shop board this
 ## character hasn't unlocked, is drawn locked (views/gun_shops.gd, from the server's gun_shop_locks and skate_locks).
 ## Only shows: the server refuses the sale itself. Otherwise the game's own lock (the heist upgrades) decides.

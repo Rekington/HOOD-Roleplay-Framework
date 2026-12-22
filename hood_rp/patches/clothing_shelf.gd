@@ -1,4 +1,4 @@
-## By Rekington. All rights reserved (private test build, see LICENSE).
+## MIT, by Rekington.
 ## HOOD RP (hood_rp mod.json, store_shelf.gd _tier_locked; it runs on the server too): a store shelf keeps its spot for
 ## the masks empty and gives none (J85, same list as patches/clothing_stock.gd). Only a clothing shop's shelves carry
 ## them. Only the game's glasses and masks are looked up, so other goods cost nothing here. The shelf's order does not change, so both sides always mean the same item by a spot.

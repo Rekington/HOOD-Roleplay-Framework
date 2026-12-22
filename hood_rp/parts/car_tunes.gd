@@ -1,5 +1,5 @@
 extends Node
-## Car tunes on this client: stock cars are slower, Brakes and Tyres at Car Pimp do something. Copyright
+## Car tunes on this client: stock cars are slower, Brakes and Tyres at Car Pimp do something. MIT License, Copyright
 ## (c) 2026 Rekington. Server: hood_rp_server modules/car_tunes.gd (the rules and why). Docs: docs/car_tunes.md.
 ##
 ## The driver's own game simulates the car, so this is where a tune is really felt. The server says how big the cut is

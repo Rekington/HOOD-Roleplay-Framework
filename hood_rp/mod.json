@@ -1,7 +1,7 @@
 {
 	"id": "hood_rp",
 	"name": "HOOD RP",
-	"version": "0.2.110",
+	"version": "0.3.0",
 	"author": "Rekington",
 	"description": "Client side of the HOOD RP framework. Works only on dedicated servers running HOOD RP Server: your RP character and ID card, leased flats and garages, your vault.",
 	"entry": "main.gd",
@@ -449,6 +449,34 @@
 			"desc": "HOOD RP crypto: double-clicking a wallet opens it (parts/crypto_wallets.gd)"
 		},
 		{
+			"script": "res://scripts/ui/dialogue_window.gd",
+			"func": "_build_options",
+			"prepend_file": "patches/talk_menu_rows.gd",
+			"optional": true,
+			"desc": "HOOD RP talk menu: Leave and Back stand still, long reply lists scroll, groups open (parts/talk_menu.gd)"
+		},
+		{
+			"script": "res://scripts/ui/dialogue_window.gd",
+			"func": "_on_option",
+			"prepend_file": "patches/talk_menu_pick.gd",
+			"optional": true,
+			"desc": "HOOD RP talk menu: a group's row opens it on this screen, nothing is sent (parts/talk_menu.gd)"
+		},
+		{
+			"script": "res://scripts/player/player.gd",
+			"find": "\tif item.use_action == ItemData.UseAction.SMOKE:\n\t\t_request_smoke()",
+			"replace": "\tfor __hrh: StringName in [&\"hood_rp_phone_item\", &\"hood_rp_newspaper\"]:\n\t\tif Engine.has_meta(__hrh) and is_instance_valid(Engine.get_meta(__hrh)) and Engine.get_meta(__hrh).open_slot(inventory.selected_index):\n\t\t\treturn\n\tif item.use_action == ItemData.UseAction.SMOKE:\n\t\t_request_smoke()",
+			"optional": true,
+			"desc": "HOOD RP: left click with the phone or a Herald in your hand opens it, as a double-click in the inventory does"
+		},
+		{
+			"script": "res://scripts/player/player.gd",
+			"find": "\tif item.is_smoke():\n\t\t_request_smoke()\n\telif item.is_consume():",
+			"replace": "\tfor __hrh: StringName in [&\"hood_rp_phone_item\", &\"hood_rp_newspaper\"]:\n\t\tif Engine.has_meta(__hrh) and is_instance_valid(Engine.get_meta(__hrh)) and Engine.get_meta(__hrh).open_slot(inventory.selected_index):\n\t\t\treturn\n\tif item.is_smoke():\n\t\t_request_smoke()\n\telif item.is_consume():",
+			"optional": true,
+			"desc": "HOOD RP: the same from a seat: a chair is where you read the paper"
+		},
+		{
 			"script": "res://scripts/ui/inventory_window.gd",
 			"func": "_on_slot_double_clicked",
 			"prepend_file": "patches/newspaper_double_click.gd",
@@ -461,6 +489,13 @@
 			"prepend_file": "patches/miners_status.gd",
 			"optional": true,
 			"desc": "HOOD RP crypto: a crypto miner's status line (Mining, Tray full, Needs Power)"
+		},
+		{
+			"script": "res://scripts/props/money_printer.gd",
+			"func": "status_text",
+			"prepend_file": "patches/rigs_status.gd",
+			"optional": true,
+			"desc": "HOOD RP rack rigs: a machine that shares its place with better ones says why it earns less"
 		},
 		{
 			"script": "res://scripts/props/money_printer.gd",
@@ -498,6 +533,62 @@
 			"desc": "HOOD RP item facts: an item lying in the world shows its facts and a green Legal or red Illegal line in the look prompt"
 		},
 		{
+			"script": "res://scripts/autoload/circuit_net.gd",
+			"func": "_aim_node",
+			"prepend_file": "patches/net_cable_aim.gd",
+			"optional": true,
+			"desc": "HOOD RP home network: a Network Cable in hand is never taken for a power wire"
+		},
+		{
+			"script": "res://scripts/autoload/circuit_net.gd",
+			"func": "_try_pin",
+			"prepend_file": "patches/wire_tack.gd",
+			"optional": true,
+			"desc": "HOOD RP wire_runs: a click on a wall takes a tack of the wire being run, nothing is placed yet"
+		},
+		{
+			"script": "res://scripts/autoload/circuit_net.gd",
+			"func": "_update_ghost",
+			"prepend_file": "patches/wire_ghost.gd",
+			"optional": true,
+			"desc": "HOOD RP wire_runs: the wire being run is drawn over all its tacks"
+		},
+		{
+			"script": "res://scripts/autoload/circuit_net.gd",
+			"func": "handle_plug",
+			"prepend_file": "patches/wire_plug.gd",
+			"optional": true,
+			"desc": "HOOD RP wire_runs: the far end of a wire over tacks is plugged in one go"
+		},
+		{
+			"script": "res://scripts/autoload/circuit_net.gd",
+			"func": "handle_alt_use",
+			"prepend_file": "patches/wire_back.gd",
+			"optional": true,
+			"desc": "HOOD RP wire_runs: right click takes the newest tack off first"
+		},
+		{
+			"script": "res://scripts/autoload/circuit_net.gd",
+			"func": "link_verb",
+			"prepend_file": "patches/wire_word.gd",
+			"optional": true,
+			"desc": "HOOD RP wire_runs: the hint says Tack on a wall"
+		},
+		{
+			"script": "res://scripts/ui/world_prompt.gd",
+			"func": "track",
+			"prepend_file": "patches/bin_prompt.gd",
+			"optional": true,
+			"desc": "HOOD RP city bins: under a dumpster's Dispose prompt, who can take out what goes in"
+		},
+		{
+			"script": "res://scripts/ui/world_prompt.gd",
+			"func": "track",
+			"prepend_file": "patches/net_prompt.gd",
+			"optional": true,
+			"desc": "HOOD RP home network: a printer's or miner's look prompt says whether its rack is linked through a Switch, or what is missing"
+		},
+		{
 			"script": "res://scripts/props/money_printer.gd",
 			"func": "prompt_text",
 			"prepend_file": "patches/miners_prompt.gd",
@@ -531,6 +622,13 @@
 			"replace": "card.tooltip_text = (item.info_text() if item != null else \"\") + (String(Engine.get_meta(&\"hood_rp_gun_shops\").lock_line(_vendor.archetype, item_id)) if Engine.has_meta(&\"hood_rp_gun_shops\") and is_instance_valid(Engine.get_meta(&\"hood_rp_gun_shops\")) and _vendor != null else \"\")",
 			"optional": true,
 			"desc": "HOOD RP: a locked gun dealer row's tooltip ends with the licence line (\"Needs the Pistol licence: visit the bank.\")"
+		},
+		{
+			"script": "res://scripts/ui/shop_window.gd",
+			"func": "_add_to_basket",
+			"prepend_file": "patches/net_managed_warn.gd",
+			"optional": true,
+			"desc": "HOOD RP: a managed network box that goes in the cart says that it must be set up by hand (parts/net_items.gd)"
 		},
 		{
 			"script": "res://scripts/npc/dialogue_bank.gd",
@@ -572,7 +670,7 @@
 			"func": "shop_stock",
 			"prepend_file": "patches/furniture_stock.gd",
 			"optional": true,
-			"desc": "HOOD RP: the furniture store also sells the Hearth home computer (hook furniture_stock on the server, shared furniture_stock on a client); this prepend runs on the server too. Missing, nobody sells it"
+			"desc": "HOOD RP: the hardware store also sells computers, networks, parts and racks (hooks hardware_stock and furniture_stock on the server, shared on a client); this prepend runs on the server too. Missing, nobody sells them"
 		},
 		{
 			"script": "res://scripts/stores/store_shelf.gd",
@@ -663,7 +761,42 @@
 			"func": "allows_player",
 			"prepend_file": "patches/business_no_rebuild.gd",
 			"optional": true,
-			"desc": "HOOD RP businesses: nobody builds in or takes down a shop; this runs on the server too (missing there, modules/businesses.gd stays closed)"
+			"desc": "HOOD RP businesses: nobody builds in or takes down a shop but who may fit it out; this runs on the server too (missing there, modules/businesses.gd stays closed)"
+		},
+		{
+			"script": "res://scripts/stores/store_build_controller.gd",
+			"find": "\t\tif id == &\"\" or seen.has(id):",
+			"replace": "\t\tif id == &\"\" or seen.has(id) or (Engine.has_meta(&\"hood_rp_shop_fit_here\") and not (Engine.get_meta(&\"hood_rp_shop_fit_here\") as Array).has(String(id))):",
+			"optional": true,
+			"desc": "HOOD RP shop fit-out: in a shop the bag of build mode shows only what goes in a shop"
+		},
+		{
+			"script": "res://scripts/gameplay/build_controller.gd",
+			"func": "_placed_from_hit",
+			"prepend_file": "patches/shop_fit_aim.gd",
+			"optional": true,
+			"desc": "HOOD RP shop fit-out: the shop's own furniture is not picked up or taken down"
+		},
+		{
+			"script": "res://scripts/stores/store_build_controller.gd",
+			"func": "open",
+			"prepend_file": "patches/build_no_shop_open.gd",
+			"optional": true,
+			"desc": "HOOD RP: build mode at home has no SHOP tab; furniture is bought in a shop (it starts on INVENTORY)"
+		},
+		{
+			"script": "res://scripts/stores/store_build_controller.gd",
+			"func": "set_section",
+			"prepend_file": "patches/build_no_shop_set.gd",
+			"optional": true,
+			"desc": "HOOD RP: build mode at home has no SHOP tab; furniture is bought in a shop (no way to it)"
+		},
+		{
+			"script": "res://scripts/stores/store_build_controller.gd",
+			"find": "\t\tif row[0] == SECTION_PAINT and not (is_home() and WallTint.can_paint_here(_player)):\n\t\t\tcontinue",
+			"replace": "\t\tif row[0] == SECTION_SHOP and site == SITE_HOME and Engine.has_meta(&\"hood_rp_net\") and is_instance_valid(Engine.get_meta(&\"hood_rp_net\")) and Engine.get_meta(&\"hood_rp_net\").active:\n\t\t\tcontinue\n\t\tif row[0] == SECTION_PAINT and not (is_home() and WallTint.can_paint_here(_player)):\n\t\t\tcontinue",
+			"optional": true,
+			"desc": "HOOD RP: build mode at home has no SHOP tab; furniture is bought in a shop (the tab itself)"
 		},
 		{
 			"script": "res://scripts/stores/store_build_controller.gd",
@@ -726,6 +859,172 @@
 			"prepend_file": "patches/roulette_wins.gd",
 			"optional": true,
 			"desc": "HOOD RP roulette: which numbers a line bet wins on"
+		},
+		{
+			"script": "res://scripts/ui/map_window.gd",
+			"func": "_draw_territory",
+			"prepend_file": "patches/territory_map_draw.gd",
+			"optional": true,
+			"desc": "HOOD RP territory: the map's TERRITORY shows our gangs as the Territory page does (parts/territory_map.gd), not the game's story; the game's own without the switch"
+		},
+		{
+			"script": "res://scripts/ui/compass_catalog.gd",
+			"func": "shop_tag",
+			"prepend_file": "patches/territory_map_tag.gd",
+			"optional": true,
+			"desc": "HOOD RP territory: no EXTORTED tag of the game's old turf on the map and compass"
+		},
+		{
+			"script": "res://scripts/ui/estate_cinematic_window.gd",
+			"func": "_district_line",
+			"prepend_file": "patches/territory_map_cinematic.gd",
+			"optional": true,
+			"desc": "HOOD RP territory: a bought property's banner names the district without the story family's percentage"
+		},
+		{
+			"script": "res://scripts/ui/mission_planner_window.gd",
+			"func": "_refresh_estate",
+			"prepend_file": "patches/territory_map_planner.gd",
+			"optional": true,
+			"desc": "HOOD RP territory: the Mission Planner's old line with the story family's districts is hidden"
+		},
+		{
+			"script": "res://scripts/stores/store_catalog.gd",
+			"func": "kind_of",
+			"prepend_file": "patches/more_shops_kind.gd",
+			"optional": true,
+			"desc": "HOOD RP: the skate shop and the old furniture store have a kind of goods (shop_rows.gd); this prepend runs on the server too"
+		},
+		{
+			"script": "res://scripts/stores/store_catalog.gd",
+			"func": "box_units",
+			"prepend_file": "patches/more_shops_box.gd",
+			"optional": true,
+			"desc": "HOOD RP: a stock box holds one board, they cost thousands here; this prepend runs on the server too"
+		},
+		{
+			"script": "res://scripts/stores/store_catalog.gd",
+			"func": "product_ids",
+			"prepend_file": "patches/more_shops_goods.gd",
+			"optional": true,
+			"desc": "HOOD RP: the hardware store, the gun shop and the skate shop carry what their shopkeeper sells here (hook shop_goods); this prepend runs on the server too"
+		},
+		{
+			"script": "res://scripts/autoload/turf.gd",
+			"func": "vendor_node",
+			"prepend_file": "patches/more_shops_keeper.gd",
+			"optional": true,
+			"desc": "HOOD RP: the shopkeepers of the four added shops (shop_rows.gd); this prepend runs on the server too"
+		},
+		{
+			"script": "res://scripts/autoload/turf.gd",
+			"func": "shop_for_vendor",
+			"prepend_file": "patches/more_shops_vendor.gd",
+			"optional": true,
+			"desc": "HOOD RP: which of the four added shops a shopkeeper keeps (shop_rows.gd); this prepend runs on the server too"
+		},
+		{
+			"script": "res://scripts/npc/npc.gd",
+			"func": "shop_quantity",
+			"prepend_file": "patches/stock_left.gd",
+			"optional": true,
+			"desc": "HOOD RP: a shopkeeper's window sells what is in the stock room and no more (hook shop_left on the server, parts/city_shops.gd on a client); this prepend runs on the server too"
+		},
+		{
+			"script": "res://scripts/npc/npc.gd",
+			"func": "price_of",
+			"prepend_file": "patches/stock_price.gd",
+			"optional": true,
+			"desc": "HOOD RP: the window of a player's shop asks the owner's price; after the other price patches, so it is asked first; this prepend runs on the server too"
+		},
+		{
+			"script": "res://scripts/ui/shop_window.gd",
+			"func": "_has_tabs",
+			"prepend_file": "patches/hardware_has_tabs.gd",
+			"optional": true,
+			"desc": "HOOD RP: the hardware store's window has tabs"
+		},
+		{
+			"script": "res://scripts/ui/shop_window.gd",
+			"func": "_tab_defs",
+			"prepend_file": "patches/hardware_tabs.gd",
+			"optional": true,
+			"desc": "HOOD RP: the tabs of the hardware store's window (shop_rows.gd)"
+		},
+		{
+			"script": "res://scripts/ui/shop_window.gd",
+			"find": "\t\tstock = blackmarket_narrow(stock, _shop_tab)\n",
+			"replace": "\t\tstock = blackmarket_narrow(stock, _shop_tab)\n\telif _vendor.archetype == &\"hardware_vendor\" and _has_tabs():\n\t\tstock = Engine.get_meta(&\"hood_rp_shop_rows\").narrow(stock, String(_shop_tab))\n",
+			"optional": true,
+			"desc": "HOOD RP: the hardware store's window shows the goods of its tab"
+		},
+		{
+			"script": "res://scripts/ui/map_window.gd",
+			"func": "click_map",
+			"prepend_file": "patches/territory_map_click.gd",
+			"optional": true,
+			"desc": "HOOD RP turf_homes_map: a click on a mark of our own gang's places marks the way there or opens it (parts/turf_marks.gd); every other click is the game's"
+		},
+		{
+			"script": "res://scripts/ui/store_manager_window.gd",
+			"find": "what.add_child(_label(String(sale.get(\"at\", \"\")), UITheme.FONT_SM, UITheme.TEXT_MUTED))",
+			"replace": "what.add_child(_label((String(Engine.get_meta(&\"hood_rp_city_date\").store_stamp(String(sale.get(\"at\", \"\")))) if Engine.has_meta(&\"hood_rp_city_date\") else String(sale.get(\"at\", \"\"))), UITheme.FONT_SM, UITheme.TEXT_MUTED))",
+			"optional": true,
+			"desc": "HOOD RP city_date: the store manager's sales log shows the city's date in place of DAY 3 14:05 (city_date.gd store_stamp; the stored line is not changed); off, the game's own text"
+		},
+		{
+			"script": "res://scripts/ui/mission_planner_window.gd",
+			"find": "_day_label.text = \"DAY %d\" % GameState.day",
+			"replace": "_day_label.text = (String(Engine.get_meta(&\"hood_rp_city_date\").day(GameState.day, \"DAY %d\" % GameState.day)).to_upper() if Engine.has_meta(&\"hood_rp_city_date\") else \"DAY %d\" % GameState.day)",
+			"optional": true,
+			"desc": "HOOD RP city_date: the Mission Planner shows the city's date (4 DEC 89) in place of DAY 1139 (city_date.gd day); off, the game's own text"
+		},
+		{
+			"script": "res://scripts/autoload/quest_log.gd",
+			"append_file": "patches/first_hours_rows.gd",
+			"optional": true,
+			"desc": "HOOD RP first_hours: the rows of the first hours for the quest list (parts/first_hours.gd); none without it"
+		},
+		{
+			"script": "res://scripts/autoload/quest_log.gd",
+			"find": "out.append_array(Stores.tracker_entries())",
+			"replace": "out.append_array(Stores.tracker_entries()); out.append_array(__hood_rp_first_hours_rows())",
+			"optional": true,
+			"desc": "HOOD RP first_hours: the quest list and the tracker show the open step of the tour and of the player's path"
+		},
+		{
+			"script": "res://scripts/ProductProduce/Canabis/canabis_pot.gd",
+			"append_file": "patches/growing_pot.gd",
+			"optional": true,
+			"desc": "coca growing: the pot's crop, \"\" for the game's weed or \"coca\" (hood_rp_server modules/growing.gd)"
+		},
+		{
+			"script": "res://scripts/ProductProduce/Canabis/canabis_pot.gd",
+			"find": "\t\t\"hours_per_stage\": hours_per_stage,\n",
+			"replace": "\t\t\"hours_per_stage\": hours_per_stage,\n\t\t\"hood_rp_crop\": get(&\"hood_rp_crop\") if get(&\"hood_rp_crop\") is String else \"\",\n",
+			"optional": true,
+			"desc": "coca growing: the crop is saved and sent with the pot's state; missing, a coca plant is lost at a restart and looks like weed"
+		},
+		{
+			"script": "res://scripts/ProductProduce/Canabis/canabis_pot.gd",
+			"func": "apply_save_state",
+			"prepend_file": "patches/growing_pot_load.gd",
+			"optional": true,
+			"desc": "coca growing: the crop comes back with the pot's state (old saves: the game's weed)"
+		},
+		{
+			"script": "res://scripts/ProductProduce/Canabis/canabis_dry_rack.gd",
+			"find": "\t\t\t\"dry_time\": float(slot.get(\"dry_time\", 0.0)),\n",
+			"replace": "\t\t\t\"dry_time\": float(slot.get(\"dry_time\", 0.0)),\n\t\t\t\"hood_rp_kind\": str(slot.get(\"hood_rp_kind\", \"\")),\n",
+			"optional": true,
+			"desc": "coca growing: what hangs on each hook (coca or the game's weed) is saved and sent with the rack"
+		},
+		{
+			"script": "res://scripts/ProductProduce/Canabis/canabis_dry_rack.gd",
+			"find": "_slots[i] = {\"filled\": filled, \"ready\": ready, \"dry_time\": dry_time}",
+			"replace": "_slots[i] = {\"filled\": filled, \"ready\": ready, \"dry_time\": dry_time, \"hood_rp_kind\": str(row.get(\"hood_rp_kind\", \"\"))}",
+			"optional": true,
+			"desc": "coca growing: what hangs on each hook comes back with the rack's state"
 		}
 	]
 }

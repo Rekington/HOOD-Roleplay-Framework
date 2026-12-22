@@ -4,6 +4,7 @@ extends Node
 ## and moves with it. L sends the same `door_lock` {property_id, locked} as the Leases app. The key is the InputMap
 ## action hood_rp_door_lock (parts/binds.gd: L unless the player changed it in F5 > CONTROLS).
 ## The server checks it's really their lease and answers `lease_result`, which the Leases app turns into a toast.
+## At anybody else's home the same key knocks, "[L]  Knock" (switch door_knocks, views/door_knock.gd).
 ##
 ## Game parts used (decompiled scripts): player.gd `interaction` (InteractionController) and its `focused`
 ## Interactable; swing_door.gd `_make_interactable` puts that Interactable under the door, and the door's
@@ -37,7 +38,8 @@ func _process(_delta: float) -> void:
 ## The line shown under the door prompt (world_prompt.gd `track`, its `extra` line), or "" for any other target.
 func hint_for(target_id: int) -> String:
 	if _pid == "" or target_id != _target_id:
-		return ""
+		var knock: Variant = Engine.get_meta(&"hood_rp_door_knock") if Engine.has_meta(&"hood_rp_door_knock") else null
+		return "[%s]  %s" % [_key_text(), hood.t("Knock")] if knock is Object and bool(knock.can_knock(target_id)) else ""
 	return "[%s]  " % _key_text() + (hood.t("Unlock door") if _locked else hood.t("Lock door"))
 
 
@@ -48,15 +50,26 @@ func _key_text() -> String:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _pid == "" or not InputMap.has_action(ACTION) or not event.is_action_pressed(ACTION):
+	if not InputMap.has_action(ACTION) or not event.is_action_pressed(ACTION):
 		return
 	if UIManager.is_chat_composing() or not UIManager.gameplay_has_focus():
+		return
+	if _pid == "":
+		var knock: Variant = Engine.get_meta(&"hood_rp_door_knock") if Engine.has_meta(&"hood_rp_door_knock") else null
+		if knock is Object and bool(knock.knock()):
+			get_viewport().set_input_as_handled()
 		return
 	get_viewport().set_input_as_handled()
 	net.request("door_lock", {"property_id": _pid, "locked": not _locked})
 
 
-## The property id of the leased door the local player looks at, if the lease is theirs; else "".
+## M9: a house key in our pockets opens this place (parts/house_keys.gd); the server checks it again.
+func _key_opens(pid: String) -> bool:
+	var keys: Variant = Engine.get_meta(&"hood_rp_house_keys") if Engine.has_meta(&"hood_rp_house_keys") else null
+	return keys is Object and is_instance_valid(keys) and bool((keys as Object).call(&"opens", pid))
+
+
+## The property id of the leased door the local player looks at, if the lease is theirs or a key of ours opens it; else "".
 func _looked_at_pid() -> String:
 	if net == null or not net.active:
 		return ""
@@ -79,7 +92,7 @@ func _looked_at_pid() -> String:
 	if pid == "":
 		return ""
 	var lease: Variant = (net.shared("leases", {}) as Dictionary).get(pid)
-	if not lease is Dictionary or not net.is_mine(String((lease as Dictionary).get("holder", ""))):
+	if not lease is Dictionary or not (net.is_mine(String((lease as Dictionary).get("holder", ""))) or _key_opens(pid)):
 		return ""
 	_locked = bool((lease as Dictionary).get("locked", true))
 	return pid

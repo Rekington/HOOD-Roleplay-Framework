@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the power grid (server modules/power_grid.gd, client parts/power_lines.gd), run by
-## parts/selftest.gd. Copyright (c) 2026 Rekington. All rights reserved (private test build, see LICENSE). Design: docs/research/jobs_rework/1-electrician.md,
+## parts/selftest.gd. Copyright (c) 2026 Rekington. MIT licence. Design: docs/research/jobs_rework/1-electrician.md,
 ## rules: docs/power_grid.md. Same shape as parts/selftest_calls.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers

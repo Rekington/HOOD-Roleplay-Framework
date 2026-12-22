@@ -1,10 +1,12 @@
 extends Node
-## The Z radial: one ring for every HOOD RP menu, and the RP actions on another player (docs/interact_menu.md). All rights reserved,
+## The Z radial: one ring for every HOOD RP menu, and the RP actions on another player (docs/interact_menu.md). MIT,
 ## by Rekington. Design: docs/research/menus_voice_hud_and_kastel_quest.md sections 2 and 3; H2 (2026-12-11): "Z as a
 ## radial menu, so the function menus are sections of it and you never move your hand off the mouse".
 ##
 ## - Z (hold): the Quick menu ring opens in the middle of the screen (a game window: the mouse is freed and the camera
-##   holds still). The ring floats on its own (J18): no backdrop, no panel, no title and no BACK button. Move the
+##   holds still). You keep walking or driving (F1.3): it lets the movement keys through like the game's phone
+##   (JuicyWindow.allows_movement); every other key stays with the ring. While you move the ring keeps up (_follow): the
+##   INTERACT ring closes when its player is out of reach, the first ring greys or wakes INTERACT. The ring floats on its own (J18): no backdrop, no panel, no title and no BACK button. Move the
 ##   mouse toward a slice (it shows pressed) and click: it runs. Letting go of Z closes the ring (and any ring under
 ##   it) without running anything; Z again or Esc closes it too.
 ##   Each slice shows its own key in the game's key cap (white text), so every key still works on its own.
@@ -27,6 +29,8 @@ extends Node
 ##   feature is off, except SEARCH while `downed` is on: on someone who is down the server makes it a loot,
 ##   docs/downed.md), CUFF / UNCUFF (views/cuffs.gd), GRAB and the
 ##   kidnap rows (views/kidnap.gd), GIVE ITEM greyed out as coming soon.
+##   A slice runs when the mouse button comes up, and nothing closes the ring while one is down: once the ring is gone the
+##   game reads a held button as firing or aiming.
 ## - Cuffed, surrendered, downed or held by a kidnapper (TIED, J98): the ring doesn't open, an open one closes, and the
 ##   server refuses what it would ask.
 ## - Police: on a police phone (views/phone_layout.gd police_phone(), anyone in the force) no illegal option shows on
@@ -59,6 +63,7 @@ extends Node
 ##                         soon: bool         shown greyed out with "coming soon", not pressable
 ##                         illegal: bool      never shown on a police phone (ILLEGAL lists the ids known so far)
 ##                         police_only: bool  only on a police phone (DEMAND CASE UNLOCK; the server checks duty)
+##                         show: Callable     show() -> bool: left out while false (SHOW BUSINESS CARD: none carried)
 ##   remove(id)
 ##   add_slice(id, entry)   a slice on the Quick menu ring (kitted mode, H1, adds "kit" this way). entry:
 ##                         label: String      CAPITALS
@@ -96,7 +101,8 @@ extends Node
 ## Game pieces used: UIManager.find_window / gameplay_has_focus / is_chat_composing / local_player / toggle_phone
 ## (autoload/ui_manager.gd); the "player" group, Player.peer_id, is_dead(), is_downed() and ragdoll_grab_position()
 ## (player/player.gd); Viewport.get_camera_3d / get_mouse_position / warp_mouse; UITheme (ui/ui_theme.gd),
-## JuicyButton (ui/juicy_button.gd) and InputHints.make_keycap (ui/input_hints.gd).
+## JuicyButton (ui/juicy_button.gd), InputHints.make_keycap (ui/input_hints.gd) and JuicyWindow.allows_movement
+## (ui/juicy_window.gd).
 
 const RADIAL := &"hood_rp_quick"             # Z: the Quick menu ring
 const NUMBER_WINDOW := &"hood_rp_number_given"
@@ -121,6 +127,7 @@ const RING_SIZE := Vector2(660, 420)
 const RING_RADIUS := Vector2(220, 150)
 const SLICE_SIZE := Vector2(210, 44)
 const DEADZONE := 40.0
+const FOLLOW_EVERY := 0.2      # seconds between two looks at who is in reach while the ring is open
 ## No ring in these states (J98); the shared table that names each ("downed" is the game's own).
 const TIED := ["downed", "cuffed", "surrendered", "held"]
 const TIED_TABLES := {"cuffed": "cuffed", "surrendered": "surrendered", "held": "kidnap"}
@@ -137,6 +144,10 @@ var _picked := ""              # the slice the mouse points at ("" = none)
 var _levels: Array = [{"page": "top", "depth": 0}]   # the ring shown is the last; a right click pops one
 var _target := 0               # the player aimed at when the radial opened (0 = nobody)
 var _held := false             # Z is still down since it opened the radial
+var _down := ""                # the slice the left button went down on
+var _leaving := false          # to be closed as soon as no mouse button is down
+var _follow_left := 0.0
+var _sub_shown := ""           # INTERACT's second line as drawn
 var test_facts := {}           # the self-test only: facts() laid over ours
 var _given := {}               # the number in the "Phone number" window {from, face, number}
 var _given_box: VBoxContainer
@@ -263,6 +274,9 @@ func _list(who: String) -> Array:
 		if _illegal_here(String(e.get("id", "")), e):
 			continue
 		if bool(e.get("police_only", false)) and not police_phone():
+			continue
+		var show: Variant = e.get("show")
+		if show is Callable and (show as Callable).is_valid() and not bool((show as Callable).call()):
 			continue
 		out.append(e)
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["order"]) < int(b["order"]))
@@ -561,29 +575,42 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 ## While the radial is open (read in _input, before its window): a left click runs the slice the mouse points at
-## (shown pressed), a right click goes up one ring, and letting go of Z closes everything.
+## (shown pressed) when the button comes up, a right click goes up one ring, and letting go of Z closes everything.
 func _input(event: InputEvent) -> void:
 	if not _is_open(RADIAL):
 		_held = false
 		return
 	var mb := event as InputEventMouseButton
-	if mb != null and mb.pressed:
-		if mb.button_index == MOUSE_BUTTON_RIGHT and _levels.size() > 1:
+	if mb != null:
+		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed and _levels.size() > 1:
 			get_viewport().set_input_as_handled()
 			_back()
-		elif mb.button_index == MOUSE_BUTTON_LEFT and _picked != "":
+		elif mb.button_index == MOUSE_BUTTON_LEFT:
 			get_viewport().set_input_as_handled()
-			_activate(_picked)
+			if mb.pressed:
+				_down = _picked
+				return
+			var id := _down
+			_down = ""
+			if id != "" and id == _picked and not _leaving:
+				_activate(id)
 		return
 	if _held and InputMap.has_action(QUICK) and event.is_action_released(QUICK):
 		_held = false
 		get_viewport().set_input_as_handled()
+		_close()
+
+
+## Closes the ring, but not while a mouse button is down: _process does it once it is up.
+func _close() -> void:
+	_leaving = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	if not _leaving:
 		hood.ui.close(RADIAL)
 
 
 func _press_z() -> void:
 	if _is_open(RADIAL):
-		hood.ui.close(RADIAL)
+		_close()
 		get_viewport().set_input_as_handled()
 		return
 	if not _can_open():
@@ -649,7 +676,7 @@ func target_peer() -> int:
 	var me = UIManager.local_player
 	if me == null or not is_instance_valid(me) or not me is Node3D:
 		return 0
-	var cam := get_viewport().get_camera_3d()
+	var cam := net.camera() as Camera3D
 	var from: Vector3 = cam.global_position if cam != null else (me as Node3D).global_position + CHEST
 	var look: Vector3 = -cam.global_transform.basis.z if cam != null else -(me as Node3D).global_transform.basis.z
 	var best := 0
@@ -677,6 +704,22 @@ func target_peer() -> int:
 	return best
 
 
+## Is this player still one the actions could aim at: in the world, not dead, within REACH metres?
+func _in_reach(peer: int) -> bool:
+	var me = UIManager.local_player
+	if me == null or not is_instance_valid(me) or not me is Node3D:
+		return false
+	for node: Node in get_tree().get_nodes_in_group(&"player"):
+		var body := node as Player
+		if body == null or body.peer_id != peer:
+			continue
+		if body.is_dead() and not body.is_downed():
+			return false
+		var feet := body.ragdoll_grab_position() if body.is_downed() else body.global_position
+		return (me as Node3D).global_position.distance_to(feet) <= REACH
+	return false
+
+
 func _target_name(peer: int) -> String:
 	var names = Engine.get_meta(&"hood_rp_names") if Engine.has_meta(&"hood_rp_names") else null
 	var shown := String(names.name_of_peer(peer)) if names != null else ""
@@ -696,7 +739,11 @@ func _build_radial(box: VBoxContainer, _w: Node) -> void:
 
 func _on_radial_open(w: Node) -> void:
 	_strip_frame(w)
+	w.set(&"allows_movement", true)   # as the game's phone: read by UIManager.movement_has_focus
 	_picked = ""
+	_down = ""
+	_leaving = false
+	_follow_left = FOLLOW_EVERY
 	_refresh_radial()
 	_center_mouse.call_deferred()
 
@@ -741,6 +788,8 @@ func _ring_middle() -> Vector2:
 func _on_radial_close(_w: Node) -> void:
 	_held = false
 	_picked = ""
+	_down = ""
+	_leaving = false
 	_slices.clear()
 	_levels = [{"page": "top", "depth": 0}]
 
@@ -752,6 +801,7 @@ func _refresh_radial() -> void:
 		_radial_box.remove_child(child)
 		child.queue_free()
 	_slices.clear()
+	_sub_shown = _interact_sub()
 	var level: Dictionary = _levels[-1]
 	var page := String(level["page"])
 	_ring = Control.new()
@@ -798,12 +848,21 @@ func _refresh_radial() -> void:
 
 
 ## While the radial shows: the slice in the mouse's direction from the middle is picked.
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _slices.is_empty() or not is_instance_valid(_ring) or not _ring.is_visible_in_tree():
 		return
 	if tied_by(facts()) != "":
 		hood.ui.close(RADIAL)   # cuffed, surrendered, downed or held while it was open
 		return
+	if _leaving:
+		_close()
+		return
+	_follow_left -= delta
+	if _follow_left <= 0.0:
+		_follow_left = FOLLOW_EVERY
+		_follow()
+		if _leaving or _slices.is_empty():
+			return
 	var off := get_viewport().get_mouse_position() - _ring_middle()
 	if off.length() < DEADZONE:
 		if _picked != "" and not _hovered(_picked):
@@ -821,6 +880,23 @@ func _process(_delta: float) -> void:
 			best = String(s["id"])
 	if best != _picked:
 		_pick(best)
+
+
+## You walk while the ring is open. INTERACT's ring is about one player: out of reach, it closes. The first ring stays, and
+## its INTERACT takes whoever is in front now.
+func _follow() -> void:
+	var lost := _target > 0 and not _in_reach(_target)
+	if String((_levels[-1] as Dictionary)["page"]) == "player":
+		if lost:
+			hood.ui.toast(hood.t("They are too far away."), 0)
+			_close()
+		return
+	if lost:
+		_target = 0
+	if _target == 0:
+		_target = target_peer()
+	if _interact_sub() != _sub_shown:
+		_refresh_radial()
 
 
 func _hovered(id: String) -> bool:

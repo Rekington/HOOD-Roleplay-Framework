@@ -1,4 +1,4 @@
-## By Rekington. All rights reserved (private test build, see LICENSE).
+## MIT, by Rekington.
 ## HOOD RP (hood_rp mod.json): stepping on a board this character hasn't unlocked is refused here with the server's
 ## reason (views/gun_shops.gd, from skate_locks). Only a courtesy: the server steps a rider off by itself
 ## (hood_rp_server modules/skate.gd hook skate_ride).

@@ -1,0 +1,36 @@
+extends RefCounted
+## HOOD 2000: the third lot of icons: papers and pictures, the small programs, the Control Panel (docs/hood_2000_style.md
+## 7.6). Painted by computer/glyphs.gd, which explains the art. MIT License, Copyright (c) 2026 Rekington.
+
+const ICONS := {
+	"programs": {"kind": "system", "sizes": "S", "art32": "m 3 3 16 12 w h g;4 4 14 3 n;m 8 9 16 12 w h g;9 10 14 3 E;m 13 15 16 13 w h g;14 16 14 3 R;16 21 10 1 g;16 24 7 1 g"},
+	"picture": {"kind": "system", "sizes": "S", "art32": "m 3 5 26 22 u o U;m 6 8 20 16 b b n;c 21 13 3 y;p e 6 24 13 15 19 24;p E 14 24 20 17 26 24"},
+	"receipt": {"kind": "system", "sizes": "S", "art32": "p c 9 2 23 2 23 28 21 30 18 28 16 30 14 28 11 30 9 28;9 2 14 1 w;12 6 8 1 g;12 9 8 1 g;12 12 8 1 g;12 15 5 1 g;12 20 8 2 k;22 3 1 24 g"},
+	"statement": {"kind": "system", "sizes": "S", "art32": "m 5 2 20 27 w w g;8 6 13 1 g;8 9 13 1 g;8 12 13 1 g;8 15 8 1 g;c 22 23 7 D;c 22 23 6 Y;c 22 23 4 y;21 20 2 6 D"},
+	"contract": {"kind": "system", "sizes": "S", "art32": "m 5 2 20 27 c c s;8 5 10 2 U;8 9 14 1 g;8 11 14 1 g;8 13 12 1 g;8 16 14 1 g;p R 17 24 20 24 19 30 16 29;p R 22 24 25 23 27 29 24 29;c 21 21 5 R;c 21 21 4 r"},
+	"letter": {"kind": "system", "sizes": "S", "art32": "m 4 3 24 26 w w g;22 5 4 5 r;7 8 10 1 g;7 13 17 1 g;7 16 17 1 g;7 19 17 1 g;7 22 10 1 g"},
+	"drive_d": {"kind": "system", "sizes": "S", "art32": "m 9 4 15 12 w w g;11 7 10 1 g;11 10 10 1 g;p h 6 11 26 11 30 17 2 17;12 11 10 4 w;m 2 17 28 10 c h g;5 20 12 2 g;24 22 3 2 E;24 22 2 1 e"},
+	"document_viewer": {"kind": "program", "sizes": "S", "art32": "m 4 2 18 25 w w g;7 6 12 1 g;7 9 12 1 g;7 12 8 1 g;7 15 6 1 g;7 18 5 1 g;c 20 19 7 N;c 20 19 6 B;c 20 19 4 a;p U 24 24 26 22 30 27 27 30"},
+	"image_viewer": {"kind": "program", "sizes": "S", "art32": "m 2 3 23 20 u o U;4 5 19 16 b;c 18 9 2 y;p e 4 21 10 12 16 21;c 21 21 7 G;c 21 21 6 h;c 21 21 4 a;p U 25 26 27 24 30 28 28 30"},
+	"address_book": {"kind": "program", "sizes": "S", "art32": "m 5 2 22 27 r r R;5 2 3 27 R;c 17 11 5 s;13 6 8 3 U;p B 10 23 12 18 22 18 24 23;27 5 2 5 y;27 12 2 5 e;27 19 2 5 b"},
+	"calendar": {"kind": "program", "sizes": "S", "art32": "m 3 5 26 24 w w g;m 3 5 26 6 r o R;8 2 2 6 G;22 2 2 6 G;6 14 4 3 h;12 14 4 3 h;18 14 4 3 h;24 14 3 3 h;6 19 4 3 h;12 19 4 3 B;18 19 4 3 h;24 19 3 3 h;6 24 4 3 h;12 24 4 3 h;18 24 4 3 h"},
+	"sysinfo": {"kind": "program", "sizes": "S", "art32": "m 3 3 26 20 c h g;m 5 5 22 16 B b n;15 7 3 3 w;13 12 5 2 w;15 14 3 4 w;13 18 7 1 w;12 23 8 3 g;7 26 18 3 h;7 28 18 1 G"},
+	"taskman": {"kind": "program", "sizes": "S", "art32": "m 2 4 28 24 c h g;3 5 26 4 n;25 6 3 2 h;5 11 22 14 k;l 5 22 10 19 e;l 10 19 13 22 e;l 13 22 17 13 e;l 17 13 21 20 e;l 21 20 26 16 e"},
+	"disktools": {"kind": "program", "sizes": "S", "art32": "p h 6 10 26 10 30 16 2 16;m 2 16 28 11 c h g;5 19 12 2 g;5 22 12 1 w;23 21 3 2 E;l 28 2 20 12 u;l 29 3 21 13 U;p Y 17 10 22 14 18 21 11 18;l 15 12 13 18 D;l 18 13 16 20 D"},
+	"control_panel": {"kind": "program", "sizes": "S", "art32": "m 3 4 26 24 c h g;7 8 2 16 g;5 13 6 3 w;5 15 6 1 G;c 20 11 5 G;c 20 11 4 w;l 20 11 23 8 r;m 14 20 12 5 g g G;15 21 5 3 e"},
+	"cp_display": {"kind": "program", "sizes": "S", "art32": "m 2 4 24 18 c h g;4 6 20 13 B;c 9 11 2 y;4 16 20 3 e;10 22 8 3 g;6 25 16 2 h;l 30 9 21 21 u;l 29 9 20 21 U;p r 17 22 21 23 19 28 15 28"},
+	"cp_datetime": {"kind": "program", "sizes": "S", "art32": "m 4 3 20 24 w w g;4 3 20 5 r;7 11 3 2 h;12 11 3 2 h;7 15 3 2 h;7 19 3 2 h;c 21 20 9 G;c 21 20 8 w;21 14 1 7 k;21 20 5 1 k"},
+	"cp_keyboard": {"kind": "program", "sizes": "S", "art32": "m 2 10 28 14 c h g;4 13 3 2 w;8 13 3 2 w;12 13 3 2 w;16 13 3 2 w;20 13 3 2 w;24 13 4 2 w;5 16 3 2 w;9 16 3 2 w;13 16 3 2 w;17 16 3 2 w;21 16 7 2 w;4 19 4 2 w;9 19 13 2 w;23 19 5 2 w"},
+	"cp_mouse": {"kind": "program", "sizes": "S", "art32": "l 16 2 12 6 G;l 12 6 16 10 G;p g 9 14 12 10 20 10 23 14 23 25 20 29 12 29 9 25;p h 10 15 13 11 19 11 22 15 22 24 19 28 13 28 10 24;10 18 12 1 g;16 11 1 7 g"},
+	"cp_sound": {"kind": "program", "sizes": "S", "art32": "p G 3 11 9 11 17 4 17 28 9 21 3 21;p h 4 12 9 12 16 6 16 26 9 20 4 20;9 12 1 8 g;l 20 12 22 16 B;l 22 16 20 20 B;l 24 8 27 16 B;l 27 16 24 24 B;l 25 8 28 16 B;l 28 16 25 24 B"},
+	"cp_network": {"kind": "program", "sizes": "S", "art32": "m 3 6 22 15 e e E;7 10 5 5 k;15 10 7 4 k;7 17 12 1 Y;25 4 2 20 h;26 4 1 20 g;6 21 14 3 Y;9 21 1 3 D;13 21 1 3 D;l 27 14 30 14 n;l 30 14 30 28 n"},
+	"cp_programs": {"kind": "program", "sizes": "S", "art32": "m 3 12 19 16 u o U;10 12 5 6 c;3 18 19 1 U;c 22 11 8 g;c 22 11 7 w;c 22 11 5 a;c 22 11 2 G"},
+	"shared": {"kind": "program", "sizes": "S", "art32": "m 2 8 24 17 y Y D;3 6 9 3 y;4 10 20 1 w;p s 9 24 14 20 24 20 30 24 30 28 12 29;12 26 14 1 S;m 26 21 5 8 B b n"},
+	"pc_users": {"kind": "program", "sizes": "S", "art32": "c 11 9 5 s;6 4 10 4 U;p B 3 26 5 16 17 16 19 26;c 21 12 4 s;17 8 8 3 k;p r 15 29 17 18 26 18 28 29;m 20 22 9 8 y Y D;24 25 1 3 k"},
+	"network_wizard": {"kind": "program", "sizes": "S", "art32": "m 2 4 14 11 c h g;4 6 10 6 B;m 16 18 14 11 c h g;18 20 10 6 e;l 9 16 9 23 n;l 9 23 15 23 n;l 18 12 28 2 U;l 19 13 29 3 u;c 28 3 2 y;23 4 1 3 y;26 8 3 1 y"},
+	"crew_board": {"kind": "program", "sizes": "S", "art32": "m 2 3 28 25 u o U;4 5 24 21 u;m 5 7 9 8 w w g;m 16 6 10 9 y y Y;m 7 17 9 7 p p P;m 18 17 8 7 w w g;c 9 7 1 r;c 21 6 1 r;c 11 17 1 r;c 22 17 1 r"},
+	"crew_shelf": {"kind": "program", "sizes": "S", "art32": "m 2 3 28 26 u o U;4 5 24 10 U;4 18 24 9 U;m 6 6 4 9 r r R;m 11 5 4 10 b b n;m 16 7 5 8 w w g;m 7 19 5 8 e e E;m 13 20 4 7 y y Y;m 19 18 6 9 p p P"},
+	"crew_roster": {"kind": "program", "sizes": "S", "art32": "m 3 3 26 26 w w g;c 8 9 3 s;c 8 17 3 s;c 8 25 2 s;13 7 13 1 k;13 9 8 1 g;13 15 13 1 k;13 17 9 1 g;13 23 13 1 k;13 25 7 1 g;5 5 6 2 U;5 13 6 2 k"},
+	"crew_output": {"kind": "program", "sizes": "S", "art32": "m 3 3 26 26 w w g;6 21 4 5 e;12 16 4 10 e;18 11 4 15 e;24 7 3 19 E;l 6 17 14 11 r;l 14 11 26 4 r;5 26 23 1 k"},
+	"downloads": {"kind": "program", "sizes": "S", "art32": "c 14 14 12 n;c 14 14 11 b;p e 5 8 12 5 14 10 8 14;p e 15 15 22 12 22 18 16 20;p E 17 16 26 16 26 22 30 22 21 30 13 22 17 22;p e 18 17 25 17 25 23 28 23 21 29 16 23 18 23"},
+}

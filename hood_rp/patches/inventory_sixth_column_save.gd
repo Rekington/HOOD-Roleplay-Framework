@@ -1,6 +1,6 @@
 
 
-## By Rekington. All rights reserved (private test build, see LICENSE).
+## MIT, by Rekington.
 ## HOOD RP sixth column (J82, docs/inventory_columns.md; hood_rp mod.json, runs on the server too). The game lays the
 ## pockets out row by row, HOTBAR_SIZE wide (top row = hotbar). A save holds the slots as a flat list, so a save made
 ## with 5 columns read as 6 would slide every stack one place per row. capture_player_dict writes "inv_columns" (the

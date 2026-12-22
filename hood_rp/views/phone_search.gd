@@ -1,6 +1,6 @@
 extends Node
 ## Quick search on the phone (J55): one list of every app, page and action this player can open right now, filtered as
-## you type, the last used ones on top. Copyright (c) 2026 Rekington. Docs: docs/phone_kit.md.
+## you type, the last used ones on top. MIT License, Copyright (c) 2026 Rekington. Docs: docs/phone_kit.md.
 ##
 ## Opened by Search on the bottom bar (views/phone_frame.gd) or by its key (F6, parts/binds.gd "phone_search"), which
 ## takes the phone out first if it is away. Typing needs no tap: the keyboard writes into the box at once. Up and Down

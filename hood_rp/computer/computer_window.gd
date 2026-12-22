@@ -1,13 +1,16 @@
 extends JuicyWindow
 ## J56: sitting at one of our computers. The camera stands in front of the monitor in the world, the desktop
 ## (views/computer_os.gd) is drawn on the monitor's own screen, and the mouse and the keys land on it. The room stays in
-## view. Copyright (c) 2026 Rekington. See docs/computers.md.
+## view. MIT License, Copyright (c) 2026 Rekington. See docs/computers.md.
 ##
 ## Looking: hold the right mouse button and move (pad: the right stick). Past AWAY_YAW or AWAY_PITCH the player looks
 ## away: the monitor shows its idle picture and takes no clicks and no keys until they look back.
 ## Leaving: Esc (after the launcher and the program), the Leave buttons, any walking key while no text field is in use,
 ## another window, going down, being cuffed or held, or the computer going away. The server has the last word and frees
 ## the computer by itself when this client says nothing.
+##
+## While HOOD 2000 runs (os_shell.gd, the switch `pc_shell`) the seat gives it every key but PASS and the PC's own, and a
+## short click of the right button; with the desktop before it nothing here is different.
 ##
 ## The game's own parts do the hard work, as its ATM does: Player.enter_screen_view / exit_inventory_view (the camera),
 ## ScreenOverlay (the picture at full resolution over the monitor), JuicyWindow and UIManager (cursor, window stack),
@@ -27,9 +30,12 @@ const PAD_DEAD := 0.35
 const CHECK_SECONDS := 0.25
 const WALK := [&"move_forward", &"move_back", &"move_left", &"move_right"]
 const OFF_SCREEN := Vector2(-8, -8)
+const PASS := [&"hood_rp_voice_ptt", &"hood_rp_radio_ptt", &"hood_rp_report", &"hood_rp_admin", &"chat"]   # HOOD 2000: these still go to the game
+const CLICK_MS := 250        # HOOD 2000: a right press let go within this, and CLICK_FAR pixels, is a click and no look
+const CLICK_FAR := 6.0
 
 var part                     # parts/computer_screen.gd
-var os                       # views/computer_os.gd
+var os                       # views/computer_os.gd, or computer/os_shell.gd
 var computer: Node3D
 var quad: MeshInstance3D
 var device := ""
@@ -40,8 +46,11 @@ var _hint: Label
 var _look := Vector2.ZERO    # yaw, pitch in degrees
 var _pad_look := false
 var _on_screen := false
+var _right := {}             # HOOD 2000: the right press that is held: {ms, far}
 var _told := false
 var _wait := 0.0
+var _cross: CanvasItem        # the game's crosshair, unseen while somebody sits here
+var _cross_alpha := 1.0
 
 
 func _init() -> void:
@@ -106,11 +115,31 @@ func _on_before_open() -> void:
 	var player := _player()
 	if player != null:
 		player.enter_screen_view(view_pose())
+	_hide_crosshair(true)
 	set_process(true)
+
+
+func _exit_tree() -> void:
+	_hide_crosshair(false)
+
+
+## The game shows its crosshair again every frame (hud.gd _update_prompt), so it is made see-through, not hidden.
+func _hide_crosshair(on: bool) -> void:
+	if on and _cross == null:
+		var hud: Node = UIManager.hud_node()
+		_cross = hud.get(&"crosshair") as CanvasItem if hud != null else null
+		if _cross != null:
+			_cross_alpha = _cross.modulate.a
+			_cross.modulate.a = 0.0
+	elif not on:
+		if is_instance_valid(_cross):
+			_cross.modulate.a = _cross_alpha
+		_cross = null
 
 
 func _on_before_close() -> void:
 	set_process(false)
+	_hide_crosshair(false)
 	overlay.set_active(false)
 	var player := _player()
 	if player != null and player.is_inventory_view():
@@ -209,7 +238,7 @@ func _show_desktop(on: bool) -> void:
 				"uva": Vector2(0, 0), "uvb": Vector2(1, 0), "uvc": Vector2(0, 1)}]}, os.view)
 	else:
 		_leave_screen()
-		part.put_picture(quad, os.idle_texture(device, false))
+		part.put_picture(quad, null if is_shell() and os.power() == "off" else os.idle_texture(device, false))
 	overlay.set_active(on)
 
 
@@ -234,9 +263,14 @@ func _on_mouse(event: InputEvent) -> void:
 	_catch.accept_event()
 	var button := mouse as InputEventMouseButton
 	if button != null and button.button_index == MOUSE_BUTTON_RIGHT:
+		_right_button(button)
 		return
 	var motion := mouse as InputEventMouseMotion
 	if motion != null and (motion.button_mask & MOUSE_BUTTON_MASK_RIGHT) != 0:
+		if not _right.is_empty():   # not a look yet: it may be a click
+			_right["far"] = float(_right["far"]) + motion.relative.length()
+			if float(_right["far"]) < CLICK_FAR and Time.get_ticks_msec() - int(_right["ms"]) < CLICK_MS:
+				return
 		_pad_look = false
 		turn(-motion.relative * LOOK_SPEED)
 		return
@@ -245,7 +279,29 @@ func _on_mouse(event: InputEvent) -> void:
 		_leave_screen()
 		return
 	_on_screen = true
+	os.point(uv * Vector2(os.SCREEN), true)
 	_push_mouse(mouse, uv * Vector2(os.SCREEN))
+
+
+## A short click of the right button opens a menu on the screen; anything longer or further is a look.
+func _right_button(button: InputEventMouseButton) -> void:
+	if not is_shell():
+		return
+	if button.pressed:
+		_right = {"ms": Time.get_ticks_msec(), "far": 0.0}
+		return
+	var was := _right
+	_right = {}
+	if was.is_empty() or away or float(was["far"]) >= CLICK_FAR or Time.get_ticks_msec() - int(was["ms"]) >= CLICK_MS:
+		return
+	var uv := pick(button.global_position)
+	if uv.x >= 0.0:
+		os.right_click(uv * Vector2(os.SCREEN))
+
+
+## Does HOOD 2000 run here?
+func is_shell() -> bool:
+	return os != null and os.has_method(&"shortcut")
 
 
 ## Where this window position is on the monitor's screen, 0 to 1 each way; (-1, -1) beside it.
@@ -291,6 +347,7 @@ func _leave_screen() -> void:
 	if not _on_screen or os.view == null:
 		return
 	_on_screen = false
+	os.point(OFF_SCREEN, false)
 	var up := InputEventMouseButton.new()
 	up.button_index = MOUSE_BUTTON_LEFT
 	up.pressed = false
@@ -310,8 +367,14 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		step_back()
 		return
+	if is_shell():
+		_shell_key(key)
+		return
 	if is_function_key(key):
 		return   # F1, Alt+F4 and the rest keep doing what they do
+	if not away and key.pressed and os.wake():   # the key that ends the screensaver does nothing else
+		get_viewport().set_input_as_handled()
+		return
 	var typing: bool = os.typing()
 	if not typing:
 		for action: StringName in WALK:
@@ -328,12 +391,45 @@ func _input(event: InputEvent) -> void:
 		else:
 			os.show_launcher(true)
 		return
+	if key.ctrl_pressed and key.pressed and not key.echo and key.keycode == KEY_TAB:
+		get_viewport().set_input_as_handled()
+		os.next_window()
+		return
 	if typing or is_screen_key(key):
 		get_viewport().set_input_as_handled()
-		if key.pressed and not key.echo and (key.keycode == KEY_ENTER or key.keycode == KEY_KP_ENTER) and os.booting():
+		if key.pressed and not key.echo and (key.keycode == KEY_ENTER or key.keycode == KEY_KP_ENTER) and os.booting() and not os.at_log_on():
 			os.skip_boot()
 			return
 		os.view.push_input(key.duplicate() as InputEventKey, true)
+
+
+## HOOD 2000 has every key while the player looks at it (style sheet 14.3): only PASS, the keys of the PC itself and the
+## walking keys do what they do elsewhere.
+func _shell_key(key: InputEventKey) -> void:
+	var typing: bool = os.typing()
+	var plain := not key.ctrl_pressed and not key.alt_pressed and not key.meta_pressed
+	if is_pc_key(key):
+		return
+	if plain and not is_screen_key(key) and not (typing and key.unicode != 0):
+		for action: StringName in PASS:
+			if InputMap.has_action(action) and key.is_action(action) and not (typing and action == &"chat"):
+				return
+	if plain and not typing and not (os.menu.is_open() and not away):
+		for action: StringName in WALK:
+			if key.is_action_pressed(action):
+				get_viewport().set_input_as_handled()
+				get_up()
+				return
+	if away:
+		return
+	get_viewport().set_input_as_handled()
+	if not os.shortcut(key):
+		os.view.push_input(key.duplicate() as InputEventKey, true)
+
+
+## Keys the PC or the game's platform takes, which we leave alone.
+static func is_pc_key(key: InputEventKey) -> bool:
+	return key.keycode == KEY_META or key.meta_pressed or key.keycode == KEY_F12 or (key.alt_pressed and key.keycode in [KEY_F4, KEY_TAB])
 
 
 static func is_function_key(key: InputEventKey) -> bool:
@@ -346,7 +442,7 @@ static func is_screen_key(key: InputEventKey) -> bool:
 		KEY_PAGEUP, KEY_PAGEDOWN]
 
 
-## Esc: a look away comes back first, then the launcher, the program, and at last the chair.
+## Esc: a look away comes back first, then an open box or menu, the window in front, and at last the chair.
 func step_back() -> void:
 	if away:
 		turn(-_look)
@@ -357,11 +453,33 @@ func step_back() -> void:
 # ------------------------------------------------------------------ the controller (PadNav)
 
 func pad_nav_roots() -> Array:
-	return [] if away or os == null or os.root == null else [os.root]
+	return [] if away or os == null else os.pad_roots()
 
 
 func pad_view_rect(_view: Viewport) -> Rect2:
 	return get_viewport().get_final_transform() * overlay.screen_rect()
+
+
+## HOOD 2000: Y, X, View, a window on the move, and the right stick's press, which brings the look back.
+func pad_input(event: InputEvent) -> bool:
+	if not is_open or not is_shell():
+		return false
+	var button := event as InputEventJoypadButton
+	if button != null and button.pressed and button.button_index == JOY_BUTTON_RIGHT_STICK:
+		turn(-_look)
+		return true
+	return not away and os.pad(event)
+
+
+## HOOD 2000: the shoulder buttons go through the tabs of the window in front, and from window to window without any.
+func pad_tab(dir: int) -> bool:
+	if not is_open or away or not is_shell() or os.front() == null or os.box_up() != null:
+		return false
+	for row: Node in os.front().find_children("*", "Container", true, false):
+		if row.has_meta(PadNav.TABS_META) and (row as Control).is_visible_in_tree():
+			return false
+	os.next_window(dir)
+	return true
 
 
 func pad_back() -> bool:

@@ -1,5 +1,5 @@
 extends Node
-## Gang headquarters and the heists that take them (J31, docs/gang_heists.md). By Rekington. All rights reserved (private test build, see LICENSE). Server:
+## Gang headquarters and the heists that take them (J31, docs/gang_heists.md). MIT, by Rekington. Server:
 ## modules/gang_heists.gd, switch `gang_heists`; with it off, or on another server, nothing of this shows.
 ##
 ## - At a headquarters building a gang member gets GANG HQ in the quick menu (Z): the window says who holds it, and has
@@ -285,7 +285,9 @@ func _draw_ours() -> void:
 	var cash := int(_stash.get("cash", 0))
 	_box.add_child(hood.ui.rule())
 	_box.add_child(_text(String(hood.t("Gang stash. %d of %d slots. Cash: %s.")) % [rows.size(), slots, _money(cash)]))
-	_box.add_child(_cash_line(hood.t("Take"), cash, func(n: int) -> void: _ask({"op": "cash", "amount": n})))
+	var take := bool(_stash.get("take", true))
+	if take:
+		_box.add_child(_cash_line(hood.t("Take"), cash, func(n: int) -> void: _ask({"op": "cash", "amount": n})))
 	var held := _cash_slot()
 	_box.add_child(_cash_line(hood.t("Put in"), int(held.get("count", 0)), func(n: int) -> void:
 		_ask({"op": "put", "slot": held["slot"], "id": held["id"], "count": n})))
@@ -293,9 +295,11 @@ func _draw_ours() -> void:
 	for i in maxi(slots, ceili(rows.size() / float(COLUMNS)) * COLUMNS):
 		var row: Dictionary = rows[i] if i < rows.size() else {}
 		_add_slot(grid, row, func() -> void:
-			_ask({"op": "take", "index": row["index"], "id": row["id"], "count": row["count"]}))
+			if take:
+				_ask({"op": "take", "index": row["index"], "id": row["id"], "count": row["count"]}))
 	_box.add_child(_scroll(grid, 190))
-	_box.add_child(_text(hood.t("Your pockets. Click to put in, click above to take.")))
+	_box.add_child(_text(hood.t("Your pockets. Click to put in, click above to take.") if take
+		else hood.t("Your pockets. Click to put in. Your rank can't take out.")))
 	var pockets := _grid()
 	for row: Dictionary in _pocket_rows():
 		_add_slot(pockets, row, func() -> void:
@@ -634,8 +638,8 @@ func _fill_hqs(contacts: Object, entry: Dictionary) -> void:
 			contacts.call(&"_line", entry, hood.t("Doors"), hood.t("Locked") if bool(mine.get("locked", true))
 				else hood.t("Open"), WHITE if bool(mine.get("locked", true)) else WARN)
 		if bool(_state.get("boss", false)):
-			_twice(contacts, entry, "hq_give_up", hood.t("Give it up"), hood.t("What is in the stash stays there. Tap again.")
-				if not bool(mine.get("lease", false)) else hood.t("The lease stays yours. Tap again."),
+			_asks_first(contacts, entry, hood.t("Give it up"), hood.t("What is in the stash stays there.")
+				if not bool(mine.get("lease", false)) else hood.t("The lease stays yours."),
 				{"op": "give_up", "sure": true})
 	if not _leases().is_empty():
 		contacts.call(&"_line", entry, hood.t("Use a lease"), str(_leases().size()), WHITE,
@@ -665,8 +669,8 @@ func _fill_site(contacts: Object, entry: Dictionary) -> void:
 		contacts.call(&"_line", entry, hood.t("You lie low for"), _left(rest), WARN)
 	if String(row.get("held", "")) == "theirs" and not bool(row.get("war", false)):
 		if bool(_state.get("lead", false)):
-			_twice(contacts, entry, "hq_war", hood.t("Declare war"),
-				hood.t("War starts at once and peace needs both of you. Tap again to declare it."),
+			_asks_first(contacts, entry, hood.t("Declare war"),
+				hood.t("War starts at once and peace needs both of you."),
 				{"op": "war", "site": _site, "sure": true})
 		else:
 			contacts.call(&"_note", entry, hood.t("Your boss has to declare war first."))
@@ -678,16 +682,15 @@ func _fill_site(contacts: Object, entry: Dictionary) -> void:
 func _fill_leases(contacts: Object, entry: Dictionary) -> void:
 	contacts.call(&"_note", entry, hood.t("You keep paying the rent. No gang stash, and nobody can take it in a heist."))
 	for row: Dictionary in _leases():
-		_twice(contacts, entry, "hq_lease_" + String(row.get("id", "")), String(row.get("name", "")),
-			hood.t("Tap again to make it the headquarters."), {"op": "lease", "lease": String(row.get("id", ""))}, WHITE)
+		_asks_first(contacts, entry, String(row.get("name", "")),
+			hood.t("This place becomes the headquarters."), {"op": "lease", "lease": String(row.get("id", ""))}, WHITE)
 
 
-func _twice(contacts: Object, entry: Dictionary, action: String, text: String, warning: String, request: Dictionary,
-		colour := BAD) -> void:
+## A button that says what it does on the question screen first (contacts.gd ask_sure); YES sends `request`.
+func _asks_first(contacts: Object, entry: Dictionary, text: String, warning: String, request: Dictionary, colour := BAD) -> void:
 	var press := func() -> void:
-		if bool(contacts.call(&"_confirmed", action, warning)):
-			_ask(request)
-	contacts.call(&"_act", entry, contacts.call(&"_confirm_label", action, text), press, colour)
+		contacts.call(&"ask_sure", text, [String(contacts.call(&"_screen_title")), warning], _ask.bind(request))
+	contacts.call(&"_act", entry, text, press, colour)
 
 
 func _redraw_phone() -> void:

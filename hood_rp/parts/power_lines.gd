@@ -1,6 +1,6 @@
 extends Node
 ## Power lines (feature `power_grid`, server modules/power_grid.gd, docs/power_grid.md). Copyright (c) 2026 Rekington.
-## All rights reserved (private test build, see LICENSE).
+## MIT licence.
 ##
 ## The game decides a knocked street lamp on every machine by itself and stands it up again after 60 s. On an RP server
 ## with the power grid on, the server's outage list is the truth: the shared table `power_outages`

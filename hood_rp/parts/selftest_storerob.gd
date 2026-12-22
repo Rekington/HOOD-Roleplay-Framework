@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the store robbery (J68; server modules/store_robbery.gd, client views/store_robbery.gd,
-## docs/store_robbery.md), run by parts/selftest.gd through its has_check and run_check (prefix storerob_). All rights reserved, by
+## docs/store_robbery.md), run by parts/selftest.gd through its has_check and run_check (prefix storerob_). MIT, by
 ## Rekington. Same shape as parts/selftest_surrender.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().

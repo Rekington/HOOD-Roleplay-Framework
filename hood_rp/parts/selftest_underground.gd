@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the casino downstairs (server modules/underground.gd, feature `underground`; docs/underground.md),
-## run by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Same shape as parts/selftest_kastel.gd.
+## run by parts/selftest.gd. MIT, by Rekington. Same shape as parts/selftest_kastel.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check(). Every check skips while the server has `underground` off.
@@ -47,11 +47,11 @@ const KASTEL_LINE := "KASTEL"                    # modules/texts.gd KASTEL_LINE
 const WAIT := 15.0
 const TEST_NUMBER := "555-0099"   # modules/calls.gd TEST_NUMBER
 ## I3: the bankers' first buttons (hood_rp_server data/banker_lines.gd), each then the game's Leave.
-const CASINO := ["rpl_stash_info", "rpl_show_vault", "rpl_crypto", "rpl_investments", "rpl_plates", "rpl_blueprints",
+const CASINO := ["rpl_show_vault", "rpl_crypto", "rpl_investments", "rpl_plates", "rpl_blueprints", "rpl_stash_info",
 	"leave"]
-const BANK := ["rpb_withdraw", "rpb_deposit", "rpb_vault", "rpb_case", "rpb_licences", "rpb_shares", "rpb_phones", "rpb_cards",
+const BANK := ["rpb_withdraw", "rpb_deposit", "rpb_vault_open", "rpb_case", "rpb_vault", "rpb_shares", "rpb_licences", "rpb_cards", "rpb_phones",
 	"leave"]
-const CASINO_LABELS := ["INFO: STASH", "OPEN THE STASH", "CRYPTO", "INVESTMENTS", "FAKE PLATES", "BLUEPRINTS", "Leave"]
+const CASINO_LABELS := ["OPEN THE STASH", "CRYPTO", "INVESTMENTS", "FAKE PLATES", "BLUEPRINTS", "INFO: STASH", "Leave"]
 
 var hood
 var net: Node
@@ -145,11 +145,18 @@ func _check_entries() -> Dictionary:
 	var data := {"lucky14": casino_ids, "bank": bank_ids}
 	if casino.is_empty() or bank.is_empty():
 		return _fail("no banker_lines_state for the bank or the Lucky 14 (server without banker_talk.gd?)", data)
-	if casino_ids != CASINO:
-		return _fail("the casino cashier's buttons are not %s" % [CASINO], data)
+	var want := CASINO.duplicate()
+	var want_labels := CASINO_LABELS.duplicate()
+	if net.feature_on("web_hidden"):
+		want.insert(want.find("rpl_stash_info"), "rpl_tunnel")
+		want_labels.insert(want_labels.find("INFO: STASH"), "TUNNEL CARD")
+	if casino_ids != want:
+		return _fail("the casino cashier's buttons are not %s" % [want], data)
 	var want_bank: Array = BANK.duplicate()
 	if bank_ids.has("rpb_loan"):   # the loan button, only while loans are on
 		want_bank.insert(want_bank.find("rpb_shares") + 1, "rpb_loan")
+	if bank_ids.has("rpb_wallets"):   # only for somebody who may have one
+		want_bank.insert(want_bank.find("rpb_vault_open") + 1, "rpb_wallets")
 	if bank_ids != want_bank:
 		return _fail("the bank clerk's buttons are not %s" % [want_bank], data)
 	var show: Dictionary = (casino.get("nodes", {}) as Dictionary).get("rpl_show_vault", {})
@@ -157,11 +164,11 @@ func _check_entries() -> Dictionary:
 		return _fail("the cashier's OPEN THE STASH does not open the stash", data)
 	var labels: Array = []
 	for b: Variant in casino.get("root", []):
-		if b is Dictionary:
+		if b is Dictionary and String((b as Dictionary).get("id", "")) != "rpl_number":
 			labels.append(String((b as Dictionary).get("label", "")))
 	data["lucky14_labels"] = labels
-	if labels != CASINO_LABELS:
-		return _fail("the casino cashier's buttons read %s, not %s" % [labels, CASINO_LABELS], data)
+	if labels != want_labels:
+		return _fail("the casino cashier's buttons read %s, not %s" % [labels, want_labels], data)
 	var invest: Dictionary = (casino.get("nodes", {}) as Dictionary).get("rpl_investments", {})
 	if not (invest.get("options", []) as Array).has("rpl_stocks_open"):
 		return _fail("the cashier's INVESTMENTS does not lead to TRADE STOCKS", data)
@@ -376,7 +383,8 @@ func _piece(piece: String) -> Object:
 static func _only_ids(rows: Array) -> Array:
 	var out: Array = []
 	for row: Dictionary in rows:
-		out.append(String(row["id"]))
+		if not String(row["id"]).ends_with("_number"):   # only until the phone has it
+			out.append(String(row["id"]))
 	return out
 
 

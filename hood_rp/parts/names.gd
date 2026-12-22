@@ -25,12 +25,14 @@ extends Node
 ## metagame. A few times a second this part casts a ray from the camera to each other player's tag and fades the
 ## tag out (modulate alpha 0) when anything solid is in between. The game keeps full control of `visible`; we only
 ## touch the alpha, and put it back when we leave an RP server. The same result per player is kept for the voice icons
-## (views/voice_hud.gd): sees_peer(peer_id).
+## (views/voice_hud.gd): sees_peer(peer_id). A tag farther than TAG_FAR is hidden as well (2026-12-18): you see somebody
+## from afar, you don't read who they are.
 
 signal changed
 
 const CHECK_EVERY := 1.0   # real seconds between checks for new player bodies
 const SIGHT_EVERY := 0.2   # seconds between line of sight checks for name tags
+const TAG_FAR := 10.0       # metres: a name tag farther away than this is hidden too
 const UNKNOWN := "???"
 const TAG_ALPHA_META := &"hood_rp_tag_alpha"   # [modulate.a, outline_modulate.a] before we hid the tag
 
@@ -142,7 +144,7 @@ func _physics_process(delta: float) -> void:
 
 ## Fade each other player's name tag out while a wall (anything solid) is between the camera and their head.
 func _check_sight() -> void:
-	var cam := get_viewport().get_camera_3d()
+	var cam := net.camera() as Camera3D
 	if cam == null:
 		return
 	var space := cam.get_world_3d().direct_space_state
@@ -163,7 +165,7 @@ func _check_sight() -> void:
 		skip.append_array(_rids_of(body))
 		query.exclude = skip
 		var clear := space.intersect_ray(query).is_empty()
-		_set_tag_seen(body.name_tag, clear)
+		_set_tag_seen(body.name_tag, clear and from.distance_to(to) <= TAG_FAR)
 		if clear:
 			seen[body.peer_id] = true
 	_seen = seen

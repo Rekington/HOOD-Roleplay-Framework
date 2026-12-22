@@ -1,7 +1,7 @@
 extends VBoxContainer
 ## J56: the programs of Ledgerline 2000, the computer of a shop a player runs (views/computer_os.gd PROGRAMS): Stock and
 ## Orders, Prices, Takings (with a graph), Staff and Wages, Contracts. It shows what hood_rp_server
-## modules/business_computer.gd sent, which is only what this person's rights allow. Copyright (c) 2026
+## modules/business_computer.gd sent, which is only what this person's rights allow. MIT License, Copyright (c) 2026
 ## Rekington. See docs/business_computer.md.
 ##
 ## It decides nothing. Every button sends the message the phone sends (views/businesses.gd: `business` and
@@ -20,7 +20,9 @@ const STAFF_SIDE := 320
 const RIGHTS := ["stock", "prices", "till", "hire"]
 const RIGHT_NAMES := {"stock": "Stock", "prices": "Prices", "till": "Till", "hire": "Hire"}
 const SPANS := [7, 30]
-const FIGURES := {"money": "Money", "n": "Sales", "units": "Items"}
+const FIGURES := {"money": "Money", "n": "Sales", "units": "Items", "cash": "Cash", "top": "Top cash"}
+const FIGURE_WIDE := {"money": 76, "n": 70, "units": 70, "cash": 64, "top": 96}   # all five and a list of shops fit on the bar
+const CASH_FIGURES := ["cash", "top"]   # only where the server sends them: how much was cash, and the biggest cash sale
 const CASH_STEPS := [-1000, -100, -10, 10, 100, 1000]
 const MOST_CASH := 1000000     # the phone's own limit of the amount
 const STATES := {"open": "Waiting", "running": "Running", "done": "Work done", "dispute": "Disputed", "paid": "Paid",
@@ -63,6 +65,7 @@ var _confirm := ""           # the deed the next press does, "" when it only ask
 var _confirm_left := 0.0
 var _again := 0.0            # until fresh numbers are asked for
 var _plot
+var _which: Button            # the list of shops, on a home computer
 
 
 func setup(os, page_id: String) -> void:
@@ -86,6 +89,11 @@ func setup(os, page_id: String) -> void:
 
 
 func fill_toolbar(box: HBoxContainer) -> void:
+	var shops: Array = _list(_os.state["ledger"], "shops") if _os.state.get("ledger") is Dictionary else []
+	if shops.size() > 1:   # Ledgerline Remote, on a home computer: which of their shops
+		_which = _os.drop(shops.map(func(s: Dictionary) -> Array: return [str(s["id"]), str(s["name"])]), str(_os.state["ledger"].get("shop", {}).get("id", "")), _turn_to, 180)
+		_which.name = "Which"
+		box.add_child(_which)
 	match page:
 		"stock":
 			_button(box, "Open", 170)
@@ -96,9 +104,13 @@ func fill_toolbar(box: HBoxContainer) -> void:
 			_button(box, "SetPrice", 200)
 		"takings":
 			for figure: String in FIGURES:
-				_toggle(box, "Figure_" + figure, String(FIGURES[figure]), _change.bind("figure", figure), 90)
+				_toggle(box, "Figure_" + figure, String(FIGURES[figure]), _change.bind("figure", figure), int(FIGURE_WIDE[figure]))
+			var spans: Array = []
 			for span: int in SPANS:
-				_toggle(box, "Span_%d" % span, "%d days" % span, _change.bind("span", span), 90)
+				spans.append([str(span), "%d days" % span])
+			var pick: Button = _os.drop(spans, str(int(_d["span"])), func(id: String) -> void: _change("span", int(id)), 110)
+			pick.name = "Span"
+			box.add_child(pick)
 		"staff":
 			_button(box, "Hire", 170)
 		_:
@@ -106,6 +118,12 @@ func fill_toolbar(box: HBoxContainer) -> void:
 			_button(box, "Send", 180)
 	var hint := _label(box, "Hint", 1)
 	hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+
+## Another shop: what was made up for the last one is dropped.
+func _turn_to(id: String) -> void:
+	_d.merge({"group": "", "item": "", "basket": {}, "prices": {}, "cash": 0, "wage": 0, "person": 0, "near": 0, "deal": "", "making": false, "new": {}}, true)
+	_os.ask_for(_which, "ledger_shop", {"shop": id}, true)
 
 
 func refresh(state: Dictionary) -> void:
@@ -118,9 +136,58 @@ func status_text() -> String:
 	if shop.is_empty():
 		return ""
 	var out := "%s, %s" % [shop["name"], "open" if bool(shop["open"]) else "closed"]
-	if _may("till"):
+	if _may("till") or bool(shop.get("police", false)):
 		out += "    Till %s" % _money(int(shop.get("till", 0)))
+		if _ledger().has("live"):
+			out += ", live" if bool(_ledger()["live"]) else ""
+	if bool(shop.get("police", false)):   # an officer with a warrant (hood_rp_server data/shop_books.gd): nothing here can be pressed
+		out += "    Search warrant: only to look at"
+	if bool(shop.get("down", false)):
+		out += "    The shop's network is down: only to look at"
 	return out
+
+
+func menus() -> Array:
+	var items: Array = []
+	if page == "takings":
+		items.append(_os.word("print", _print_day, {"enabled": _os.can_print()}))
+	elif page == "prices":
+		items.append(_os.word("print", _print_prices, {"enabled": _os.can_print()}))
+	return [{"title": "File", "items": items + [{"sep": true}, _os.word("close", func() -> void: _os.close_window(_os.window_of(self).id))]}] if not items.is_empty() else []
+
+
+func _print_day() -> void:
+	_os.print_text(self, "Day Sheet, %s" % str(_shop().get("name", "")), day_sheet(_shop(), _list(_ledger(), "days"), _money))
+
+
+func _print_prices() -> void:
+	_os.print_text(self, "Price list, %s" % str(_shop().get("name", "")), price_list(_list(_shop(), "stock"), _money))
+
+
+## What a day's paper says. Pure. `days`: oldest first, today last.
+static func day_sheet(shop: Dictionary, days: Array, money: Callable) -> String:
+	var out := PackedStringArray([str(shop.get("name", "")).to_upper(), "Day Sheet", "", "Sales today: %s" % money.call(int(shop.get("today", 0))),
+		"Last 7 days: %s" % money.call(int(shop.get("week", 0))), "In the till: %s" % money.call(int(shop.get("till", 0)))])
+	var last: Array = days.slice(-7)
+	if not last.is_empty():
+		out.append_array(["", "Day by day:"])
+	for i: int in last.size():
+		var back := last.size() - 1 - i
+		out.append("%s: %s, %d sold" % ["Today" if back == 0 else "%d day%s ago" % [back, "" if back == 1 else "s"], money.call(int(last[i].get("money", 0))), int(last[i].get("units", 0))])
+	return "\n".join(out)
+
+
+## A price list for the counter. Pure.
+static func price_list(stock: Array, money: Callable) -> String:
+	var out := PackedStringArray(["PRICE LIST"])
+	var groups := {}
+	for row: Dictionary in stock:
+		if int(row.get("units", 0)) > 0:
+			(groups.get_or_add(str(row.get("group", "")), []) as Array).append("%s  %s" % [row["name"], money.call(int(row["price"]))])
+	for group: String in groups:
+		out.append_array(["", group])
+		out.append_array(groups[group])
+	return "\n".join(out) if groups.size() > 0 else "PRICE LIST\n\nNothing in stock."
 
 
 ## The server answered one of the phone's messages (computer_os.gd answered). What is done is made up no more.
@@ -187,6 +254,11 @@ func _may(right: String) -> bool:
 
 func _inside() -> bool:
 	return bool(_shop().get("in", false))
+
+
+## In the shop, or at a home computer with Ledgerline Remote: everything but cash and hiring.
+func _can_act() -> bool:
+	return _inside() or bool(_shop().get("remote", false))
 
 
 func _money(amount: int) -> String:
@@ -265,9 +337,10 @@ func _write(node_name: String, text: String) -> void:
 		l.visible = text != ""
 
 
-## A button with a deed.
-func _button(parent: Container, node_name: String, wide := 0) -> void:
-	var b: Button = _os.button("", _press_deed.bind(node_name), Vector2(wide, 38))
+## A button with a deed. `box`: a check box, ticked while its deed is "on".
+func _button(parent: Container, node_name: String, wide := 0, box := false) -> void:
+	var press := _press_deed.bind(node_name)
+	var b: Button = _os.check("", press, Vector2(wide, 38)) if box else _os.button("", press, Vector2(wide, 38))
 	b.name = node_name
 	if wide == 0:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -289,17 +362,13 @@ func _mark(node_name: String, on: bool) -> void:
 	var b: Button = _toggles.get(node_name)
 	if b == null:
 		return
-	if on:
-		b.add_theme_stylebox_override(&"normal", _os.bevel(_os.look["accent"], true))
-	else:
-		b.remove_theme_stylebox_override(&"normal")
+	_os.light_tab(b, on)
 
 
 ## Buttons that change a number: those that take off, the number itself, those that add.
 func _stepper(parent: Container, node_name: String, bys: Array, change: Callable) -> void:
 	var line := _line(parent, 4)
 	_boxes["Steps" + node_name] = line
-	var wide := 58 if absi(int(bys[0])) >= 100 or absi(int(bys[bys.size() - 1])) >= 100 else 48
 	var made: Array = []
 	var shown := false
 	for by: int in bys:
@@ -309,9 +378,10 @@ func _stepper(parent: Container, node_name: String, bys: Array, change: Callable
 			value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			value.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		var entry := {"by": by}
+		var wide := 62 if absi(by) >= 100 else (56 if absi(by) >= 10 else 42)
 		var b: Button = _os.button("", func() -> void: change.call(int(entry["by"])), Vector2(wide, 38))
 		b.name = "%s%d" % [node_name + ("Less" if by < 0 else "More"), made.size()]
-		b.add_theme_font_size_override(&"font_size", 14)
+		b.add_theme_font_size_override(&"font_size", 15 if _os.has_method(&"m") else 14)
 		line.add_child(b)
 		entry["button"] = b
 		made.append(entry)
@@ -413,7 +483,7 @@ func _build_goods() -> void:
 	var line := _line(self, 12)
 	line.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_table(line, "Kinds", "kinds", true, "", 0.6)
-	_table(line, "Goods", page, true, "Nothing to sell here")
+	_table(line, "Goods", page, true, "Bare shelves. Very tidy")
 	_tables["Kinds"].picked.connect(func(index: int) -> void: _change("group", String(_rows["Kinds"][index])))
 	_tables["Goods"].picked.connect(func(index: int) -> void: _change("item", String(_rows["Goods"][index]["id"])))
 	var side := _side(line, SIDE)
@@ -457,7 +527,7 @@ func _order() -> Dictionary:
 
 
 func _can_order() -> bool:
-	return _may("stock") and _inside() and (_shop().get("order", {}) as Dictionary).is_empty()
+	return _may("stock") and _can_act() and (_shop().get("order", {}) as Dictionary).is_empty()
 
 
 func _show_goods() -> void:
@@ -504,6 +574,9 @@ func _show_item() -> void:
 	if page == "stock":
 		var some: bool = int(_order()["boxes"]) > 0
 		hint = _van_text()
+		var room: Variant = _shop().get("room")
+		if hint == "" and room is Array and (room as Array).size() == 2:
+			hint = "Stock room: %d of %d boxes" % [int(room[0]), int(room[1])]
 		if hint == "" and _can_order() and not some:
 			hint = "Pick goods, then boxes"
 		if _toggles.has("Clear"):
@@ -572,7 +645,7 @@ func _show_price(row: Dictionary) -> void:
 	if _may("stock") and int(row["cost"]) > 0:
 		about += "\nCosts you %s" % _money(int(row["cost"]))
 	_write("About", about)
-	var on: bool = _may("prices") and _inside() and int(row["high"]) > int(row["low"])
+	var on: bool = _may("prices") and _can_act() and int(row["high"]) > int(row["low"])
 	_boxes["StepsPrice"].visible = on
 	_write("StepTitle", "Your price" if on else "")
 	if on:
@@ -590,7 +663,7 @@ func _step_price(by: int) -> void:
 
 
 func _deeds_goods() -> void:
-	if _inside() and (_may("stock") or _may("prices")):
+	if _can_act() and (_may("stock") or _may("prices")):
 		var on := bool(_shop()["open"])
 		_deeds["Open"] = deed("Close the shop" if on else "Open the shop", "", "business", "open", {"on": not on})
 	if page == "stock":
@@ -600,7 +673,7 @@ func _deeds_goods() -> void:
 				{"basket": order["basket"], "cost": int(order["cost"])})
 		return
 	var row := _item()
-	if not row.is_empty() and _may("prices") and _inside() and _want_price(row) != int(row["price"]):
+	if not row.is_empty() and _may("prices") and _can_act() and _want_price(row) != int(row["price"]):
 		_deeds["SetPrice"] = deed("Sell it for %s" % _money(_want_price(row)), "", "business", "price",
 			{"item": String(row["id"]), "price": _want_price(row)})
 
@@ -632,7 +705,7 @@ func _build_takings() -> void:
 	sum.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var line := _line(self, 12)
 	line.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_table(line, "Sales", "sales", false, "No sales yet")
+	_table(line, "Sales", "sales", false, "No sales yet. Smile more")
 	_table(line, "Moves", "moves", false, "No moves yet")
 	var cash := _line(self, 8)
 	_boxes["Cash"] = cash
@@ -659,7 +732,13 @@ static func graph_line(values: Array) -> PackedVector2Array:
 func _show_takings() -> void:
 	var shop := _shop()
 	var days: Array = _list(_ledger(), "days").slice(-int(_d["span"]))
+	var with_cash: bool = not days.is_empty() and (days.back() as Dictionary).has("cash")
 	var figure := String(_d["figure"])
+	if CASH_FIGURES.has(figure) and not with_cash:
+		figure = "money"
+	for id: String in CASH_FIGURES:
+		if _toggles.has("Figure_" + id):
+			(_toggles["Figure_" + id] as Button).visible = with_cash
 	var values: Array = []
 	var best := 0
 	var sum := 0
@@ -670,22 +749,21 @@ func _show_takings() -> void:
 		sum += v
 	for id: String in FIGURES:
 		_mark("Figure_" + id, id == figure)
-	for span: int in SPANS:
-		_mark("Span_%d" % span, span == int(_d["span"]))
-	_write("Today", "Sales today: %s" % _money(int(shop.get("today", 0))))
+	_write("Today", "Sales today: %s%s" % [_money(int(shop.get("today", 0))), "" if not _ledger().has("live") else (" (till: live)" if bool(_ledger()["live"]) else " (till: not online)")])
 	_write("Week", "Last 7 days: %s" % _money(int(shop.get("week", 0))))
 	_plot.set_line(graph_line(values), _os.look["accent"], "No history yet" if values.size() < 2 else "")
 	var back := values.size() - 1
 	_write("From", " " if back < 1 else "%d day%s ago" % [back, "" if back == 1 else "s"])
 	_write("Best", " " if back < 1 else "Best day: %s" % _figure_text(best))
-	_write("Sum", " " if back < 1 else "Together: %s" % _figure_text(sum))
+	_write("Sum", " " if back < 1 or figure == "top" else "Together: %s" % _figure_text(sum))
 	var sales: Array = []
 	for sale: Array in _list(shop, "sales"):
 		sales.append([String(sale[3]) if int(sale[2]) <= 1 else "%d items" % int(sale[2]), _money(int(sale[1]))])
 	_tables["Sales"].set_rows(sales)
 	var moves: Array = []
 	for move: Array in _list(shop, "moves"):
-		moves.append([String(move[2]).capitalize(), _money(int(move[1]))])
+		var who := String(move[3]) if move.size() > 3 else ""
+		moves.append([String(move[2]).capitalize() + (", " + who if who != "" else ""), _money(int(move[1]))])
 	_tables["Moves"].set_rows(moves)
 	_boxes["Cash"].visible = _may("till") and _inside()
 	_paint_steps("Amount", int(_d["cash"]), 0, MOST_CASH, _money(int(_d["cash"])))
@@ -693,7 +771,7 @@ func _show_takings() -> void:
 
 
 func _figure_text(value: int) -> String:
-	return _money(value) if String(_d["figure"]) == "money" else String(_press.commas(value))
+	return _money(value) if String(_d["figure"]) in ["money", "cash", "top"] else String(_press.commas(value))
 
 
 func _deeds_takings() -> void:
@@ -711,7 +789,7 @@ func _build_staff() -> void:
 	var line := _line(self, 12)
 	line.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var left := _column(line, "Left")
-	_table(left, "People", "staff", true, "Nobody works here yet", 1.6)
+	_table(left, "People", "staff", true, "Nobody works here. You do", 1.6)
 	_table(left, "Near", "near", true, "Nobody near")
 	_tables["People"].picked.connect(func(index: int) -> void:
 		_d["wage"] = 0
@@ -723,7 +801,7 @@ func _build_staff() -> void:
 	for pair: Array in [["stock", "prices"], ["till", "hire"]]:
 		var two := _line(side)
 		for right: String in pair:
-			_button(two, "Right_" + right)
+			_button(two, "Right_" + right, 0, true)
 	_label(side, "StepTitle", 1)
 	_label(side, "Wage", 1)
 	var change := func(by: int) -> void: _change("wage", clampi(int(_d["wage"]) + by, 0, int(_shop().get("till", 0))))
@@ -760,7 +838,7 @@ func _show_staff() -> void:
 		if int(near[i]["peer"]) == int(_d["near"]):
 			beside = i
 	_rows["Near"] = near
-	_tables["Near"].visible = _may("hire")
+	_tables["Near"].visible = _may("hire") and _inside()
 	_tables["Near"].set_rows(names)
 	_tables["Near"].select(beside)
 	_write("Hint", "Pick somebody" if at < 0 and not staff.is_empty() else "")
@@ -769,7 +847,7 @@ func _show_staff() -> void:
 	if row.is_empty():
 		return
 	_write("Name", String(row["name"]))
-	_write("About", "They may use" if bool(row["can"]) and _inside() else "")
+	_write("About", "They may use" if bool(row["can"]) and _can_act() else "")
 	var pays := _pays(row)
 	_write("StepTitle", "Wage from the till" if pays else "")
 	_write("Wage", _money(int(_d["wage"])) if pays else "")
@@ -779,11 +857,11 @@ func _show_staff() -> void:
 
 
 func _pays(row: Dictionary) -> bool:
-	return _may("till") and _inside() and not bool(row["me"])
+	return _may("till") and _can_act() and not bool(row["me"])
 
 
 func _deeds_staff() -> void:
-	if not _inside():
+	if not _can_act():
 		return
 	var other := _find(_list(_shop(), "near"), "peer", _d["near"])
 	if _may("hire") and not other.is_empty():
@@ -796,8 +874,9 @@ func _deeds_staff() -> void:
 		for right: String in RIGHTS:
 			if _may(right) and (right != "hire" or bool(_shop().get("mine", false))):
 				var on: bool = (row["rights"] as Array).has(right)
-				_deeds["Right_" + right] = deed("%s: %s" % [RIGHT_NAMES[right], "yes" if on else "no"], "", "business", "rights",
+				_deeds["Right_" + right] = deed(String(RIGHT_NAMES[right]), "", "business", "rights",
 					{"who": who, "right": right, "on": not on})
+				_os.tick(_buttons["Right_" + right], on)
 		_deeds["Fire"] = deed("Let them go", "Really let them go?", "business", "fire", {"who": who})
 	var wage := int(_d["wage"])
 	if _pays(row) and wage > 0 and wage <= int(_shop().get("till", 0)):
@@ -808,7 +887,7 @@ func _deeds_staff() -> void:
 
 func _build_deals() -> void:
 	var all := _column(self, "List")
-	_table(all, "Deals", "deals", true, "No contracts")
+	_table(all, "Deals", "deals", true, "No contracts. No small print")
 	_tables["Deals"].picked.connect(func(index: int) -> void: _change("deal", String(_rows["Deals"][index])))
 	var detail := _label(all, "Detail", 4)
 	detail.custom_minimum_size = Vector2(0, 88)
@@ -877,7 +956,16 @@ func _deal_text() -> String:
 		return "%s for %s.\nBring it to %s within %d h. From your own stock, one a day." % [city["title"],
 			_money(int(city["price"])), city["at"], int(city["hours"])]
 	var c := _deal()
+	if bool(_shop().get("police", false)):
+		return "" if c.is_empty() else read_text(c, String(_shop().get("name", "")))
 	return "" if c.is_empty() else deal_text(c, _inside())
+
+
+## A contract as somebody reads it who is on neither side. Pure.
+static func read_text(c: Dictionary, shop: String) -> String:
+	var ours := String(c["side"]) == "seller"
+	var text := "%s. %s delivers, %s pays." % [c["title"], shop if ours else String(c["with"]), String(c["with"]) if ours else shop]
+	return text + ("\nDelivered %d of %d, to %s." % [int(c["delivered"]), int(c["units"]), c["at"]] if String(c["kind"]) == "goods" else "")
 
 
 ## What there is to say about a contract, in the phone's words. Pure.

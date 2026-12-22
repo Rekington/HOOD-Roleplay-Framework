@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the Economy app on the phone kit (J55: views/bank_app.gd, views/market.gd), run by parts/selftest.gd.
-## Copyright (c) 2026 Rekington. Docs: docs/vault_bank.md "The Economy app", docs/phone_kit.md.
+## MIT License, Copyright (c) 2026 Rekington. Docs: docs/vault_bank.md "The Economy app", docs/phone_kit.md.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
 ## It sends nothing that changes a save: long texts come from made-up answers (bank_app.gd show_made_up, under which
@@ -108,11 +108,16 @@ func _check_walk() -> Dictionary:
 		bad.append("Back from the market ends on %s" % _mode())
 	if net.feature_on("stocks"):
 		await _press("Stocks", "stocks", "Stock market", bad, walked)
+		var exchanges: bool = net.feature_on("exchanges")   # F10.3: the companies are one screen further in
+		if exchanges and await _press_mark("exchange", bad):
+			await _look("exchange", "", bad, walked)
 		if await _press_mark("company", bad):
 			await _look("stock", "", bad, walked)
 			if await _press_mark("day", bad):
 				await _look("day", "", bad, walked)
 				await _back_to("stock", bad)
+			if exchanges:
+				await _back_to("exchange", bad)
 			await _back_to("stocks", bad)
 		await _back_to("home", bad)
 	await _press("Agreements", "agreements", "Agreements", bad, walked)
@@ -152,6 +157,13 @@ func _check_long() -> Dictionary:
 				if not _all_text().contains("Pay $"):
 					bad.append("one press on a bill doesn't ask before it pays")
 				await _look("invoices", "Bills", bad, walked)
+				await _press_mark("bill", bad)   # the second press sends: nothing more to press until the new bills
+				if not _all_text().contains("Sent..."):
+					bad.append("a paid bill doesn't say Sent...")
+				if (bank.call(&"screen_rows") as Array).any(func(b: Variant) -> bool: return String((b as Node).get_meta(&"rp_row", "")) == "bill"):
+					bad.append("a bill can be pressed while a payment is on its way")
+				await _look("invoices", "Bills", bad, walked)
+	await _contract_words(bank, bad)
 	if net.feature_on("stocks"):
 		bank.call(&"_open_stock", "selftest")
 		await _look("stock", "", bad, walked)
@@ -167,6 +179,24 @@ func _check_long() -> Dictionary:
 			bad.append("a day without a split doesn't say so")
 	bank.call(&"show_made_up", {})
 	return _done(bad, "%d screens with the longest texts, nothing cut" % walked.size(), {"walked": walked})
+
+
+## Courier contracts: asked, not answered, none and off read differently, and "none" only comes after an answer.
+func _contract_words(bank: Object, bad: Array[String]) -> void:
+	var cases: Object = bank.call(&"_cases")
+	if cases == null or not net.feature_on("courier_hire"):
+		return
+	var real: Dictionary = cases.get(&"_hires")
+	for step: Array in [[{}, Time.get_ticks_msec(), "Asking..."], [{}, 1, "Information unavailable."],
+			[{"on": true, "contracts": []}, -1, "No courier contracts."], [{"on": false}, -1, "Courier deliveries are off on this server."]]:
+		cases.set(&"_hires", step[0])
+		bank.set(&"_hires_ms", step[1])
+		bank.call(&"_go", "contracts")
+		await _frames(2)
+		if not _all_text().contains(hood.t(String(step[2]))):
+			bad.append("courier contracts don't say \"%s\"" % step[2])
+	cases.set(&"_hires", real)
+	bank.set(&"_hires_ms", -1)
 
 
 ## Answers as the server writes them, with the longest texts it could.

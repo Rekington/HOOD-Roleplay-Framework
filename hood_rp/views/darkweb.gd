@@ -1,6 +1,6 @@
 extends Node
 ## Dark web app on the in-game phone (feature switch `darkweb`; server: hood_rp_server/modules/darkweb.gd, design in
-## docs/darkweb.md), and the KASTEL Network app it turns into downstairs at the Lucky 14 (docs/kastel_network.md). All rights reserved
+## docs/darkweb.md), and the KASTEL Network app it turns into downstairs at the Lucky 14 (docs/kastel_network.md). MIT
 ## License, Copyright (c) 2026 Rekington. Registered as `hood_rp_darkweb`; built from the phone kit (J55,
 ## docs/phone_kit.md, views/phone_row.gd): one header, one button size, tight rows, graphs, no filler lines.
 ##
@@ -590,6 +590,9 @@ func _fill_home(entry: Dictionary) -> void:
 			_line(entry, String(plan.get("name", "")), hood.t("Planned"), CHIP_HOLD,
 				_open_heist.bind(String(plan.get("heist", ""))))
 		buttons.append({"id": "Heists", "title": hood.t("Heists"), "press": _open_heists})
+	if net.feature_on("smallads") and _unlocked:   # herald_smallads: a folded note waits at a Herald counter
+		buttons.append({"id": "Words", "title": hood.t("This week's words"),
+			"press": func() -> void: net.request("smallads_words_ask", {})})
 	_buttons(entry, buttons)
 
 
@@ -770,7 +773,7 @@ func _fill_kastel_home(entry: Dictionary) -> void:
 ## What you have down here, each on its row.
 func _balance(entry: Dictionary) -> void:
 	if net.feature_on("crypto"):
-		_line(entry, hood.t("Banked coins"), _price(float(_crypto.get("total", 0))) if bool(_crypto.get("ok", false)) else "...")
+		_line(entry, hood.t("Coins on the blockchain"), _price(float(_crypto.get("total", 0))) if bool(_crypto.get("ok", false)) else "...")
 		var carried: Array = _crypto.get("carried", []) if _crypto.get("carried") is Array else []
 		if not carried.is_empty():
 			var worth := 0
@@ -785,7 +788,7 @@ func _balance(entry: Dictionary) -> void:
 
 ## What the banked coins would sell for, over time.
 func _coins_chart(entry: Dictionary) -> void:
-	var opts := {"title": hood.t("Banked coins")}
+	var opts := {"title": hood.t("Coins on the blockchain")}
 	if bool(_crypto.get("ok", false)):
 		opts["value"] = int(_crypto.get("total", 0))
 	_chart(entry, "coins", opts)
@@ -886,7 +889,7 @@ func _fill_crypto(entry: Dictionary) -> void:
 		return
 	if _crypto_status != "":
 		_say(entry, hood.t(_crypto_status))
-	_section(entry, hood.t("Banked coins"))
+	_section(entry, hood.t("Coins on the blockchain"))
 	var held := 0
 	for c: Variant in _crypto.get("coins", []):
 		if c is Dictionary and int((c as Dictionary).get("held", 0)) > 0:
@@ -896,7 +899,7 @@ func _fill_crypto(entry: Dictionary) -> void:
 				_price(float(mine.get("value", 0))), CHIP_YOURS, _open_coin.bind(String(mine.get("id", ""))),
 				hood.t("You paid %s") % _money(int(mine.get("paid", 0))))
 	if held == 0:
-		_line(entry, hood.t("None banked"))
+		_line(entry, hood.t("None there"))
 	_line(entry, hood.t("Pocket cash"), _money(int(_crypto.get("cash", 0))))
 	if held > 0:
 		_coins_chart(entry)
@@ -960,7 +963,7 @@ func _fill_coin(entry: Dictionary) -> void:
 		_say(entry, hood.t(_crypto_status))
 	var held := int(c.get("held", 0))
 	if held > 0:
-		_line(entry, hood.t("Banked"), "%s %s" % [_coins(held), tag])
+		_line(entry, hood.t("On the blockchain"), "%s %s" % [_coins(held), tag])
 		_line(entry, hood.t("Sells for"), _price(float(c.get("value", 0))))
 		_line(entry, hood.t("You paid"), _money(int(c.get("paid", 0))))
 	_line(entry, hood.t("Pocket cash"), _money(int(_crypto.get("cash", 0))))
@@ -1028,7 +1031,7 @@ func _fill_days(entry: Dictionary) -> void:
 			var move := (price - before) / before * 100.0
 			value = "%s  %s" % [_percent(move), value]
 			colour = UP if move >= 0.0 else DOWN
-		_line(entry, hood.t("Day %d") % int(h.get("day", 0)), value, colour, Callable(), detail)
+		_line(entry, _market_day(int(h.get("day", 0)), hood.t("Day %d") % int(h.get("day", 0))), value, colour, Callable(), detail)
 
 
 ## Price: where it stands (and for a coin how far supply lifts it off the floor and what trading did), then the
@@ -1070,7 +1073,7 @@ func _fill_price(entry: Dictionary) -> void:
 	for n: Variant in source.get("news", []):
 		if n is Dictionary and String((n as Dictionary).get("id", "")) == id:
 			any = true
-			_news_line(entry, n, Callable(), hood.t("Day %d") % int((n as Dictionary).get("day", 0)))
+			_news_line(entry, n, Callable(), _market_day(int((n as Dictionary).get("day", 0)), hood.t("Day %d") % int((n as Dictionary).get("day", 0))))
 	if not any:
 		_para(entry, hood.t("Nothing in the news yet."))
 
@@ -1127,7 +1130,7 @@ func _fill_trades(entry: Dictionary) -> void:
 func _trade_line(entry: Dictionary, row: Dictionary, mark: bool) -> void:
 	var buy := String(row.get("side", "")) == "buy"
 	var amount := "%s %s" % [_coins(int(row.get("u", 0))), String(row.get("tag", ""))]
-	var day: String = hood.t("Day %d") % int(row.get("day", 0))
+	var day: String = _market_day(int(row.get("day", 0)), hood.t("Day %d") % int(row.get("day", 0)))
 	_line(entry, hood.t("Bought %s") % amount if buy else hood.t("Sold %s") % amount,
 		hood.t("%s each") % _price(float(row.get("fill", 0.0))), UP if buy else DOWN,
 		_open_coin.bind(String(row.get("id", ""))),
@@ -1394,7 +1397,7 @@ func _fill_news(entry: Dictionary) -> void:
 		if n is Dictionary:
 			var row: Dictionary = n
 			_news_line(entry, row, _open_coin.bind(String(row.get("id", ""))),
-				hood.t("Day %d, %s") % [int(row.get("day", 0)), String(row.get("name", ""))])
+				(_market_day(int(row.get("day", 0)), "") + ", " + String(row.get("name", ""))) if bool(_cdate().on()) else hood.t("Day %d, %s") % [int(row.get("day", 0)), String(row.get("name", ""))])
 
 
 # ------------------------------------------------------------------ KASTEL stocks (server modules/kastel_stocks.gd)
@@ -2014,3 +2017,13 @@ func _money(amount: int) -> String:
 		out = "," + digits.right(3) + out
 		digits = digits.left(digits.length() - 3)
 	return ("-$" if amount < 0 else "$") + digits + out
+
+
+## ../city_date.gd: the city's date while `city_date` is on (docs/city_date.md).
+func _cdate() -> GDScript:
+	return load((get_script() as Script).resource_path.get_base_dir().get_base_dir().path_join("city_date.gd"))
+
+
+## A market day as the city's date: market day 0 is game day 1 (crypto.gd's default market day of 24 game hours).
+func _market_day(market_day: int, off: String) -> String:
+	return _cdate().day(market_day + 1, off)

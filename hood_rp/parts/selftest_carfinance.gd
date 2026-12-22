@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for car finance (J53; server modules/car_finance.gd, docs/car_finance.md, the dealer's button in
-## views/car_finance.gd, the screens in views/bank_app.gd), run by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE).
+## views/car_finance.gd, the screens in views/bank_app.gd), run by parts/selftest.gd. MIT, by Rekington.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
 ## Nothing is bought or paid: the rules run on scratch books, the windows on made-up answers.

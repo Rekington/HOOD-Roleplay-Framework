@@ -1,6 +1,6 @@
 extends Node
 ## The city's ATMs on an RP server (G12, Rekington 2026-12-11: "making the ATMs work for the vault system in-game,
-## and displaying the number from the vault locally instead on the ATMs"). Copyright (c) 2026 Rekington.
+## and displaying the number from the vault locally instead on the ATMs"). MIT License, Copyright (c) 2026 Rekington.
 ## Docs: docs/vault_bank.md "ATMs". Server: hood_rp_server modules/economy.gd (bank_open, bank_move).
 ##
 ## The game's ATM screen (scripts/ui/atm_window.gd, window id `atm`) shows the shared family bank, which an RP server

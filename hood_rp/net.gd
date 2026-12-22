@@ -54,6 +54,15 @@ func setup(api, mod_version: String) -> void:
 
 # ------------------------------------------------------------------ for views
 
+## The camera that shows the world. The game draws the world in a view of its own (boot.gd), so get_viewport() of a part or a
+## screen of ours has none.
+func camera() -> Camera3D:
+	var world: Variant = WorldRuntime.current
+	if world != null and is_instance_valid(world) and (world as Node).is_inside_tree():
+		return (world as Node).get_viewport().get_camera_3d()
+	return get_viewport().get_camera_3d()
+
+
 ## Is this RP feature switched on on the server (hood_rp_server main.gd FEATURES, shared as `features`)? Screens
 ## for a feature that is off stay hidden.
 func feature_on(feature: String) -> bool:

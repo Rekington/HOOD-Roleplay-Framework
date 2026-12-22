@@ -1,4 +1,4 @@
-## By Rekington. All rights reserved (private test build, see LICENSE).
+## MIT, by Rekington.
 ## HOOD RP (hood_rp mod.json, npc.gd shop_stock; it runs on the server too, which loads both mods): the clothing shop
 ## does not sell what hood_rp_server modules/clothing_prices.gd NOT_SOLD lists (the robber mask and the camo ski mask, J85). The dressing room
 ## and the checkout both read this list, so the piece is neither shown nor sold. The rest is the game's own list with the

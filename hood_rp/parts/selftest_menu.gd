@@ -1,5 +1,5 @@
 extends Node
-## Tester checks for the HOOD RP menu (views/main_menu.gd, parts/binds.gd), run by parts/selftest.gd. All rights reserved, by
+## Tester checks for the HOOD RP menu (views/main_menu.gd, parts/binds.gd), run by parts/selftest.gd. MIT, by
 ## Rekington. Same shape as parts/selftest_cases.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers

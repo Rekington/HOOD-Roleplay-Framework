@@ -1,5 +1,5 @@
 extends Node
-## HOOD RP keys: one place for every key the mod listens to. By Rekington. All rights reserved (private test build, see LICENSE).
+## HOOD RP keys: one place for every key the mod listens to. MIT, by Rekington.
 ## Design: docs/keys.md (J81, FiveM roleplay conventions, first person); research: docs/research/keybinds_redesign.md
 ## and keybinds_spec.md; first design: docs/research/voice_radio_admin.md part C section 2.
 ##
@@ -91,7 +91,7 @@ const ACTIONS := [
 	["quick", KEY_Z, "Quick menu (hold)"],
 	["id_card", KEY_F7, "ID card"],
 	["hands_up", KEY_H, "Hands up (tap) / surrender (hold) / struggle (mash)"],
-	["door_lock", KEY_L, "Lock / unlock your door"],
+	["door_lock", KEY_L, "Lock / unlock your door, or knock"],
 	["give_up", KEY_R, "Give up while down (hold)"],
 	["radio_menu", KEY_F2, "Radio menu"],
 	["phone_search", KEY_F6, "Phone: quick search"],
@@ -99,10 +99,14 @@ const ACTIONS := [
 	["radio_ptt", KEY_CAPSLOCK, "Radio: push to talk"],
 	["report", KEY_F8, "Report a problem"],
 	["admin", KEY_F9, "Admin menu (staff only)"],
-	["case_open", KEY_O, "Open a cargo case"],
+	["case_open", KEY_O, "Open a cargo case or a computer, examine evidence"],
+	["case_send", KEY_U, "Send a cargo case to your bank"],
 	["build_tilt", KEY_N, "Tilt what you build (hold, with the wheel)"],
 	["lean_left", KEY_Q, "Lean left"],
 	["lean_right", KEY_E, "Lean right"],
+	["indicator_left", KEY_LEFT, "Indicator left (driving)"],
+	["indicator_right", KEY_RIGHT, "Indicator right (driving)"],
+	["hazards", KEY_DOWN, "Hazard lights (driving)"],
 ]
 ## The alternative bind of an action (the second key cap on its row).
 const ALTS := {"voice_ptt": MOUSE | MOUSE_BUTTON_XBUTTON1, "radio_ptt": MOUSE | MOUSE_BUTTON_XBUTTON2}
@@ -116,8 +120,9 @@ const OLD_DEFAULTS := {"main_menu": ["F3"]}
 ## Context of each action; PRIORITY decides which one owns a press (first wins).
 const PRIORITY := ["ui", "combat", "interact", "character", "job"]
 const CONTEXT := {"main_menu": "ui", "quick": "ui", "id_card": "ui", "radio_menu": "ui", "phone_search": "ui", "report": "ui",
-	"admin": "ui", "give_up": "combat", "case_open": "interact", "build_tilt": "character", "door_lock": "interact", "hands_up": "character",
-	"voice_ptt": "character", "radio_ptt": "job", "lean_left": "character", "lean_right": "character"}
+	"admin": "ui", "give_up": "combat", "case_open": "interact", "case_send": "interact", "build_tilt": "character", "door_lock": "interact", "hands_up": "character",
+	"voice_ptt": "character", "radio_ptt": "job", "lean_left": "character", "lean_right": "character",
+	"indicator_left": "character", "indicator_right": "character", "hazards": "character"}
 ## The game's own keys we move once: [game action, its old default, ours (KEY_NONE: unbound)]. The map is unbound
 ## before the phone moves onto M.
 const GAME_MOVES := [["interact", KEY_E, KEY_F], ["drag_body", KEY_F, KEY_C], ["customize_store", KEY_F, KEY_C],
@@ -133,8 +138,6 @@ const RESERVED := [
 	["engine", KEY_Y, "Engine on / off"],
 	["seatbelt", KEY_B, "Seatbelt (in a car; B builds on foot)"],
 	["cruise", KEY_G, "Cruise control (in a car; G drops on foot)"],
-	["indicator_left", KEY_LEFT, "Indicator left"],
-	["indicator_right", KEY_RIGHT, "Indicator right"],
 	["horn", KEY_H, "Horn (in a car; today the left mouse)"],
 	["siren", KEY_J, "Siren (today the right mouse in a car)"],
 ]

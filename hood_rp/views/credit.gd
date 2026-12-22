@@ -1,5 +1,5 @@
 extends Node
-## Loans on this client (J52; server hood_rp_server/modules/credit.gd, docs/credit.md). By Rekington. All rights reserved (private test build, see LICENSE).
+## Loans on this client (J52; server hood_rp_server/modules/credit.gd, docs/credit.md). MIT, by Rekington.
 ## Shows and asks only: the server has the loans, the terms, the money and the record. Not on one of our servers, or with
 ## `credit` off: no Loans button, no entry in the Z menu and no window.
 ##

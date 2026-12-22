@@ -51,7 +51,7 @@ const FROZEN := [&"move_forward", &"move_back", &"move_left", &"move_right", &"j
 ## Our own keys (parts/binds.gd) that go quiet too, the Z ring and lean with them (J98). Voice, radio, hands up, the
 ## F5 menu, report and admin stay.
 const FROZEN_OURS := [&"hood_rp_quick", &"hood_rp_lean_left", &"hood_rp_lean_right", &"hood_rp_id_card", &"hood_rp_door_lock",
-	&"hood_rp_case_open", &"hood_rp_phone_search"]
+	&"hood_rp_case_open", &"hood_rp_case_send", &"hood_rp_phone_search"]
 ## The game's actions that go quiet while your hands are up (walk only, no weapons, items or phone). Moving, looking,
 ## E (doors; the server refuses car seats) and the camera stay.
 const WALK_ONLY := [&"sprint", &"jump", &"crouch", &"reload", &"toggle_phone", &"hood_rp_phone_search", &"holster_weapon", &"drag_body",

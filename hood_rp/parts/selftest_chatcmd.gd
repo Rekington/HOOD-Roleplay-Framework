@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the chat commands (J84: server modules/chat_commands.gd, docs/chat_commands.md), run by
-## parts/selftest.gd. Copyright (c) 2026 Rekington.
+## parts/selftest.gd. MIT License, Copyright (c) 2026 Rekington.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
 ##

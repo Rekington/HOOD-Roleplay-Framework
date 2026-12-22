@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the Services app and the taxi rows on the phone kit (J55: views/stats.gd, views/taxi_app.gd), run
-## by parts/selftest.gd (prefix svcapp_). Copyright (c) 2026 Rekington. Docs: docs/services.md.
+## by parts/selftest.gd (prefix svcapp_). MIT License, Copyright (c) 2026 Rekington. Docs: docs/services.md.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
 ## It never presses Panic, Call a dispatch, Send, Pay or Refuse: those pages are drawn from made-up server answers, and
@@ -152,7 +152,7 @@ func _check_front() -> Dictionary:
 		order.append(String(btn.name))
 	data["order"] = order
 	data["columns"] = grid.columns if grid != null else 0
-	var want := ["Taxi", "Police", "Courier"].filter(func(id: String) -> bool: return order.has(id))
+	var want := ["Taxi", "Police", "Courier", "Computing"].filter(func(id: String) -> bool: return order.has(id))
 	if order.is_empty() or order != want:
 		bad.append("the summon buttons are %s" % str(order))
 	if bool(net.get(&"_wire_native")):

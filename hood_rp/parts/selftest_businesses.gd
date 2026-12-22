@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for businesses (C1; server modules/businesses.gd and business_contracts.gd, docs/businesses.md, the screens
-## in views/businesses.gd), run by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE).
+## in views/businesses.gd), run by parts/selftest.gd. MIT, by Rekington.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
 ## Nothing is bought, ordered or paid: the rules run on scratch rows, the screens on made-up answers.
@@ -18,7 +18,9 @@ extends Node
 ## Uses the walking helpers of parts/selftest_phone_economy.gd (_open_app, _look, _press, _back_to, _all_text).
 
 const CHECKS := ["biz_engine", "biz_refused", "biz_shops", "biz_walk", "biz_long"]
-const ENGINE_CHECKS := ["live", "not_carried", "no_resale", "no_crafting", "part_worth", "rights", "prices", "takings", "books",
+const ENGINE_CHECKS := ["live", "not_carried", "no_resale", "no_crafting", "part_worth", "rights", "prices", "takings", "till_class", "books", "fired_told", "shop_paid_once", "shop_traded", "shop_owner_gone",
+	"wash_split", "wash_split_short", "wash_allow", "wash_base_clean", "wash_week", "wash_sold", "bag_rules", "wash_many", "wash_limit", "wash_two",   # data/till_wash.gd
+	"wash_counter", "wash_staff", "wash_coins", "wash_excluded", "wash_books", "wash_crash_lost", "wash_crash_kept",
 	"contract_late", "contract_paid", "contract_ends", "contract_sides", "contract_city", "contract_books"]
 const FEATURE := "businesses"
 const VIEW_META := &"hood_rp_businesses"
@@ -214,7 +216,7 @@ func _long(eco: Object, view: Object, bad: Array[String], walked: Array) -> void
 	var name_at := {"person": {"_person": 1}, "area": {"_area": LONG}, "buy": {"_area": LONG, "_sale": "selftest_sale"},
 		"goods": {"_group": "Food and drink"}, "item": {"_group": "Food and drink", "_item": "selftest_0"}}
 	for screen: String in ["front", "sale", "area", "buy", "shop", "stock", "goods", "item", "order", "till", "moves", "staff",
-			"person", "near", "deals", "city", "more"]:
+			"person", "near", "deals", "city", "room", "more", "trade"]:
 		if screen != "front" and screen != "sale" and screen != "area" and screen != "buy":
 			view.set(&"_shop", "selftest_shop")
 		view.set(&"_basket", {"selftest_0": 20, "selftest_1": 12})
@@ -224,6 +226,7 @@ func _long(eco: Object, view: Object, bad: Array[String], walked: Array) -> void
 		await eco.call(&"_look", "business", "", bad, walked)
 		if not String(view.call(&"screen_of")).begins_with(screen + "/"):
 			bad.append("%s shows %s" % [screen, view.call(&"screen_of")])
+	await _bag_counts(eco, view, bank, bad, walked)
 	for row: Dictionary in _deals()["rows"]:
 		view.call(&"go", "deal", {"_deal": String(row["id"])})
 		await eco.call(&"_look", "business", "", bad, walked)
@@ -243,6 +246,26 @@ func _long(eco: Object, view: Object, bad: Array[String], walked: Array) -> void
 	await _asks_first(eco, bank, "Send", "send it?", bad, walked)
 	view.call(&"preview", {}, {})
 	bank.call(&"_go", "home")
+
+
+## A bag offered can be answered, one being counted shows its bar and can be stopped, on both sides.
+func _bag_counts(eco: Object, view: Object, bank: Object, bad: Array[String], walked: Array) -> void:
+	var state := _state()
+	for counting: bool in [false, true]:
+		state["bag"]["counting"] = counting
+		state["room"]["now"] = {"amount": BIG, "counting": counting, "seconds": 7, "of": 12}
+		view.call(&"preview", state, _deals())
+		for side: Array in [["front", ["BagStop", "BagBar"] if counting else ["BagYes", "BagNo"]], ["room", ["BagStop", "BagBar"] if counting else ["BagStop"]]]:
+			view.call(&"go", side[0])
+			await eco.call(&"_look", "business", "", bad, walked)
+			var list: Node = bank.call(&"shown_list")
+			for id: String in side[1]:
+				var node: Control = list.find_child(id, true, false) as Control if list != null else null
+				if node == null or not node.is_visible_in_tree() or node.size.x < 1.0 or node.size.y < 1.0:
+					bad.append("%s: no %s while a bag is %s" % [side[0], id, "counted" if counting else "offered"])
+	view.call(&"preview", _state(), _deals())
+	view.set(&"_shop", "selftest_shop")
+	view.set(&"_basket", {"selftest_0": 20, "selftest_1": 12})   # preview() empties it
 
 
 ## One press must ask and nothing else; the question still fits.
@@ -271,16 +294,20 @@ func _state() -> Dictionary:
 	var moves: Array = []
 	var sales: Array = []
 	for i in 10:
-		moves.append([0, BIG if i % 2 == 0 else -BIG, "contract back"])
+		moves.append([0, BIG if i % 2 == 0 else -BIG, "contract back", "Maximiliana Featherstonehaugh" if i % 3 != 0 else ""])
 		sales.append([0, BIG, 1 + i % 2, LONG])
 	var sale: Array = []
 	for i in 9:
 		sale.append({"id": "selftest_sale" if i == 0 else "selftest_sale%d" % i, "name": LONG, "price": BIG, "area": LONG if i < 5 else "Area %d" % i})
 	return {"ok": true, "here": "selftest_sale", "max": 1, "sale": sale, "job": {"shop": "selftest_shop", "name": LONG},
+		"bag": {"shop": LONG, "amount": BIG, "counting": false, "seconds": 60, "of": 12},
+		"trade": {"name": LONG, "price": BIG, "signing": false, "seconds": 60},
+		"guard": {"shop": "selftest_shop", "name": LONG, "cut": 100},
+		"room": {"low": 500, "high": 5000, "step": 100, "near": [{"peer": 2, "name": "???"}, {"peer": 3, "name": "Maximiliana Featherstonehaugh"}]},
 		"shops": [{"id": "selftest_shop", "name": LONG, "mine": true, "open": false, "till": BIG}],
 		"detail": {"id": "selftest_shop", "name": LONG, "mine": true, "rights": ["stock", "prices", "till", "hire"], "open": false, "in": true,
 			"stock": stock, "staff": staff, "near": [{"peer": 2, "name": "???"}, {"peer": 3, "name": "Maximiliana Featherstonehaugh"}],
-			"order": {}, "today": BIG, "week": BIG, "back": BIG, "till": BIG, "moves": moves, "sales": sales}}
+			"order": {}, "guard": 100, "trade_most": 5000000, "today": BIG, "week": BIG, "back": BIG, "till": BIG, "moves": moves, "sales": sales}}
 
 
 func _deals() -> Dictionary:

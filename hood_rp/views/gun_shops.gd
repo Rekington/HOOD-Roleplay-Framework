@@ -1,5 +1,5 @@
 extends Node
-## The gun dealers' shelves on this client (G6 playtest, Rekington 2026-12-11). By Rekington. All rights reserved (private test build, see LICENSE).
+## The gun dealers' shelves on this client (G6 playtest, Rekington 2026-12-11). MIT, by Rekington.
 ## Server: hood_rp_server modules/gun_markets.gd (gun_shop_locks), modules/careers.gd (shop_lock); layout in
 ## hood_rp_server data/weapon_licences.gd. The client only shows: the server refuses a sale by itself.
 ##

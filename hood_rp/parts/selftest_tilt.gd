@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for built tilt (J80; parts/build_tilt.gd, patches/build_tilt_*.gd, parts/binds.gd build_tilt, server
-## modules/build_tilt.gd), run by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Same shape as parts/selftest_cases.gd.
+## modules/build_tilt.gd), run by parts/selftest.gd. MIT, by Rekington. Same shape as parts/selftest_cases.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check(). Nothing is placed: the checks that step the tilt put the player's own tilt back.

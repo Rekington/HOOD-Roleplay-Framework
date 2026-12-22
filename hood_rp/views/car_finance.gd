@@ -1,5 +1,5 @@
 extends Node
-## Finance at the car dealer (J53; server hood_rp_server/modules/car_finance.gd, docs/car_finance.md). By Rekington. All rights reserved (private test build, see LICENSE).
+## Finance at the car dealer (J53; server hood_rp_server/modules/car_finance.gd, docs/car_finance.md). MIT, by Rekington.
 ## The game's own dealer window gets a FINANCE button between LEAVE and BUY. It shows the terms for the car on show where
 ## its photo is: price, deposit, payments, how often and the total, with AGREE under them. Nothing is patched and BUY is
 ## left as it is. Not on one of our servers, or with `car_finance` off: no button.

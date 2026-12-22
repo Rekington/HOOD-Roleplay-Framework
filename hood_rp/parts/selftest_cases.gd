@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for cargo cases and courier bank deliveries (views/cases.gd, parts/binds.gd, server modules/cases.gd,
-## courier_hire.gd and the bank clerk's STORE A CASE in banker_talk.gd), run by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Same shape as parts/selftest_calls.gd.
+## courier_hire.gd and the bank clerk's STORE A CASE in banker_talk.gd), run by parts/selftest.gd. MIT, by Rekington. Same shape as parts/selftest_calls.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check(). Checks that need a server feature skip (with the reason) while that feature is off.
@@ -16,6 +16,7 @@ extends Node
 ##   case_locks           the list says what opens each size: s a lockpick, m an advanced lockpick, l a drill.
 ##   case_buy_hardware    buying away from a hardware store is refused and names the hardware store (skips when we
 ##                        stand next to a hardware clerk, so a test run never spends cash on a case).
+##   case_counter_engine  the server's scratch check case_counter: the hardware clerk, and no other, sells the three.
 ##   case_store_away      the bank clerk's HAND OVER THE CASE (banker_try bank rpb_case_store) with no case at hand is
 ##                        refused (ok false, a line said).
 ##   case_deliver_refused booking a delivery for a case that is not ours (courier_hire post {uid}) is refused.
@@ -47,7 +48,8 @@ extends Node
 ##   case_bond_engine     the server's scratch check case_bond: 10%, who can't cover it, a lost case pays the customer.
 ## J100 (how a courier is paid):
 ##   case_pay_engine      the server's scratch checks case_booking, case_fee_held, case_cash_dirty, case_cash_offer (a
-##                        refused offer leaves the card) and case_back_with.
+##                        refused offer leaves the card), case_back_with, case_extra_time (ten more minutes, once) and
+##                        case_courier_xp (the pair cooldown, never for a business run).
 ##   case_pay_window      the customer's reader (PIN, PAY, OFFER CASH, DECLINE) and the courier's (ACCEPT CASH, CARD
 ##                        ONLY, PUT AWAY) are on the screen with a size (scratch data).
 ##   case_card_pin_short  a 2 digit PIN is refused (card_result op set_pin, ok false; nothing is saved).
@@ -56,6 +58,7 @@ extends Node
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
 const CHECKS := ["case_bind", "case_items", "case_list", "case_open_refused", "case_hire_self", "case_locks",
+	"case_counter_engine",
 	"case_buy_hardware", "case_store_away", "case_deliver_refused", "case_deliveries_state", "case_rig_engine",
 	"case_rig_list", "case_pack_refused", "case_lock_refused", "case_gift_refused", "case_card_reader_self",
 	"case_card_pin_short", "case_code_engine", "case_code_refused", "case_code_window",
@@ -166,6 +169,8 @@ func run_check(check: String) -> Dictionary:
 			if String(r["status"]) == "pass" and (r["data"] as Dictionary).has("seconds"):
 				return _fail("a clock started for something that is no case", r["data"])
 			return r
+		"case_counter_engine":
+			return await _check_engine(["case_counter"])
 		"case_force_engine":
 			return await _check_engine(["case_force_rules"])
 		"case_force_bar":
@@ -177,7 +182,8 @@ func run_check(check: String) -> Dictionary:
 		"case_bond_engine":
 			return await _check_engine(["case_bond"])
 		"case_pay_engine":
-			return await _check_engine(["case_booking", "case_fee_held", "case_cash_dirty", "case_cash_offer", "case_back_with"])
+			return await _check_engine(["case_booking", "case_fee_held", "case_cash_dirty", "case_cash_offer", "case_back_with",
+				"case_extra_time", "case_courier_xp"])
 		"case_pay_window":
 			return await _check_pay_window()
 		"case_van_deposit":
@@ -277,13 +283,6 @@ func _check_locks() -> Dictionary:
 func _check_buy_hardware() -> Dictionary:
 	if not net.feature_on("cargo_cases"):
 		return _skip("feature cargo_cases is off")
-	var me = UIManager.local_player
-	if me == null or not me is Node3D:
-		return _skip("no local player")
-	for npc: Node in get_tree().get_nodes_in_group(&"npc"):
-		if npc is Node3D and String(npc.get(&"archetype")) == "hardware_vendor" \
-				and (npc as Node3D).global_position.distance_to((me as Node3D).global_position) < 15.0:
-			return _skip("we stand at a hardware store: a buy would go through")
 	var from := _results.size()
 	await get_tree().create_timer(0.5).timeout
 	net.request("cases", {"op": "buy", "size": "s"})
@@ -291,7 +290,7 @@ func _check_buy_hardware() -> Dictionary:
 	if r.is_empty():
 		return _fail("no answer to buy within %d s" % int(WAIT))
 	if bool(r.get("ok", false)):
-		return _fail("a case was sold away from a hardware store", r)
+		return _fail("a case was sold over the phone", r)
 	if not String(r.get("text", "")).to_lower().contains("hardware"):
 		return _fail("refused, but not for the hardware store: %s" % String(r.get("text", "")), r)
 	return _pass("refused: %s" % String(r.get("text", "")), r)

@@ -114,7 +114,7 @@ func _refresh() -> void:
 	_box.add_child(hood.ui.title(String(_data.get("label", "Bag"))))
 	var about := "%d / %d kinds of item" % [rows.size(), int(_data.get("max_rows", 0))]
 	if int(_data.get("packed", 0)) > 0:
-		about += ", packed %s" % Time.get_datetime_string_from_unix_time(int(_data["packed"]), true)
+		about += ", packed %s" % _cdate().unix_day(int(_data["packed"]), Time.get_datetime_string_from_unix_time(int(_data["packed"]), true))
 	if bool(_data.get("sealed", false)):
 		about += ". Sealed: only its owner can open it"
 	_box.add_child(hood.ui.text(about, true))
@@ -179,3 +179,8 @@ func _pocket_items(bag_slot: int) -> Array:
 		out.append({"slot": i, "name": data.display_name if data != null else String(row.get("id", "")),
 			"count": int(row.get("count", 0))})
 	return out
+
+
+## ../city_date.gd: the city's date while `city_date` is on (docs/city_date.md).
+func _cdate() -> GDScript:
+	return load((get_script() as Script).resource_path.get_base_dir().get_base_dir().path_join("city_date.gd"))

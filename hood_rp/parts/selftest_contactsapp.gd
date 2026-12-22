@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for Contacts and Texts on the phone kit and the gang directory (J55: views/contacts.gd, views/texts.gd,
-## server modules/gangs.gd), run by parts/selftest.gd. Copyright (c) 2026 Rekington. Docs: docs/contacts.md.
+## server modules/gangs.gd), run by parts/selftest.gd. MIT License, Copyright (c) 2026 Rekington. Docs: docs/contacts.md.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
 ## The screens are drawn from made-up server answers with the longest names and texts the server allows, and nothing on
@@ -21,7 +21,8 @@ extends Node
 
 const CHECKS := ["contactsapp_home", "contactsapp_screens", "contactsapp_texts", "contactsapp_directory", "contactsapp_switch"]
 const SERVER_CHECKS := ["directory_off_first", "directory_boss_only", "directory_name_and_number", "directory_no_police",
-	"directory_own_switch", "directory_restart", "directory_private", "directory_new_phone", "directory_handover"]
+	"directory_own_switch", "directory_restart", "directory_private", "directory_new_phone", "directory_handover",
+	"gang_counts_after_a_day", "gang_stash_right", "gang_boss_away", "gang_lead_taken"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const CONTACTS := "hood_rp_contacts"
 const TEXTS := "hood_rp_texts"
@@ -160,7 +161,7 @@ func _fill_contacts(view: Object) -> void:
 		"leader_name": "WWWWWWWWWWWWWWWW", "can": {"invite": true, "kick": true, "promote": true, "ranks": true, "radio": true,
 		"directory": true}, "leader": {"name": "Boss", "people": [NAME20]}, "ranks_max": 5, "members": members, "invite": {},
 		"marked_left": 604800, "price": 5000, "police": false, "ranks": [
-			{"id": "r1", "name": "Consigliere", "level": 1, "invite": true, "kick": true, "promote": true, "size": 1, "people": [NAME20]},
+			{"id": "r1", "name": "Consigliere", "level": 1, "invite": true, "kick": true, "promote": true, "machines": true, "size": 1, "people": [NAME20]},
 			{"id": "r2", "name": "WWWWWWWWWWWWWWWW", "level": 2, "invite": false, "kick": false, "promote": false, "size": 0, "people": []}]})
 	view.set(&"_people", [{"peer": 991, "name": NAME24 + " " + NAME24, "known": true, "gang": ""},
 		{"peer": 992, "name": "???", "known": false, "gang": ""}])

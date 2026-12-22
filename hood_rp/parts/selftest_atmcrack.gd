@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for cracking ATMs (J66; server modules/atm_cracking.gd, client parts/atm.gd, docs/atm_cracking.md),
-## run by parts/selftest.gd through its has_check and run_check (prefix atmcrack_). By Rekington. All rights reserved (private test build, see LICENSE). Same shape as
+## run by parts/selftest.gd through its has_check and run_check (prefix atmcrack_). MIT, by Rekington. Same shape as
 ## parts/selftest_chopshop.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().

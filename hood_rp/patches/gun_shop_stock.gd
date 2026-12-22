@@ -1,4 +1,4 @@
-## By Rekington. All rights reserved (private test build, see LICENSE).
+## MIT, by Rekington.
 ## HOOD RP (hood_rp mod.json): the legal gun dealers' shelf as the server sent it (views/gun_shops.gd, from
 ## hood_rp_server modules/gun_markets.gd gun_shop_locks). Nothing from the server yet, or not on an RP server: the
 ## game's own list.

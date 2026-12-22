@@ -1,13 +1,14 @@
 extends Node
-## Crypto wallets on the client (J87). Copyright (c) 2026 Rekington. Server:
+## Crypto wallets on the client (J87). MIT License, Copyright (c) 2026 Rekington. Server:
 ## hood_rp_server/modules/crypto_wallets.gd (message shapes there). Docs: docs/crypto.md "Wallets".
 ## Shows and asks only: the server holds every balance and decides every move and payment.
 ##
 ## - The three wallet items, always registered (also with crypto off), equal to the server's fields.
 ## - The Crypto wallets window: one card per coin in its own frame (KastelKoin green, Harbourium blue, ChromeCoin red)
-##   with the wallets you carry, what they hold and buy, and PAY WITH THIS. Opened from the cashier's CRYPTO WALLETS it
-##   also has GET WALLET, the banked coins, BANK and WITHDRAW. A double-click on a wallet in your pockets opens it
-##   anywhere (patches/wallet_double_click.gd), without those.
+##   with the wallets you carry, what they hold and buy, and PAY WITH THIS. Opened from the cashier's CRYPTO WALLETS or
+##   the bank teller's MY WALLETS it also has GET WALLET, the coins on the blockchain, TOP UP and MOVE TO BLOCKCHAIN.
+##   At the bank the wallets in your vault are there too, with TAKE OUT and PUT IN VAULT. A double-click on a wallet in
+##   your pockets opens it anywhere (patches/wallet_double_click.gd), without those.
 ## - While a wallet pays, the game's shop windows read it (patches/wallet_*.gd on GameState and PayLine): pays(player),
 ##   worth(), price_text(), short_text(), line_text(). The server checks again at every payment.
 ## Engine.get_meta(&"hood_rp_wallets").
@@ -16,6 +17,7 @@ const META := &"hood_rp_wallets"
 const WINDOW := &"hood_rp_wallets"
 const FEATURE := "crypto"
 const UNIT := 1000000
+const MAX_HEIGHT := 480.0   # a longer list scrolls
 const COINS := ["kastelkoin", "harbourium", "chromecoin"]
 ## Equal to hood_rp_server modules/crypto_wallets.gd ITEM_PREFIX, ITEM_FIELDS, NAMES and TINTS.
 const ITEM_PREFIX := "hood_rp_wallet_"
@@ -114,6 +116,7 @@ func open_slot(index: int) -> bool:
 	if index < 0 or index >= slots.size() or not String(slots[index].get("id", "")).begins_with(ITEM_PREFIX):
 		return false
 	_state.erase("at_cashier")
+	_state.erase("at_bank")
 	net.request("wallet_open", {})
 	hood.ui.open(WINDOW)
 	return true
@@ -157,17 +160,31 @@ func _draw() -> void:
 		return
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
-	_box.add_child(row)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(row)
+	_box.add_child(scroll)
+	row.minimum_size_changed.connect(_fit.bind(scroll, row))
+	_fit.call_deferred(scroll, row)
 	for coin: Variant in _state.get("coins", []):
 		if coin is Dictionary:
 			row.add_child(_card(coin))
 
 
-## One coin: its frame, the wallets you carry, and at the cashier its banked coins.
+## As tall as the wallets need, up to MAX_HEIGHT.
+func _fit(scroll: ScrollContainer, row: Control) -> void:
+	if is_instance_valid(scroll) and is_instance_valid(row):
+		scroll.custom_minimum_size.y = minf(row.get_combined_minimum_size().y, MAX_HEIGHT)
+
+
+## One coin: its frame, the wallets you carry, and at a counter its coins on the blockchain and the vault's wallets.
 func _card(coin: Dictionary) -> PanelContainer:
 	var id := String(coin.get("id", ""))
 	var tag := String(coin.get("tag", ""))
-	var at_cashier := bool(_state.get("at_cashier", false))
+	var at_bank := bool(_state.get("at_bank", false))
+	var at_counter := at_bank or bool(_state.get("at_cashier", false))
 	var frame := PanelContainer.new()
 	frame.name = "WalletCard_" + id
 	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -178,30 +195,37 @@ func _card(coin: Dictionary) -> PanelContainer:
 	var heading: Control = hood.ui.title(String(coin.get("name", id)))
 	heading.add_theme_color_override("font_color", TINTS.get(id, UITheme.TEXT))
 	box.add_child(heading)
-	if at_cashier:
-		_line(box, "Banked: %s %s" % [coins_text(int(coin.get("banked", 0))), tag])
+	if at_counter:
+		_line(box, "On the blockchain: %s %s" % [coins_text(int(coin.get("banked", 0))), tag])
 	var count := 0
 	for w: Variant in _state.get("carried", []):
 		if w is Dictionary and String((w as Dictionary).get("coin", "")) == id:
 			count += 1
-			_wallet(box, w, tag, at_cashier)
+			_wallet(box, w, tag, at_counter, at_bank)
 	if count == 0:
 		_line(box, "No wallet on you")
-		if at_cashier:
-			box.add_child(_button("GET WALLET (FREE)", "WalletGet_" + id, net.request.bind("wallet_get", {"coin": id})))
+		if at_counter:
+			var price := int(_state.get("price", 0))
+			box.add_child(_button("GET WALLET (FREE)" if price <= 0 else "GET WALLET ($%d)" % price, "WalletGet_" + id,
+				net.request.bind("wallet_get", {"coin": id})))
+	if at_bank:
+		for w: Variant in _state.get("vaulted", []):
+			if w is Dictionary and String((w as Dictionary).get("coin", "")) == id:
+				_wallet(box, w, tag, true, true, true)
 	return frame
 
 
-func _wallet(box: VBoxContainer, w: Dictionary, tag: String, at_cashier: bool) -> void:
+func _wallet(box: VBoxContainer, w: Dictionary, tag: String, at_counter: bool, at_bank: bool, in_vault := false) -> void:
 	var serial := int(w.get("serial", 0))
 	var u := int(w.get("u", 0))
 	box.add_child(hood.ui.rule())
-	_line(box, "Wallet: %s %s" % [coins_text(u), tag])
+	_line(box, ("In your vault: %s %s" if in_vault else "Wallet: %s %s") % [coins_text(u), tag])
 	_line(box, "Buys $%d of goods" % int(w.get("worth", 0)))
-	var on: bool = int(_paying().get("serial", 0)) == serial and serial > 0
-	box.add_child(_button("STOP PAYING WITH THIS" if on else "PAY WITH THIS", "WalletPay_%d" % serial,
-		net.request.bind("wallet_pay", {"serial": serial, "on": not on})))
-	if not at_cashier:
+	if not in_vault:
+		var on: bool = int(_paying().get("serial", 0)) == serial and serial > 0
+		box.add_child(_button("STOP PAYING WITH THIS" if on else "PAY WITH THIS", "WalletPay_%d" % serial,
+			net.request.bind("wallet_pay", {"serial": serial, "on": not on})))
+	if not at_counter:
 		return
 	var field := LineEdit.new()
 	field.name = "WalletAmount_%d" % serial
@@ -211,8 +235,11 @@ func _wallet(box: VBoxContainer, w: Dictionary, tag: String, at_cashier: bool) -
 	field.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	field.text_changed.connect(func(text: String) -> void: _typed[serial] = text)
 	box.add_child(field)
-	box.add_child(_button("BANK", "WalletBank_%d" % serial, _move.bind("bank", serial)))
-	box.add_child(_button("WITHDRAW", "WalletWithdraw_%d" % serial, _move.bind("withdraw", serial)))
+	box.add_child(_button("TOP UP", "WalletWithdraw_%d" % serial, _move.bind("withdraw", serial)))
+	box.add_child(_button("MOVE TO BLOCKCHAIN", "WalletBank_%d" % serial, _move.bind("bank", serial)))
+	if at_bank:
+		box.add_child(_button("TAKE OUT" if in_vault else "PUT IN VAULT", "WalletVault_%d" % serial,
+			net.request.bind("wallet_vault", {"op": "take" if in_vault else "put", "serial": serial})))
 
 
 ## wallet_bank with the amount typed for this wallet; nothing typed: all of them.

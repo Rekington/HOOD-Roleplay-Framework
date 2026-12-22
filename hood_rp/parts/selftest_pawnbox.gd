@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the pawn box (J8; server modules/pawn_box.gd, docs/pawn_box.md, views/pawn_box.gd), run by
-## parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE). Same shape as parts/selftest_clothing.gd.
+## parts/selftest.gd. MIT, by Rekington. Same shape as parts/selftest_clothing.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers
 ## run_check(). Skips while `pawn_box` is off.

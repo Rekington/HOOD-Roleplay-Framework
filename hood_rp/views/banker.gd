@@ -1,5 +1,5 @@
 extends Node
-## The bankers on this client (I3, Rekington 2026-12-12). Copyright (c) 2026 Rekington.
+## The bankers on this client (I3, Rekington 2026-12-12). MIT License, Copyright (c) 2026 Rekington.
 ## Docs: docs/vault_bank.md "Talking to the bankers". Server: hood_rp_server modules/banker_talk.gd,
 ## data/banker_lines.gd.
 ##

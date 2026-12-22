@@ -1,6 +1,6 @@
 extends Node
 ## Tester checks for the crafting pipeline (J67; server modules/crafting.gd, the bench window views/blueprints.gd,
-## docs/crafting.md), run by parts/selftest.gd through its has_check and run_check (prefix craft_). By Rekington. All rights reserved (private test build, see LICENSE).
+## docs/crafting.md), run by parts/selftest.gd through its has_check and run_check (prefix craft_). MIT, by Rekington.
 ## The window helpers are those of parts/selftest_blueprints.gd.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
@@ -15,11 +15,13 @@ extends Node
 ##   craft_bench_window  the steps are listed, done ones marked, CRAFT then STEP 2, a running step's name and seconds,
 ##                       a missing transponder says so; every control is truly on screen.
 ##   craft_sound         a bench somebody works at is heard, a place without one is not.
+##   craft_bench_hold    the server's own checks (bench_hold_selftest, modules/bench_hold.gd): a finished thing on the
+##                       game's bench stays its maker's over a restart, others wait, and the three patches are in.
 
-const CHECKS := ["craft_engine", "craft_items", "craft_bench_window", "craft_sound"]
+const CHECKS := ["craft_engine", "craft_items", "craft_bench_window", "craft_sound", "craft_bench_hold"]
 ## The server's checks (hood_rp_server modules/crafting.gd run_selftest), all required.
 const ENGINE := ["off", "items", "rows", "sources", "apart", "kept", "missing", "profit", "margin", "steps",
-	"put_down", "settings"]
+	"put_down", "settings", "guns_shut", "bench_lists"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const WAIT := 8.0
 
@@ -27,6 +29,7 @@ var hood
 var net: Node
 var _on := false
 var _engine: Array = []   # every crafting_selftest_result, in order
+var _hold: Array = []     # every bench_hold_selftest_result
 
 
 func setup(api, net_in: Node) -> void:
@@ -39,6 +42,9 @@ func setup(api, net_in: Node) -> void:
 		net.on("crafting_selftest_result", func(d: Variant) -> void:
 			if d is Dictionary:
 				_engine.append((d as Dictionary).duplicate(true)))
+		net.on("bench_hold_selftest_result", func(d: Variant) -> void:
+			if d is Dictionary:
+				_hold.append((d as Dictionary).duplicate(true)))
 
 
 func has_check(check: String) -> bool:
@@ -59,7 +65,31 @@ func run_check(check: String) -> Dictionary:
 			return await _check_window()
 		"craft_sound":
 			return _check_sound()
+		"craft_bench_hold":
+			return await _check_hold()
 	return _fail("no crafting check named " + check)
+
+
+func _check_hold() -> Dictionary:
+	var since := _hold.size()
+	if not net.request("bench_hold_selftest", {}):
+		return _fail("could not ask bench_hold_selftest (RP not active)")
+	var end := Time.get_ticks_msec() + int(WAIT * 1000.0)
+	while _hold.size() <= since:
+		if Time.get_ticks_msec() > end:
+			return _fail("no bench_hold_selftest_result within %.0f s (server without modules/bench_hold.gd?)" % WAIT)
+		await _wait(0.1)
+	var d: Dictionary = _hold[since]
+	var seen: Array = []
+	for r: Variant in d.get("results", []):
+		if r is Dictionary:
+			seen.append(String((r as Dictionary).get("name", "")))
+			if not bool((r as Dictionary).get("ok", false)):
+				return _fail("%s: %s" % [r.get("name", "?"), r.get("detail", "")], d)
+	for want: String in ["restart", "others", "patched"]:
+		if not seen.has(want):
+			return _fail("the server did not run %s" % want, d)
+	return _pass("what lies on the bench stays its maker's, over a restart too", d)
 
 
 func _check_engine() -> Dictionary:

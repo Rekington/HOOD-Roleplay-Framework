@@ -1,5 +1,5 @@
 extends Node
-## Tester checks for the police sirens (parts/sirens.gd, J79), run by parts/selftest.gd. By Rekington. All rights reserved (private test build, see LICENSE).
+## Tester checks for the police sirens (parts/sirens.gd, J79), run by parts/selftest.gd. MIT, by Rekington.
 ## Docs: docs/sirens.md. Same shape as parts/selftest_npcexits.gd.
 ##
 ## Inert for players: it only answers run_check(), and only when the game was started with --hood-rp-selftest.
