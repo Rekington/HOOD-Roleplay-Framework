@@ -148,7 +148,25 @@ func _check_window() -> Dictionary:
 			view.set(&"_replies", [{"box": 412, "text": "Still for sale?"}]), pages[page][1])
 	for key: StringName in held:
 		view.set(key, held[key])
+	bad += await _one_way_out(view)
 	return _done(bad, "compose, pick, preview, reply, close and replies pages")
+
+
+## In the real window: one button to leave with, ours, and not the window's own BACK under it.
+func _one_way_out(view: Node) -> Array:
+	view.call(&"preview", {"open": true, "page": "replies", "replies": [{"box": 412, "text": "Still for sale?"}]})
+	await get_tree().create_timer(0.6).timeout
+	var w: Node = UIManager.find_window(&"hood_rp_herald_smallads")
+	if w == null or not bool(view.call(&"is_open")):
+		return ["the window did not open"]
+	var seen := PackedStringArray()
+	for n: Node in w.find_children("*", "Button", true, false):
+		var b := n as Button
+		if b.is_visible_in_tree() and ["BACK", "CLOSE"].has(b.text.to_upper()):
+			seen.append(String(b.name))
+	UIManager.close(&"hood_rp_herald_smallads")
+	await get_tree().create_timer(0.4).timeout
+	return [] if seen.size() == 1 and seen[0] == "SmallAdsClose" else ["the ways out of the window are %s" % ", ".join(seen)]
 
 
 func _check_note() -> Dictionary:

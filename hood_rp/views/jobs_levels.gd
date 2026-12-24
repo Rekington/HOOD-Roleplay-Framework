@@ -146,7 +146,8 @@ const HOW := {
 ## The same, while the job's rework feature is on (GRID_FEATURE for scrap, TRASH_FEATURE for trash).
 const HOW_REWORK := {
 	"scrap": "Go on duty here. Every broken power line is marked on your HUD until it is fixed. Walk up to the pole "
-		+ "and press interact to fix it for pay and XP. On duty you also run the Recycler for other players, for a fee.",
+		+ "and press interact to fix it for pay and XP. "
+		+ "Faults at power stations, power boxes and pylons ring your phone and are marked too. On duty you also run the Recycler for other players, for a fee.",
 	"trash": "Clock on here. On shift you can open dumpsters for supplies, and every bag you drop in the chute at the "
 		+ "Trash Facility pays at once. Bags build up on the streets while collectors are on shift.",
 }

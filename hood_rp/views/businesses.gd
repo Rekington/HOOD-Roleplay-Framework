@@ -155,7 +155,22 @@ func tick() -> bool:
 	return true
 
 
-## The shop's computer: this shop, on the phone. A shop of the city shows what it costs.
+## For the Leases app's Businesses (views/lease_window.gd): this shop on the list for sale, {} when it is not on it.
+func sale_row(id: String) -> Dictionary:
+	return _find(_list(_state, "sale"), "id", id)
+
+
+## Does this player work at that shop (its owner too)?
+func works_in(id: String) -> bool:
+	return _works(id)
+
+
+## The server's answer again, without opening anything.
+func ask_state() -> void:
+	_ask()
+
+
+## The shop's computer: this shop, on the phone. A shop of the city shows what it costs. The Leases app's Businesses too.
 func open_shop(id: String) -> void:
 	if not is_on():
 		hood.ui.toast(hood.t("The city runs this shop."), 0)
@@ -568,8 +583,16 @@ func _fill_buy(list: VBoxContainer) -> void:
 	list.add_child(_Row.para(hood.t("It starts empty. You order the stock and set the prices.")))
 	if String(_state.get("here", "")) != _sale:
 		list.add_child(_Row.para(hood.t("Go there with the cash to buy it."), OWED))
+		if row.get("at") is Array and (row["at"] as Array).size() == 3:
+			_action(list, "Map", hood.t("Mark it on the map"), _mark.bind(row))
 		return
 	_action(list, "Buy", _asked("buy", hood.t("Pay %s?") % _money(price), hood.t("Buy with cash")), _buy.bind(price), GOOD)
+
+
+func _mark(row: Dictionary) -> void:
+	var at: Array = row["at"]
+	MapWindow.set_marker(Vector3(float(at[0]), float(at[1]), float(at[2])))
+	hood.ui.toast(hood.t("%s marked on your map.") % String(row.get("name", "")), 1)
 
 
 func _buy(price: int) -> void:

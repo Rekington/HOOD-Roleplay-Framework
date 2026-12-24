@@ -14,11 +14,15 @@ extends Node
 ##                 the owner's price, a shop of the city at the game's. While off: no shop is owned.
 ##   biz_walk      on: Economy has the Business management button, its screens open and Back comes back. Off: no button.
 ##   biz_long      every business screen with the longest texts: on the screen, nothing cut; a payment asks before it does anything.
+##   biz_buy_walk  on this server's own answers, as a player: Economy, Business management, Shops for sale, a district, a shop
+##                 with its price, its page with Buy (standing in it) or Mark it on the map; then Leases, Businesses, its kind:
+##                 the same shop shows its price and opens that same page. Fails when nothing is for sale. The buying and
+##                 owning are the server's sale_listed and sale_owned (biz_engine).
 ##
 ## Uses the walking helpers of parts/selftest_phone_economy.gd (_open_app, _look, _press, _back_to, _all_text).
 
-const CHECKS := ["biz_engine", "biz_refused", "biz_shops", "biz_walk", "biz_long"]
-const ENGINE_CHECKS := ["live", "not_carried", "no_resale", "no_crafting", "part_worth", "rights", "prices", "takings", "till_class", "books", "fired_told", "shop_paid_once", "shop_traded", "shop_owner_gone",
+const CHECKS := ["biz_engine", "biz_refused", "biz_shops", "biz_walk", "biz_long", "biz_buy_walk"]
+const ENGINE_CHECKS := ["live", "sale_listed", "sale_owned", "not_carried", "no_resale", "no_crafting", "part_worth", "rights", "prices", "takings", "till_class", "books", "fired_told", "order_strays", "shop_paid_once", "shop_traded", "shop_owner_gone",
 	"wash_split", "wash_split_short", "wash_allow", "wash_base_clean", "wash_week", "wash_sold", "bag_rules", "wash_many", "wash_limit", "wash_two",   # data/till_wash.gd
 	"wash_counter", "wash_staff", "wash_coins", "wash_excluded", "wash_books", "wash_crash_lost", "wash_crash_kept",
 	"contract_late", "contract_paid", "contract_ends", "contract_sides", "contract_city", "contract_books"]
@@ -69,6 +73,8 @@ func run_check(check: String) -> Dictionary:
 			return _check_shops()
 		"biz_walk", "biz_long":
 			return await _on_phone(check)
+		"biz_buy_walk":
+			return await _buy_walk()
 	return _fail("no business check named " + check)
 
 
@@ -246,6 +252,103 @@ func _long(eco: Object, view: Object, bad: Array[String], walked: Array) -> void
 	await _asks_first(eco, bank, "Send", "send it?", bad, walked)
 	view.call(&"preview", {}, {})
 	bank.call(&"_go", "home")
+
+
+## The way a player finds a shop to buy, on this server's own answers. Nothing is bought here.
+func _buy_walk() -> Dictionary:
+	if not net.feature_on(FEATURE):
+		return _skip("businesses are off")
+	var eco := _eco()
+	var view: Variant = Engine.get_meta(VIEW_META) if Engine.has_meta(VIEW_META) else null
+	if eco == null or eco.call(&"_phone") == null or eco.call(&"_layout") == null or eco.call(&"_bank") == null:
+		return _skip("the phone, its layout or the Economy app isn't here")
+	if not view is Object or not is_instance_valid(view):
+		return _fail("views/businesses.gd is not loaded")
+	var was_open: bool = bool(eco.call(&"_phone").get(&"is_open"))
+	if not was_open:
+		UIManager.open(&"phone")
+		await get_tree().create_timer(0.8).timeout
+	if not bool(eco.call(&"_phone").get(&"is_open")):
+		return _skip("the phone does not open (no phone carried?)")
+	var bad: Array[String] = []
+	var walked: Array = []
+	var picked: String = await _walk_economy(eco, view, bad, walked)
+	if picked != "":
+		await _walk_leases(eco, view, picked, bad, walked)
+	eco.call(&"_phone").call(&"show_page", &"menu")
+	if not was_open:
+		UIManager.close(&"phone")
+	if not bad.is_empty():
+		return _fail("; ".join(PackedStringArray(bad)), {"walked": walked})
+	return _pass("%s is for sale on the phone with its price, in Economy and in Leases" % picked, {"walked": walked})
+
+
+## Economy, Business management, Shops for sale, the district of the first shop, the shop: its name, its price, and Buy or
+## the map. The shop's id, "" when the walk ended early.
+func _walk_economy(eco: Object, view: Object, bad: Array[String], walked: Array) -> String:
+	await eco.call(&"_open_app")
+	await get_tree().create_timer(1.5).timeout   # the server's answers
+	await eco.call(&"_press", "Business", "business", "Business", bad, walked)
+	await get_tree().create_timer(1.5).timeout
+	var state: Variant = view.get(&"_state")
+	var sale: Array = (state as Dictionary).get("sale", []) if state is Dictionary else []
+	if sale.is_empty():
+		bad.append("the server lists no shop for sale: %s" % JSON.stringify(state).left(200))
+		return ""
+	var row: Dictionary = sale[0]
+	var id := String(row["id"])
+	await eco.call(&"_press", "Sale", "business", "Shops for sale", bad, walked)
+	await eco.call(&"_press", ("Area_" + String(row["area"])).validate_node_name(), "business", "", bad, walked)
+	await eco.call(&"_press", ("Sale_" + id).validate_node_name(), "business", "Shop for sale", bad, walked)
+	if not String(view.call(&"screen_of")).begins_with("buy/") or String(view.get(&"_sale")) != id:
+		bad.append("the shop's row opens %s, not its page" % view.call(&"screen_of"))
+		return ""
+	var text := String(eco.call(&"_all_text"))
+	if not text.contains(String(row["name"])) or not text.contains(GameState.format_money(int(row["price"]))):
+		bad.append("%s's page does not show its name and price" % id)
+	var button := "Buy" if String((state as Dictionary).get("here", "")) == id else "Map"
+	var list: Node = eco.call(&"_bank").call(&"shown_list")
+	var btn: Control = list.find_child(button, true, false) as Control if list != null else null
+	if btn == null or not btn.is_visible_in_tree() or btn.size.x < 1.0 or btn.size.y < 1.0:
+		bad.append("%s's page has no %s button" % [id, button])
+	return id
+
+
+## Leases, Businesses, the shop's kind, the shop: it shows its price, and a tap opens its page in Business management.
+func _walk_leases(eco: Object, view: Object, id: String, bad: Array[String], walked: Array) -> void:
+	var views: Variant = get_parent().get(&"views") if get_parent() != null else null
+	var leases: Variant = (views as Dictionary).get("lease_window") if views is Dictionary else null
+	if not leases is Object:
+		bad.append("views/lease_window.gd is not loaded")
+		return
+	var shops: Variant = net.shared("city_shops", {})
+	if not shops is Dictionary or not (shops as Dictionary).has(id):
+		bad.append("Leases, Businesses does not list %s" % id)
+		return
+	var price := GameState.format_money(int((view.call(&"sale_row", id) as Dictionary).get("price", 0)))
+	eco.call(&"_layout").call(&"open_app", eco.call(&"_phone"), "hood_rp_leases")
+	await get_tree().create_timer(0.5).timeout
+	for step: String in ["Businesses", "Shops_" + String(((shops as Dictionary)[id] as Dictionary).get("kind", "")), "Shop_" + id]:
+		await get_tree().create_timer(1.2).timeout   # the app draws again once a second
+		var page: Node = null
+		for entry: Dictionary in (leases as Object).get(&"_pages"):
+			if is_instance_valid(entry["page"]) and (entry["page"] as Control).is_visible_in_tree():
+				page = entry["list"]
+		var node: Node = page.find_child(step.validate_node_name(), true, false) if page != null else null
+		if not node is BaseButton or not (node as Control).is_visible_in_tree() or (node as Control).size.x < 1.0:
+			bad.append("Leases: no %s to press" % step)
+			return
+		walked.append("leases/" + step)
+		if step.begins_with("Shop_"):
+			var said := PackedStringArray()
+			for label: Node in node.find_children("*", "Label", true, false):
+				said.append((label as Label).text)
+			if not " ".join(said).contains(price):
+				bad.append("Leases shows %s without its price %s: %s" % [id, price, " ".join(said)])
+		(node as BaseButton).pressed.emit()
+	await get_tree().create_timer(1.0).timeout
+	if String(eco.call(&"_mode")) != "business" or not String(view.call(&"screen_of")).begins_with("buy/") or String(view.get(&"_sale")) != id:
+		bad.append("the shop in Leases opens %s / %s, not its page in Business management" % [eco.call(&"_mode"), view.call(&"screen_of")])
 
 
 ## A bag offered can be answered, one being counted shows its bar and can be stopped, on both sides.

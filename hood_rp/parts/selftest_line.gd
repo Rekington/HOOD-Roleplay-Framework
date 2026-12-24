@@ -6,16 +6,18 @@ extends Node
 ##
 ## Checks:
 ##   line_engine   line_box_selftest: the server's rules all pass on made-up numbers (tags, clips, timing, the aerial, the
-##                 needle, bars, limits, places, XP, the chart, the lamp, the relay, settings, items, hooks, boxes).
+##                 needle, bars, limits, places, XP, the chart, the lamp, the relay, settings, items, hooks, boxes), on the
+##                 floors, the hand over of the street boxes, every home of this city and a power fault (data/power_boxes.gd).
 ##   line_state    the shared `line_boxes` has the right shape; the part shows one box for each row while the switch is on.
 ##   line_items    the six items are registered here with the server's names, and the dealer's four are illegal.
+##   line_menu     the menu at a power box on made-up homes: yours with its power and its line, a stranger's only by name.
 ##   line_window   the window with a made-up screws puzzle and a made-up Satchel: visible, a size, on the screen.
 ##   line_hud      the bar of a stage: visible, a size, on the screen, about half full half way; gone after.
 
-const CHECKS := ["line_engine", "line_state", "line_items", "line_window", "line_hud"]
+const CHECKS := ["line_engine", "line_state", "line_items", "line_menu", "line_window", "line_hud"]
 const ENGINE_CHECKS := ["line_tags", "line_grey", "line_clips", "line_timing", "line_aerial", "line_needle", "line_bars",
 	"line_limits", "line_place", "line_xp", "line_chart", "line_lamp", "line_relay", "line_numbers", "line_items", "line_hooks",
-	"line_boxes"]
+	"line_boxes", "line_walls", "line_floors", "line_carry", "line_homes", "line_power"]
 const HUD_FIELDS: Array[StringName] = [&"_step", &"_watch", &"_hud", &"_label", &"_back", &"_fill", &"_watch_label"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const FEATURE := "line_box"
@@ -53,6 +55,8 @@ func run_check(check: String) -> Dictionary:
 			return _check_state()
 		"line_items":
 			return await _check_items()
+		"line_menu":
+			return await _check_menu()
 		"line_window":
 			return await _check_window()
 		"line_hud":
@@ -121,10 +125,10 @@ func _check_state() -> Dictionary:
 		bad.append("on says %s, the switches %s" % [(shared as Dictionary)["on"], on])
 	var rows: Array = (shared as Dictionary).get("rows", []) if (shared as Dictionary).get("rows") is Array else []
 	for r: Variant in rows.slice(0, 40):
-		if not r is Dictionary or not (r as Dictionary).has_all(["id", "kind", "at", "yaw", "lamp", "open", "lock"]):
+		if not r is Dictionary or not (r as Dictionary).has_all(["id", "kind", "at", "yaw", "lamp", "open", "lock", "own", "storey"]):
 			bad.append("a row without its fields: %s" % [r])
 			break
-		if not ["green", "amber", "red", "blink"].has(str((r as Dictionary)["lamp"])):
+		if not ["green", "amber", "red", "blink", "out"].has(str((r as Dictionary)["lamp"])):
 			bad.append("a lamp %s" % (r as Dictionary)["lamp"])
 			break
 	var seen: Dictionary = part.call(&"report")
@@ -159,6 +163,32 @@ func _check_items() -> Dictionary:
 	return _done(bad, "%d items" % items.size())
 
 
+func _check_menu() -> Dictionary:
+	var view := _view()
+	if view == null:
+		return _done(["views/line_box.gd is not there"], "")
+	var bad: Array = []
+	var yours: PackedStringArray = view.call(&"home_lines", {"label": "Flat 1, A", "mine": true, "fuse": true, "live": true, "used": 120, "peak": 900, "line": "down"})
+	if yours.size() != 3 or not yours[1].contains("120") or not yours[1].contains("900") or yours[2] != str(hood.t("Internet line: down.")):
+		bad.append("your own home says %s" % [yours])
+	var other: PackedStringArray = view.call(&"home_lines", {"label": "Flat 2, B", "mine": false, "used": 5000, "line": "up"})
+	if other != PackedStringArray(["Flat 2, B"]):
+		bad.append("a stranger's home says %s" % [other])
+	view.call(&"_on_menu", {"box": "x", "label": "Power box, floor 1, The Square", "kind": "home", "lamp": "out", "open": true, "lock": true,
+		"mine_lock": false, "out": true, "notes": ["No power in this box."], "inside": ["Rows of posts with tags, a cable bundle."],
+		"homes": [{"label": "Flat 1, A", "mine": true, "fuse": false, "line": "none"}, {"label": "Flat 2, B", "mine": false}],
+		"actions": [{"id": "find", "label": "FIND A LINE"}, {"id": "listen", "label": "LISTEN"}, {"id": "borrow", "label": "BORROW LINE"},
+			{"id": "cut", "label": "CUT LINE"}, {"id": "close", "label": "CLOSE THE BOX"}],
+		"places": [{"pid": "a", "label": "A", "found": true, "job": false}, {"pid": "b", "label": "B", "found": false, "job": true}], "cut": true})
+	await get_tree().process_frame
+	await get_tree().process_frame
+	bad.append_array(_on_screen("the menu at a power box"))
+	view.set(&"_menu", {})
+	view.set(&"_face", "")
+	hood.ui.close(WINDOW)
+	return _done(bad, "your home with its power, a stranger's by name only")
+
+
 func _check_window() -> Dictionary:
 	var view := _view()
 	if view == null:
@@ -174,7 +204,7 @@ func _check_window() -> Dictionary:
 	view.set(&"_puzzle", {})   # no stop is sent for a made-up puzzle
 	view.set(&"_play", {})
 	view.call(&"_on_satchel", {"on": true, "has": true, "down": 0, "wiped": "", "lines": [{"box": "x", "pid": "p", "label": "A flat",
-		"where": "Line box", "left": 90, "relay": true, "device": true}], "chart": [{"label": "A flat", "cells": [-1, 0, 1, 2, 3]}],
+		"where": "Power box", "left": 90, "relay": true, "device": true}], "chart": [{"label": "A flat", "cells": [-1, 0, 1, 2, 3]}],
 		"block_minutes": 10, "log": [{"t": "21:14", "p": "A flat", "w": "listened"}], "borrow": {}, "job": {}, "jobs": [], "cut": true, "now": "21:15"})
 	view.set(&"_tab", "chart")
 	view.call(&"_draw")
@@ -213,7 +243,7 @@ func _check_hud() -> Dictionary:
 	var layer := CanvasLayer.new()
 	layer.add_child(root)
 	get_tree().root.add_child(layer)
-	part.call(&"_on_step", {"on": true, "seconds": 40.0, "done": 0.5, "label": "Opening the line box", "stop": "walk off to stop"})
+	part.call(&"_on_step", {"on": true, "seconds": 40.0, "done": 0.5, "label": "Opening the power box", "stop": "walk off to stop"})
 	part.call(&"_on_watch", {"on": true, "near": 2, "closest": 12, "partner": false})
 	await get_tree().process_frame
 	await get_tree().process_frame

@@ -41,6 +41,7 @@ const DOES := {
 	"calculator": "Sums.",
 	"document_viewer": "Reads the papers the city sent you, and your notes.",
 	"image_viewer": "Pictures of this desktop. Print Screen takes one.",
+	"camera": "The photos on your camera, and into your files.",
 	"address_book": "People and their numbers.",
 	"calendar": "What falls on which day.",
 	"control_panel": "How this computer looks and sounds.",

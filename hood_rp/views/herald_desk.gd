@@ -4,7 +4,8 @@ extends Node
 ##
 ## No key opens it: at a shopkeeper who sells the paper, "More from the Herald", "Write to the Herald". The server sends
 ## `herald_desk` {open}. First the three kinds with their price, then one page: title, text, how it is signed, the
-## button with the price. What was typed stays while you look at another kind. Walking away from the counter closes it
+## button with the price. CLOSE on the first page shuts the window, BACK on the second returns to the first. What was typed
+## stays while you look at another kind. Walking away from the counter closes it
 ## (the server sends {closed}). Shows and asks only: caps, names, signature, cash and staff are the server's.
 ##
 ## Messages: herald_desk {open, kinds: [{id, price, text_max, signs}], name, title_max, pen_max} | {ok, text} | {closed};
@@ -111,8 +112,19 @@ func _build(box: VBoxContainer, _w: Node) -> void:
 	_box = box
 
 
-func _on_open(_w: Node) -> void:
+func _on_open(w: Node) -> void:
+	hide_window_back(w)
 	_refresh()
+
+
+## The game's window puts a BACK of its own under the content (loader api/mod_window.gd), which only shuts it. Every page here
+## has its own way out, so that one stays hidden: one button, and it says what it does.
+static func hide_window_back(w: Node) -> void:
+	var content: Node = w.get(&"content") as Node if w != null else null
+	var col: Node = content.get_parent() if content != null else null
+	var last: Node = col.get_child(col.get_child_count() - 1) if col != null else null
+	if last is Button:
+		(last as Button).visible = false
 
 
 func _on_close(_w: Node) -> void:

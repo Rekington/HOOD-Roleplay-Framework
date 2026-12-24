@@ -1,23 +1,19 @@
 extends Node
-## The Desk Printer in the room (E on it) and a Printed Sheet held up to read. The server decides everything
-## (modules/print_jobs.gd; docs/mail_and_printing.md). MIT License, Copyright (c) 2026 Rekington.
+## A Printed Sheet held up to read. The server decides everything (modules/print_jobs.gd; docs/mail_and_printing.md).
+## MIT License, Copyright (c) 2026 Rekington.
 ##
-## The bar while paper or ink goes in is the one of views/net_hub.gd (`net_job`). A double click on a sheet in the pockets
-## comes here (patches/newspaper_double_click.gd). Tester: preview(view), preview_sheet(sheet), sent.
+## The Desk Printer itself has no window (Rekington, 2026-12-22): E on it does what the hand holds (the server's print_jobs.gd
+## used), with the bar of views/net_hub.gd (`net_job`); how full it is is read on a computer (Printers, the Network Map).
+## A double click on a sheet in the pockets comes here (patches/newspaper_double_click.gd). Tester: preview_sheet(sheet).
 
 const META := &"hood_rp_desk_printer"
-const WINDOW := &"hood_rp_desk_printer"
 const PAGE := &"hood_rp_printed_sheet"
 const FEATURE := "printing"
 const SHEET := "hood_rp_sheet"
 
 var hood
 var net: Node
-var sent: Array = []
-var _preview := false
-var _view := {}
 var _sheet := {}
-var _box: VBoxContainer
 var _paper: VBoxContainer
 
 
@@ -25,12 +21,7 @@ func setup(api, net_in: Node) -> void:
 	hood = api
 	net = net_in
 	Engine.set_meta(META, self)
-	hood.ui.window(WINDOW, "Desk Printer", _build, {"width": 400, "on_open": func(_w: Node) -> void: _draw(),
-		"on_close": func(_w: Node) -> void: _send({"op": "close"})})
 	hood.ui.window(PAGE, "Printed sheet", _build_sheet, {"width": 520, "on_open": func(_w: Node) -> void: _draw_sheet()})
-	net.on("print_view", func(d: Variant) -> void:
-		if d is Dictionary and net.feature_on(FEATURE):
-			_seen(d))
 	net.on("print_sheet", func(d: Variant) -> void:
 		if not d is Dictionary or not net.feature_on(FEATURE):
 			return
@@ -41,22 +32,12 @@ func setup(api, net_in: Node) -> void:
 		_open(PAGE, _draw_sheet))
 	net.active_changed.connect(func(on: bool) -> void:
 		if not on:
-			for id: StringName in [WINDOW, PAGE]:
-				hood.ui.close(id))
+			hood.ui.close(PAGE))
 
 
 func _exit_tree() -> void:
 	if Engine.has_meta(META) and Engine.get_meta(META) == self:
 		Engine.remove_meta(META)
-
-
-func preview(view: Dictionary) -> void:
-	_preview = not view.is_empty()
-	sent = []
-	if _preview:
-		_seen(view)
-	else:
-		hood.ui.close(WINDOW)
 
 
 func preview_sheet(sheet: Dictionary) -> void:
@@ -65,13 +46,6 @@ func preview_sheet(sheet: Dictionary) -> void:
 		hood.ui.close(PAGE)
 	else:
 		_open(PAGE, _draw_sheet)
-
-
-func _send(ask: Dictionary) -> void:
-	if _preview:
-		sent.append(ask)
-	elif net.active:
-		net.request("print", ask)
 
 
 func _is_open(id: StringName) -> bool:
@@ -84,65 +58,6 @@ func _open(id: StringName, draw: Callable) -> void:
 		draw.call()
 	else:
 		hood.ui.open(id)
-
-
-func _seen(d: Dictionary) -> void:
-	if bool(d.get("open", false)):
-		_view = d
-		_open(WINDOW, _draw)
-	elif _is_open(WINDOW) and d.get("nid") == _view.get("nid"):
-		_view = d
-		_draw()
-
-
-# ------------------------------------------------------------------ the printer
-
-func _build(box: VBoxContainer, _w: Node) -> void:
-	_box = box
-
-
-func _line(to: VBoxContainer, id: String, text: String) -> void:
-	var l: Label = hood.ui.text(text, true)
-	l.name = id
-	to.add_child(l)
-
-
-func _button(id: String, text: String, ask: Dictionary, works: bool) -> void:
-	var b: Button = hood.ui.button(text, func() -> void: _send(ask))
-	b.name = id
-	b.disabled = not works
-	_box.add_child(b)
-
-
-func _draw() -> void:
-	if not is_instance_valid(_box) or _view.is_empty():
-		return
-	for old: Node in _box.get_children():
-		_box.remove_child(old)
-		old.queue_free()
-	var v := _view
-	var nid := str(v.get("nid", ""))
-	_line(_box, "Title", str(v.get("name", "")))
-	var tray := int(v.get("tray", 0))
-	if not bool(v.get("power", true)):
-		_line(_box, "State", hood.t("No power. Run a wire from a splitter to the socket at its back."))
-	elif bool(v.get("jam", false)):
-		_line(_box, "State", hood.t("A sheet is stuck."))
-	elif int(v.get("queue", 0)) > 0:
-		_line(_box, "State", hood.t("Jobs waiting: %d") % int(v["queue"]))
-	else:
-		_line(_box, "State", hood.t("Ready."))
-	_line(_box, "Paper", hood.t("Paper: %d sheets. Ink: %d sheets.") % [int(v.get("paper", 0)), int(v.get("ink", 0))])
-	_box.add_child(hood.ui.rule())
-	_button("Take", hood.t("TAKE THE SHEETS: %d") % tray if tray > 0 else hood.t("THE TRAY IS EMPTY"), {"op": "take", "nid": nid}, tray > 0)
-	if bool(v.get("jam", false)):
-		_button("Jam", hood.t("PULL THE PAPER OUT"), {"op": "jam", "nid": nid}, true)
-	_button("LoadPaper", hood.t("PUT PAPER IN, YOU HAVE %d") % int(v.get("has_paper", 0)), {"op": "load", "nid": nid, "what": "paper"}, int(v.get("has_paper", 0)) > 0)
-	_button("LoadInk", hood.t("CHANGE THE INK, YOU HAVE %d") % int(v.get("has_ink", 0)), {"op": "load", "nid": nid, "what": "ink"}, int(v.get("has_ink", 0)) > 0)
-	_line(_box, "Note", hood.t("Take the sheets out before you pack it up. What is inside is lost."))
-	var shut: Button = hood.ui.button(hood.t("CLOSE"), func() -> void: hood.ui.close(WINDOW))
-	shut.name = "Close"
-	_box.add_child(shut)
 
 
 # ------------------------------------------------------------------ a sheet
@@ -199,6 +114,12 @@ func _draw_sheet() -> void:
 	var shut: Button = hood.ui.button(hood.t("CLOSE"), func() -> void: hood.ui.close(PAGE))
 	shut.name = "Close"
 	_paper.add_child(shut)
+
+
+func _line(to: Control, id: String, text: String) -> void:
+	var l: Label = hood.ui.text(text, true)
+	l.name = id
+	to.add_child(l)
 
 
 ## ../city_date.gd: the city's date while `city_date` is on (docs/city_date.md).

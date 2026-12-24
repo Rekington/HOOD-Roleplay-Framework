@@ -12,10 +12,20 @@ extends Node
 ##   quest_screen    Contacts with made-up threads (no server): the goal, the answers, Call, the rows and the questions are
 ##                   shown, have a size and are on the screen; Back steps up; no key token is left in the words
 ##   quest_officer   the same on a police phone: only the Desk Sergeant is there, nothing of KASTEL, the Guide or the firmware
+##   quest_migrated  the server's own checks on a character saved before v0.3.1 (data/questline_checks.gd _migrated and the
+##                   three after it): an old Entrepreneur step "1" with the first hours on starts the first hours, shows the
+##                   right stage and pay after load and after each thing the player does, picks Enterprise again where the
+##                   player's flat and cables already count, pays no dollar twice and is repaired once; a v0.3.0 save keeps its
+##                   stage; cables a saved setup put back count; a save with the new ids waits while the first hours are off.
+##                   Also at_once and tour_no_gate: every step is done in the frame the player does it, with a call still
+##                   ringing and no word sent, and the tour is open and paid with nobody answering
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
-const CHECKS := ["quest_engine", "quest_refused", "quest_call", "quest_screen", "quest_officer"]
+const CHECKS := ["quest_engine", "quest_refused", "quest_call", "quest_screen", "quest_officer", "quest_migrated"]
+## The server checks quest_migrated wants, each present and passed (data/questline_checks.gd, modules/questlines.gd _repair_ids).
+const MIGRATED := ["migrated_path", "migrated_v030", "setup_cables", "named_while_off", "met_before", "choosing", "at_once", "tour_no_gate"]
+const SELFTEST_GAP := 2.1   # the server answers quest_selftest once in 2 s
 const SELFTEST_ARG := "--hood-rp-selftest="
 const CONTACTS := "hood_rp_contacts"
 const WAIT := 8.0
@@ -64,6 +74,8 @@ func run_check(check: String) -> Dictionary:
 			return await _check_call()
 		"quest_screen", "quest_officer":
 			return await _on_the_phone(check)
+		"quest_migrated":
+			return await _check_migrated()
 	return _result("fail", "no questlines check named " + check)
 
 
@@ -83,6 +95,24 @@ func _check_engine() -> Dictionary:
 	if names.size() < 30:   # a check that broke off halfway leaves its results out
 		problems.append("only %d results" % names.size())
 	return _verdict(problems, "server checks passed: " + ", ".join(PackedStringArray(names)), got)
+
+
+func _check_migrated() -> Dictionary:
+	await _wait(SELFTEST_GAP)
+	var got := await _ask("quest_selftest", {}, _results)
+	if got.is_empty():
+		return _result("fail", "no quest_selftest_result (old server?)")
+	var problems: Array = []
+	var seen := {}
+	for r: Variant in got.get("results", []):
+		if r is Dictionary and MIGRATED.has(String((r as Dictionary).get("name", ""))):
+			seen[String(r["name"])] = true
+			if not bool((r as Dictionary).get("ok", false)):
+				problems.append("%s: %s" % [r["name"], r.get("detail", "")])
+	for want: String in MIGRATED:
+		if not seen.has(want):
+			problems.append("no result for " + want + " (old server?)")
+	return _verdict(problems, "saves from before v0.3.1: " + ", ".join(PackedStringArray(MIGRATED)), got)
 
 
 func _check_refused() -> Dictionary:

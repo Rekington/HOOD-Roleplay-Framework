@@ -15,7 +15,7 @@ extends Node
 ##            (licence_give / licence_take, admin and owner; for testing jobs).
 ##            MEDICAL RECORD (J50, read only; parts/medical.gd staff_lines).
 ##   REPORTS: the newest /report lines first, with GO TO and HANDLED (and a NOTE for HANDLED).
-##   SERVER:  ANNOUNCE, EMS CALLS (J50), and INVASION (J41): how it stands, START and CALL OFF, each with a second press.
+##   SERVER:  ANNOUNCE, JOINING (whitelist on or off, and the bans with UNBAN), EMS CALLS (J50), and INVASION (J41): how it stands, START and CALL OFF, each with a second press.
 ## Not on the phone: the phone keeps its nine icons. The key is the InputMap action hood_rp_admin (parts/binds.gd).
 ##
 ## Game pieces used: the game's window (hood.ui.window, a JuicyWindow), UITheme item rows and text buttons on
@@ -28,7 +28,7 @@ const ACTION := &"hood_rp_admin"   # F9 by default (parts/binds.gd)
 const NO_ACCESS := "No admin access on this server"
 const ME_WAIT := 3.0               # seconds F9 waits for admin_me before saying no
 const PLAYER_OPS := [["warn", "WARN"], ["kick", "KICK"], ["goto", "GO TO"], ["bring", "BRING"], ["heal", "HEAL"],
-	["revive", "REVIVE"], ["mute", "MUTE"], ["unmute", "UNMUTE"]]
+	["revive", "REVIVE"], ["mute", "MUTE"], ["unmute", "UNMUTE"], ["ban", "BAN"]]
 const REASON_MAX := 200
 
 var hood
@@ -46,7 +46,12 @@ var _licences_peer := 0
 var _medical := {}                 # "medical" -> {peer, rows}, "ems_calls" -> {peer: 0, rows}
 var _invasion: Array = []          # the lines of `invasion`, [] until asked
 var _invasion_sure := ""           # the op that waits for its second press
+var _joining: Array = []           # the rows of `joining`: first {whitelist, listed}, then a row per ban
+var _join_sure := ""               # "ban", "whitelist" or the account that waits for its second press
 var _pages: Array = []             # the rows of `pages`, [] until asked
+var _photos: Array = []            # the rows of `photos`: first {account, name, stopped}, then a row per photo
+var _photo := ""                   # the one shown large
+var _photo_sure := ""              # "stop" or the id that waits for its second press
 var _pages_sure := ""              # "<at>.<thread>" that waits for its second press
 var _pages_why := ""               # what is typed as the reason
 var _status := ""
@@ -64,6 +69,7 @@ func setup(api, net_in: Node) -> void:
 	hood.ui.window(WINDOW, "Admin", _build, {"width": 600, "on_open": _on_open})
 	net.on("admin_me", _on_me)
 	net.on("admin_result", _on_result)
+	_hear_photos.call_deferred()
 	net.active_changed.connect(func(on: bool) -> void:
 		role = ""
 		ops = []
@@ -164,6 +170,11 @@ func _on_result(data: Variant) -> void:
 		_pages = rows
 		if _pages.is_empty():
 			hood.ui.toast(hood.t("There are no pages yet."), 1)
+	elif ok and op == "photos" and rows is Array and not (rows as Array).is_empty():
+		_photos = rows
+		page = "photos"
+	elif ok and op == "joining" and rows is Array:
+		_joining = rows
 	elif ok and op == "invasion" and rows is Array:
 		_invasion = rows
 	elif ok and op in ["medical", "ems_calls"] and rows is Array:
@@ -176,10 +187,14 @@ func _on_result(data: Variant) -> void:
 			hood.ui.toast(text, 1 if ok else 2)
 		if ok and op == "report_handled":
 			_ask("reports_list")
-		elif ok and op in ["kick", "heal", "revive", "bring", "warn", "mute", "unmute"]:
+		elif ok and op in ["ban", "kick", "heal", "revive", "bring", "warn", "mute", "unmute"]:
 			_ask("players")
+		if op in ["unban", "whitelist_on", "whitelist_off"]:
+			_ask("joining")
 		if op in ["page_down", "page_up"]:
 			_ask("pages")
+		if ok and op in ["photo_off", "photo_back", "photo_stop", "photo_allow"] and not _photos.is_empty():
+			_ask("photos", {"target": str(_photos[0].get("account", ""))})
 		if op in ["invasion_start", "invasion_stop", "dealer_undo"]:
 			_ask("invasion")
 		if op in ["licence_give", "licence_take"] and not _player.is_empty():
@@ -218,7 +233,7 @@ func _first_page() -> String:
 ## This page's list is not ours to see now (on duty, or another role).
 func _page_shut(which: String) -> bool:
 	return (which == "players" and not ops.has("players")) or (which == "reports" and not ops.has("reports_list")) \
-		or (which == "server" and not ops.has("announce"))
+		or (which == "server" and not ops.has("announce")) or (which == "photos" and not ops.has("photos"))
 
 
 func show_page(which: String) -> void:
@@ -226,6 +241,9 @@ func show_page(which: String) -> void:
 	_player = {}
 	_invasion_sure = ""
 	_pages_sure = ""
+	_join_sure = ""
+	_joining = []
+	_photo_sure = ""
 	if which == "reports":
 		_ask("reports_list")
 	elif which == "players":
@@ -266,6 +284,8 @@ func _refresh() -> void:
 				_player_page()
 		"reports":
 			_reports_page()
+		"photos":
+			_photos_page()
 		_:
 			_server_page()
 	_box.add_child(hood.ui.rule())
@@ -292,6 +312,7 @@ func _players_page() -> void:
 			text += "   %s on duty" % String(r["duty"]).to_upper()
 		list.add_child(_item_row(text, func() -> void:
 			_player = r
+			_join_sure = ""
 			_refresh()))
 	if _players.is_empty():
 		list.add_child(_label(hood.t("Nobody listed yet."), UITheme.FONT_MD, UITheme.TEXT_MUTED))
@@ -318,11 +339,14 @@ func _player_page() -> void:
 		if String(op[0]) == ("mute" if bool(r.get("muted", false)) else "unmute"):
 			continue   # the one that would change nothing
 		if ops.has(op[0]):
-			buttons.add_child(_text_button(hood.t(String(op[1])), _on_player_op.bind(String(op[0]))))
+			var sure: bool = op[0] == "ban" and _join_sure == "ban"
+			buttons.add_child(_text_button(hood.t("SURE? %s") % hood.t("BAN") if sure else hood.t(String(op[1])), _on_player_op.bind(String(op[0]))))
 	_box.add_child(buttons)
 	if ops.has("licences"):
 		_licences_part(int(r.get("peer", 0)))
 	_medical_part("medical", "MEDICAL RECORD", int(r.get("peer", 0)))
+	if ops.has("photos") and net.feature_on("photo_cameras"):
+		_box.add_child(_text_button(hood.t("PHOTOS"), _open_photos.bind({"target": int(r.get("peer", 0))}, "")))
 	_box.add_child(_text_button(hood.t("BACK TO THE LIST"), func() -> void:
 		_player = {}
 		_refresh()))
@@ -384,7 +408,17 @@ func _medical_part(op: String, title: String, peer: int) -> void:
 func _on_player_op(op: String) -> void:
 	if _player.is_empty():
 		return
-	_ask(op, {"target": int(_player.get("peer", 0)), "reason": _reason.text.strip_edges() if is_instance_valid(_reason) else ""})
+	var why := _reason.text.strip_edges() if is_instance_valid(_reason) else ""
+	if op == "ban" and why == "":
+		hood.ui.toast(hood.t("Type the reason first."), 2)
+		return
+	if op == "ban" and _join_sure != "ban":
+		_join_sure = "ban"
+		_refresh()
+		_reason.text = why
+		return
+	_join_sure = ""
+	_ask(op, {"target": int(_player.get("peer", 0)), "reason": why})
 
 
 func _reports_page() -> void:
@@ -420,6 +454,9 @@ func _reports_page() -> void:
 		var id := String(r.get("id", ""))
 		if r.get("position") is Array and ops.has("report_goto"):
 			actions.add_child(_text_button(hood.t("GO TO"), _ask.bind("report_goto", {"id": id})))
+		var photo := str(r.get("photo", ""))
+		if photo != "" and ops.has("photos"):
+			actions.add_child(_text_button(hood.t("SHOW PHOTO"), _open_photos.bind({"id": photo}, photo)))
 		if bool(r.get("handled", false)):
 			actions.add_child(_label(hood.t("handled by %s") % String(r.get("handled_by", "?")), UITheme.FONT_SM, UITheme.TEXT_MUTED))
 		elif ops.has("report_handled"):
@@ -444,9 +481,58 @@ func _server_page() -> void:
 				hood.ui.toast(hood.t("Type the announcement first."), 2)
 				return
 			_ask("announce", {"text": text})))
+	_joining_part()
 	_medical_part("ems_calls", "EMS CALLS", 0)
 	_pages_part()
 	_invasion_part()
+
+
+## Who may join: everyone or the whitelist only, and the banned accounts. Each change takes a second press.
+func _joining_part() -> void:
+	if not ops.has("joining"):
+		return
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 16)
+	top.add_child(_label(hood.t("JOINING"), UITheme.FONT_SM, UITheme.TEXT_MUTED, true))
+	top.add_child(_text_button(hood.t("SHOW") if _joining.is_empty() else hood.t("REFRESH"), _ask.bind("joining")))
+	_box.add_child(top)
+	if _joining.is_empty() or not _joining[0] is Dictionary:
+		return
+	var on := bool(_joining[0].get("whitelist", false))
+	var listed: String = hood.t("Whitelist only: staff and %d listed can join") % int(_joining[0].get("listed", 0))
+	_box.add_child(_label(listed if on else hood.t("Open: everyone can join"), UITheme.FONT_SM, UITheme.TEXT_DIM))
+	if ops.has("whitelist_off" if on else "whitelist_on"):
+		var words: String = hood.t("OPEN TO EVERYONE") if on else hood.t("WHITELIST ONLY")
+		_box.add_child(_text_button(hood.t("SURE? %s") % words if _join_sure == "whitelist" else words,
+			_on_joining.bind("whitelist_off" if on else "whitelist_on", "whitelist", {})))
+	if _joining.size() < 2:
+		_box.add_child(_label(hood.t("Nobody is banned."), UITheme.FONT_SM, UITheme.TEXT_DIM))
+		return
+	var list := _scroll_list()
+	(list.get_parent() as Control).custom_minimum_size.y = 160
+	for row: Variant in _joining.slice(1):
+		if not row is Dictionary:
+			continue
+		var account := str(row.get("account", ""))
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 12)
+		var l := _label("%s  %s\n%s" % [str(row.get("name", "")), account, str(row.get("reason", ""))], UITheme.FONT_SM, UITheme.TEXT_DIM)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		line.add_child(l)
+		if ops.has("unban"):
+			line.add_child(_text_button(hood.t("SURE? %s") % hood.t("UNBAN") if _join_sure == account else hood.t("UNBAN"),
+				_on_joining.bind("unban", account, {"target": account})))
+		list.add_child(line)
+
+
+func _on_joining(op: String, key: String, data: Dictionary) -> void:
+	if _join_sure == key:
+		_join_sure = ""
+		_ask(op, data)
+	else:
+		_join_sure = key
+	_refresh()
 
 
 ## Web pages and boards of players, shops and gangs (modules/own_pages.gd): what they say, and TAKE DOWN with a reason.
@@ -532,6 +618,106 @@ func _on_invasion(op: String) -> void:
 
 
 # ------------------------------------------------------------------ pieces (the game's own)
+
+# ------------------------------------------------------------------ photos of a player (modules/photo_cameras.gd)
+
+func _camera() -> Object:
+	return Engine.get_meta(&"hood_rp_photo_camera") if Engine.has_meta(&"hood_rp_photo_camera") else null
+
+
+func _hear_photos() -> void:
+	var cam := _camera()
+	if cam != null:
+		cam.connect(&"photo_came", func(id: String, _ok: bool) -> void:
+			if page == "photos" and id == _photo and _is_open():
+				_refresh())
+
+
+## `ask`: {target} for a player's photos, {id} for those of whoever took that one. `shown`: opened at once.
+func _open_photos(ask: Dictionary, shown: String) -> void:
+	_photos = []
+	_photo = shown
+	_photo_sure = ""
+	_ask("photos", ask)
+
+
+## Every photo of one player: VIEW, TAKE AWAY everywhere at once or PUT BACK, and no more photos from them.
+func _photos_page() -> void:
+	if _photos.is_empty():
+		_box.add_child(_label(hood.t("No photos."), UITheme.FONT_MD, UITheme.TEXT_MUTED))
+		return
+	var of: Dictionary = _photos[0]
+	var stopped := str(of.get("stopped", ""))
+	_box.add_child(_head(hood.t("Photos of"), str(of.get("name", ""))))
+	if stopped != "":
+		_box.add_child(_label(hood.t("No photos from them: %s") % stopped, UITheme.FONT_SM, UITheme.TEXT_DIM))
+	var why := LineEdit.new()
+	why.max_length = 100
+	why.text = _pages_why
+	why.placeholder_text = hood.t("Why, for taking away or stopping")
+	why.text_changed.connect(func(text: String) -> void: _pages_why = text)
+	_box.add_child(why)
+	if stopped != "" and ops.has("photo_allow"):
+		_box.add_child(_text_button(hood.t("ALLOW PHOTOS"), _photo_op.bind("photo_allow", {"target": str(of.get("account", ""))}, "")))
+	elif stopped == "" and ops.has("photo_stop"):
+		_box.add_child(_text_button(hood.t("SURE?") if _photo_sure == "stop" else hood.t("STOP THEIR PHOTOS"),
+			_photo_op.bind("photo_stop", {"target": str(of.get("account", ""))}, "stop")))
+	if _photo != "":
+		var cam := _camera()
+		var face := TextureRect.new()
+		face.name = "Photo"
+		face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		face.custom_minimum_size = Vector2(0, 260)
+		face.texture = cam.call(&"texture", _photo, true) if cam != null else null
+		_box.add_child(face)
+		if face.texture == null:
+			_box.add_child(_label(hood.t("The photo did not come") if cam == null or bool(cam.call(&"missing", _photo)) else hood.t("The photo is coming"), UITheme.FONT_SM, UITheme.TEXT_MUTED))
+	var list := _scroll_list()
+	(list.get_parent() as Control).custom_minimum_size.y = 180 if _photo != "" else 320
+	for row: Dictionary in _photos.slice(1):
+		var id := str(row.get("id", ""))
+		var off := bool(row.get("off", false))
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 12)
+		var words := PackedStringArray([str(row.get("at", "")), str(row.get("place", ""))])
+		for told: Array in [["reported", "REPORTED"], ["off", "TAKEN AWAY"]]:
+			if bool(row.get(told[0], false)):
+				words.append(hood.t(told[1]))
+		if not bool(row.get("kept", true)):
+			words.append(hood.t("deleted by them"))
+		var l := _label("   ".join(words), UITheme.FONT_SM, UITheme.ACCENT_BRIGHT if id == _photo else UITheme.TEXT_DIM)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		line.add_child(l)
+		if not off:
+			line.add_child(_text_button(hood.t("VIEW"), func() -> void:
+				_photo = id
+				_refresh()))
+		if ops.has("photo_back" if off else "photo_off"):
+			line.add_child(_text_button(hood.t("PUT BACK") if off else (hood.t("SURE?") if _photo_sure == id else hood.t("TAKE AWAY")),
+				_photo_op.bind("photo_back" if off else "photo_off", {"id": id}, "" if off else id)))
+		list.add_child(line)
+	if _photos.size() == 1:
+		list.add_child(_label(hood.t("No photos."), UITheme.FONT_MD, UITheme.TEXT_MUTED))
+
+
+## `sure`: what is pressed twice, "" for what needs no second press.
+func _photo_op(op: String, data: Dictionary, sure: String) -> void:
+	var why := _pages_why.strip_edges()
+	if sure != "" and why == "":
+		hood.ui.toast(hood.t("Type the reason first."), 2)
+	elif sure != "" and _photo_sure != sure:
+		_photo_sure = sure
+	else:
+		_photo_sure = ""
+		var cam := _camera()
+		if op == "photo_back" and cam != null:
+			cam.call(&"forget", str(data["id"]))
+		data["reason"] = why
+		_ask(op, data)
+	_refresh()
+
 
 func _who(r: Dictionary) -> String:
 	var character := String(r.get("character", ""))

@@ -37,9 +37,9 @@ const LOOKS := {
 		"menu": "none", "heads": "rule", "stripes": true, "foot": ""},
 	# herald_online (row 16, newsroom 4.19): the Herald's own site, a 2000 newspaper site: newsprint, the black nameplate, sections
 	# at the left, the boxes in a rail at the right (a `rail` block). Sent only while the server's switch herald_online is on.
-	"herald": {"name": "The Brookhatten Herald online", "line": "Brookhatten's daily paper", "page": Color("f4efe2"), "mast": Color("1d1a16"),
+	"herald": {"name": "The Brookhatten Herald online", "line": "Brookhatten's own paper", "page": Color("f4efe2"), "mast": Color("1d1a16"),
 		"second": Color("e2dac6"), "menu": "left", "heads": "rule", "stripes": false, "rail": true,
-		"foot": "Same edition as the paper. Updated at midnight. Best seen in HOOD Browser."},
+		"foot": "Same edition as the paper. Best seen in HOOD Browser."},   # the server says how often it comes out (`banner`)
 }
 const RAIL_W := 170            # herald_online: the right rail of boxes
 const LEFT_W := 146
@@ -79,7 +79,9 @@ func frame(drawer: Object, addr: String, title: String, blocks: Array) -> Contro
 		all.add_child(_mast(drawer, look, title))
 	var rest: Array = blocks.duplicate()
 	var menu: Array = []
+	var here := ""   # what the page calls itself in the line that says where you are (the menu block's `here`)
 	if String(look["menu"]) != "none" and not rest.is_empty() and rest[0] is Dictionary and str(rest[0].get("b", "")) == "tiles":
+		here = str(rest[0].get("here", "")).left(40)
 		menu = drawer._rows(rest.pop_front())
 	var room := MarginContainer.new()
 	for edge: Array in [[&"margin_left", 10], [&"margin_right", 10], [&"margin_top", 0], [&"margin_bottom", 10]]:
@@ -99,7 +101,7 @@ func frame(drawer: Object, addr: String, title: String, blocks: Array) -> Contro
 		room.add_child(page)
 		if not menu.is_empty():
 			page.add_child(_tabs(drawer, look, menu, addr))
-	var trail := _crumbs(drawer, look, addr, title)
+	var trail := _crumbs(drawer, look, addr, title, here)
 	if trail != null:
 		page.add_child(trail)
 	page.add_child(_with_rail(drawer, look, rest))   # herald_online: a look with a rail puts its `rail` blocks at the right
@@ -245,9 +247,12 @@ static func open_one(rows: Array, addr: String) -> int:
 	return best
 
 
-## "Site / Page / more" under the menu, the earlier parts are links; nothing on a site's front page or a hidden one.
-func _crumbs(drawer: Object, look: Dictionary, addr: String, title: String) -> Control:
+## "Site / Page / more" under the menu, the earlier parts are links; nothing on a site's front page or a hidden one. A page
+## with a name of its own (`here`) is "Site / name": its address has a number in it that says nothing.
+func _crumbs(drawer: Object, look: Dictionary, addr: String, title: String, here := "") -> Control:
 	var parts := addr.split("/", false)
+	if here != "" and parts.size() > 1:
+		parts = PackedStringArray([parts[0], here])
 	if parts.size() < 2 or String(look["id"]) == "dark":
 		return null
 	var line := HFlowContainer.new()
@@ -255,6 +260,8 @@ func _crumbs(drawer: Object, look: Dictionary, addr: String, title: String) -> C
 	line.add_theme_constant_override(&"h_separation", 4)
 	for i: int in mini(parts.size(), 3):
 		var words: String = (title if i == 0 and title != "" else parts[i].uri_decode().replace("_", " ").capitalize()).left(24)
+		if i > 0 and here != "":
+			words = here
 		if i > 0:
 			line.add_child(drawer.os.label("/", int(15 * drawer.zoom), look["dim"]))
 		if i < mini(parts.size(), 3) - 1:

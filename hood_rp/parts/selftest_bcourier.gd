@@ -208,7 +208,7 @@ func _page(eco: Object, view: Object, jobs: Object, bad: Array[String], walked: 
 			await _seen(rows[id], "%s, %s" % [step[0], id], bad)
 		if rows.has("shops_Drop") and rows["shops_Drop"] is Button:
 			(rows["shops_Drop"] as Button).pressed.emit()
-			if String(view.get(&"_confirm")) != "drop":
+			if String(view.get(&"_confirm")) != "dropr1":
 				bad.append("one press gives the delivery up")
 	jobs.call(&"open_page", "", "", false)
 

@@ -22,7 +22,7 @@ extends Node
 const CHECKS := ["contactsapp_home", "contactsapp_screens", "contactsapp_texts", "contactsapp_directory", "contactsapp_switch"]
 const SERVER_CHECKS := ["directory_off_first", "directory_boss_only", "directory_name_and_number", "directory_no_police",
 	"directory_own_switch", "directory_restart", "directory_private", "directory_new_phone", "directory_handover",
-	"gang_counts_after_a_day", "gang_stash_right", "gang_boss_away", "gang_lead_taken"]
+	"gang_invite_blind", "gang_counts_after_a_day", "gang_stash_right", "gang_boss_away", "gang_lead_taken"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const CONTACTS := "hood_rp_contacts"
 const TEXTS := "hood_rp_texts"

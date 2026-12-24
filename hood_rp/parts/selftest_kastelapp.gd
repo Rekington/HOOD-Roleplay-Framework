@@ -806,7 +806,7 @@ func _orders_down(data: Dictionary) -> Dictionary:
 	if not bool(good.get("ok", false)) or float(set_row.get("stop", 0.0)) <= price \
 			or float(set_row.get("take", 0.0)) >= price:
 		return _fail("good orders on the short were refused or not shown", data)
-	if not bool(_row_starting(page, "Cover ").get("open", false)) or not bool(_row(page, "Orders").get("open", false)):
+	if not bool(_row(page, "Cover " + String(row.get("tag", ""))).get("open", false)) or not bool(_row(page, "Orders").get("open", false)):
 		return _fail("the company page has no Cover or Orders row that opens", data)
 	if not bool(covered.get("ok", false)) or int(end.get("short", -1)) != 0:
 		return _fail("cover all left a short", data)

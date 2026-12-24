@@ -2114,7 +2114,7 @@ func _fill_players(entry: Dictionary) -> void:
 			_line(entry, "???", hood.t("Stranger"), CHIP_GREY, open)
 			continue
 		var gang_id := String(row.get("gang", ""))
-		var value: String = hood.t("No gang")
+		var value: String = hood.t("Met")   # another gang is never named here: the server doesn't send it
 		var colour := CHIP_GREY
 		if gang_id != "" and gang_id == mine:
 			value = hood.t("Your gang")
@@ -2136,7 +2136,8 @@ func _fill_player(entry: Dictionary) -> void:
 	if bool(row.get("known", false)):
 		var name := String(row.get("name", ""))
 		var phone = entry["ui"].phone
-		_line(entry, hood.t("Gang"), _gang_name(gang_id) if gang_id != "" else hood.t("None"))
+		if gang_id != "":
+			_line(entry, hood.t("Gang"), _gang_name(gang_id))
 		# the server resolves the name like a text (people you know)
 		_reach(entry, func() -> void: _call_number(name), func(texts) -> void: texts.open_thread(phone, name))
 	else:

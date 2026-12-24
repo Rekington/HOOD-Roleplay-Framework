@@ -186,7 +186,7 @@ func open_file(id: String) -> void:
 		message("error", "File", "The file is gone.")
 	elif row["kind"] == "folder":
 		open_program("filefinder", {"folder": id})
-	elif row["kind"] == "picture":
+	elif row["kind"] == "picture" or row["kind"] == "photo":
 		open_program("image_viewer", {"file": id})
 	elif id.begins_with("w:"):
 		files.network.open(id)

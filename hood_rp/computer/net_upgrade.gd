@@ -194,11 +194,14 @@ func _needs() -> void:
 		_w.show_page("This %s is managed" % place, [_w.words("Every step holds. This network may carry more now:"), _w.words(_gains())], Callable(), _go.bind(0), "See steps")
 		return
 	var parts: Array = [_w.words("Your basic network is done. It works as it is and may stay so." if _first else "The basic network works as it is. A managed one carries more:"), _w.words(_gains()),
-		_w.words("What this %s needs for it:" % place)]
+		_w.words("What was found of it in this %s:" % place)]
 	for buy: Array in (SHOP_BUYS if _shop() else HOME_BUYS):
 		parts.append(_row("Need_" + buy[0], _ok(buy[0]), buy[1] + ("" if _ok(buy[0]) else _price(buy[2]) + ", hardware store")))
+	for step: Dictionary in _steps():
+		if not ["box", "switch"].has(str(step.get("id", ""))):
+			parts.append(_row("Need_" + str(step.get("id", "")), bool(step.get("ok", false)), str(step.get("text", ""))))
 	parts.append(_w.warning("You set managed gear up by hand. Until that is done it does no more than a plain one."))
-	_w.show_page("What this %s needs" % place, parts, Callable(), func() -> void: _go(_missing()), "Upgrade")
+	_w.show_page("Managed network", parts, Callable(), func() -> void: _go(_missing()), "Upgrade")
 
 
 func _missing() -> int:

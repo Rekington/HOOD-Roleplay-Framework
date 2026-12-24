@@ -66,20 +66,88 @@ const ABOUT := {
 	"case_open": "Open the cargo case you look at. Locked, it asks for the code. With computing tools in your hand: open or test a computer.",
 	"case_send": "Send the case you look at or carry to your bank with a courier. Your phone shows the price first.",
 	"build_tilt": "In build mode, hold it and use the wheel to tilt the piece forward or back; with Shift, left or right; with Alt, in fine steps. Hold it and press R to set it level. Seats, beds, racks, storage and wall pieces stay level.",
+	"herald_next": "While you read the Herald: the next page. The mouse wheel does the same. Right click takes the paper closer.",
+	"herald_prev": "While you read the Herald: a page back. Left click or Esc puts the paper away.",
 }
 ## The GUIDE tab: [title, lines]. Plain words for players: what it is and how to start. No dashes.
 const GUIDE := [
+	["First steps", [
+		"Take out your phone. The first one is free, and without one in your pockets there are no apps.",
+		"KASTEL rings you soon after. Say you're new and they show you the city, one step at a time, and pay for each.",
+		"The quest list always shows the next step and what it pays. Then you pick a path: Police, Enterprise or Criminal.",
+		"Asked too much at once? Contacts, KASTEL Network answers questions about the city at any time.",
+	]],
 	["Jobs", [
 		"Open the Jobs app on your phone to pick a legal job: Courier, Maintenance, Trash Collector, Locksmith or Cabbie.",
 		"Each job has three levels. Work earns XP, and each level opens better work and pay.",
 		"Each level needs its licence from Careers. Your first licence is free.",
-		"Collect the work vehicle at the job's depot and bring it back to get paid.",
+		"Couriers, trash collectors, cabbies and locksmiths start at the job's depot. The Jobs app says where, and how you are paid.",
+		"Maintenance starts in the app: go on duty and broken lights and power faults are marked. Faults only come while somebody is on duty.",
 	]],
 	["Leases", [
 		"Rent a flat or a garage in the Leases app, paid with the cash in your pockets, one game day at a time.",
 		"Renew to add days. You can hold two places at once.",
-		"Press L at the door to lock or unlock it. Only you build inside and open its storage.",
+		"A game day is 12 real minutes, and it runs while you are away. Pay for the days you need.",
+		"Press L at the door to lock or unlock it. Only you build inside. Its doors and storage open for you, and for whoever carries a key to it.",
 		"When a lease ends, what was inside goes to your vault at the bank.",
+	]],
+	["House keys", [
+		"The clerk at the hardware store copies a key to a home you lease. Three keys to a home at most.",
+		"A key opens the doors and the storage for whoever carries it, so mind who gets one. It doesn't let them build.",
+		"Lost one? In Leases, Keys, change the locks while you are inside. Every old key stops working.",
+	]],
+	["Neighbours", [
+		"People live behind many doors. Stand at one, press L to knock and see who answers.",
+		"Ask them: Need anything done? Some have a small job for you, paid in cash.",
+	]],
+	["Computers", [
+		"The hardware store sells computers and parts. Place one at home and run a wire from a splitter to its power socket.",
+		"Press its power button. The first time, choose a name and a made up password. Never use a real one.",
+		"Forgot it? Forgot Password on the Log On box, two minutes in the chair, and only for whoever leases the place.",
+		"Help, on the computer, explains windows, keys and programs. You never need a computer to get by.",
+	]],
+	["Network and internet", [
+		"A home uses a Home Hub, a shop uses a Router. A Switch adds more sockets. Each needs power.",
+		"Lay a network cable from the internet slot on the wall to the Home Hub or Router, and one on to the computer.",
+		"Then open Settings, Network Map on the computer and activate broadband. You pay once. The map shows what is missing.",
+		"The settings of every box are in the Network Map too. The box itself has its cables, its power and a reset button you hold.",
+		"The power box in the hallway carries the lines of its floor. Open it to see your power. The hardware store sells a padlock for it.",
+		"Stuck? Services, Computing has players with the LSSMD certificate. You can earn it yourself at the hardware store.",
+	]],
+	["Shops and bars", [
+		"Many shops and bars are for sale. Leases, Businesses shows them with their price. One to a player.",
+		"Go there with the cash and sign in Economy, Business management. It starts closed and empty: keep money for stock.",
+		"Order goods from the till or the shop's computer. The van brings them to the back, or a courier does.",
+		"No money for one yet? A shop owner can hire you, and Jobs, Courier, Shop deliveries pays you to carry their goods.",
+	]],
+	["Cars", [
+		"Buy one at the car dealer, in cash or with FINANCE: a deposit now, the rest in payments from your bank.",
+		"Press L to lock it. Vehicles, on your phone, lists your cars. Report a stolen one there.",
+		"Economy, Agreements, Insurance covers a car or what is in your home.",
+	]],
+	["Bills and loans", [
+		"Fines, treatment and payments wait in Economy, Agreements, Bills. Pay them there.",
+		"After some hours in the city the bank clerk may lend you money: ask for BANK LOAN. You pay it back in five payments.",
+		"The clerk also has STOCKS AND SHARES. A price can fall as well as rise.",
+	]],
+	["Buying and selling", [
+		"Economy, Market sells to other players. Economy, Market, Auctions takes bids; the attendant on Deck Street takes what you put up.",
+		"The pawnbroker keeps a box and sells what you leave in it, slowly and for less.",
+		"Selling your car? Stand at it with the buyer, hold Z and pick CAR SALE.",
+	]],
+	["Making things", [
+		"Beside a crafting bench hold Z and pick BLUEPRINTS. Each recipe says what it takes and which skill it needs.",
+		"The hardware store sells parts. Skills grow with the work you do: Jobs shows them.",
+		"A rack at home runs miners and printers. Mined coins go onto a wallet, and the bank clerk has those.",
+	]],
+	["Clothes and health", [
+		"Hurt? Your medical record is in Services, and a medic's bill in Economy.",
+		"Work and trouble make clothes dirty. The Spin Cycle Laundromat washes them while you wait or walk.",
+	]],
+	["The Herald", [
+		"The Brookhatten Herald lies at the counters of gas stations and grocery shops. You read it from your pockets.",
+		"The weekly has more in it. At the same counters you can write to the paper or place an ad.",
+		"With a computer online you can read it in the HOOD Browser as well.",
 	]],
 	["Police", [
 		"The police are players. NPC police are gone.",
@@ -96,6 +164,7 @@ const GUIDE := [
 		"Start a gang from Contacts with pocket cash and invite people who are online.",
 		"The Boss names the ranks and gives them their powers.",
 		"Members see each other by gang nickname. Joining a gang keeps you out of the police and EMS for a while.",
+		"Some shops and homes pay a gang. Who pays whom is never public.",
 	]],
 	["Dark web", [
 		"The Dark web app is the city's hidden side: criminal contracts, heists and the Black Market.",
@@ -103,10 +172,15 @@ const GUIDE := [
 		"Gangs plan heists there and run them as a crew. The loot is split evenly.",
 		"Police can't use it.",
 	]],
+	["Other work", [
+		"Lenny, at the old market in the sewers, has the other kind of work. Ask him: Got other work? He pays in coins.",
+		"Jobs then shows it under Other work. Police can arrest you for it, and a felony on your record keeps you out of the police.",
+		"The bank won't take cash from crime. Think about where you spend it.",
+	]],
 	["Taxi", [
-		"Call a taxi from the Services app. A player driver on duty takes your call; the meter charges by distance.",
+		"Call a taxi from the Services app. A player has to be driving: with nobody on duty, nobody comes. The meter charges by distance.",
 		"New characters ride free for their first two hours: the city pays the driver.",
-		"Cabbies go on duty from the taxi job in Jobs, in a proper taxi, and get NPC fares between player calls.",
+		"Cabbies go on duty from the taxi job in Jobs, in a proper taxi, and get fares from people in the street between player calls.",
 	]],
 	["Phone", [
 		"Your phone is an item with its own number. No phone in your pockets, no apps. Your first one is free.",
@@ -139,6 +213,7 @@ const GUIDE := [
 		"Couriers carry other players' cases to the bank. Everything for it is on your phone: Jobs, Courier.",
 		"My cases lists your own cases: send one to your bank, report one stolen, or buy a new one.",
 		"Hires shows bags waiting. Take one, collect it and hand it to the bank clerk: the fee, and a bonus from the city.",
+		"Shop deliveries has goods for shops, the city's own among them when they run low. Every box goes to the buyer's shop.",
 	]],
 	["Grabbed", [
 		"GRAB on the Z menu (INTERACT) takes hold of a player with hands up, surrendered or cuffed.",
@@ -161,6 +236,7 @@ const GUIDE := [
 		"Only the Kastel network works down there. Other calls can't get through, and texts wait until you come back up.",
 		"Police radios and phones are jammed downstairs.",
 		"The cashiers keep a stash for what the bank refuses: guns, ammo, drugs and contraband.",
+		"At the poker table you buy in with pocket cash. The roulette wheel takes each chip from your pocket.",
 	]],
 	["Reports and staff", [
 		"Something broken, or someone breaking the rules? Use the REPORT tab, or type /report in chat.",
@@ -168,9 +244,20 @@ const GUIDE := [
 	]],
 ]
 
+## The guide's pages: [title, the topics of GUIDE on it].
+const GUIDE_PAGES := [
+	["Start", ["First steps", "Jobs", "Phone", "Courier work", "Neighbours", "Taxi", "Reports and staff"]],
+	["Home", ["Leases", "House keys", "Computers", "Network and internet", "Cars", "Clothes and health"]],
+	["Money", ["Vault at the bank", "Duty at the bank", "Shops and bars", "Bills and loans", "Buying and selling", "Making things", "The Herald", "Licences", "Gun shops"]],
+	["Law", ["Police", "EMS", "Radio", "Surrender", "Grabbed"]],
+	["Street", ["Gangs", "Dark web", "Other work", "Lucky 14"]],
+]
+
 var hood
 var net: Node
 var tab := "me"
+var _guide_at := "Start"
+var _guide_drawn: Array = []   # the topics drawn on that page (for the self-test)
 var _box: VBoxContainer
 var _page: VBoxContainer
 var _report_edit: LineEdit
@@ -439,11 +526,28 @@ func _guide_page() -> void:
 		note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		top.add_child(note)
 		_page.add_child(top)
+	var pages := HBoxContainer.new()
+	pages.add_theme_constant_override("separation", 18)
+	var shown: Array = []
+	for one: Array in GUIDE_PAGES:
+		var title := String(one[0])
+		var b := _text_button(hood.t(title), func() -> void:
+			_guide_at = title
+			_refresh())
+		b.add_theme_color_override("font_color", UITheme.ACCENT_BRIGHT if _guide_at == title else UITheme.TEXT_MUTED)
+		pages.add_child(b)
+		if _guide_at == title:
+			shown = one[1]
+	_page.add_child(pages)
 	var list := VBoxContainer.new()
 	list.add_theme_constant_override("separation", 10)
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_scroll(420).add_child(list)
+	_scroll(390).add_child(list)
+	_guide_drawn = []
 	for entry: Array in GUIDE:
+		if not shown.has(entry[0]):
+			continue
+		_guide_drawn.append(String(entry[0]))
 		var v := VBoxContainer.new()
 		v.add_theme_constant_override("separation", 2)
 		v.add_child(_label(hood.t(String(entry[0])).to_upper(), UITheme.FONT_MD, UITheme.ACCENT_BRIGHT, true))
@@ -453,6 +557,13 @@ func _guide_page() -> void:
 			l.custom_minimum_size = Vector2(540, 0)
 			v.add_child(l)
 		list.add_child(v)
+
+
+## Opens one page of the guide and answers the topics drawn on it (for the self-test).
+func guide_show(page: String) -> Array:
+	_guide_at = page
+	_show("guide")
+	return _guide_drawn.duplicate()
 
 
 ## The guide's topic titles, in order (for the self-test).

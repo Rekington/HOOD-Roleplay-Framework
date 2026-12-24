@@ -50,7 +50,7 @@ const PARTS := {
 	"hood_rp_drive320": {"kind": "drive", "age": 1, "disk": 320, "docs": 64, "watts": 10}, "hood_rp_drive512": {"kind": "drive", "age": 2, "disk": 512, "docs": 64, "watts": 10},
 	"hood_rp_drive2g": {"kind": "drive", "age": 3, "disk": 2048, "docs": 256, "watts": 12},
 	"hood_rp_fan1": {"kind": "fan", "age": 1, "watts": 2}, "hood_rp_fan2": {"kind": "fan", "age": 2, "watts": 3}, "hood_rp_fan3": {"kind": "fan", "age": 3, "watts": 4},
-	"hood_rp_watchdog": {"kind": "card", "age": 0, "watts": 3}, "hood_rp_server_card": {"kind": "card", "age": 0, "watts": 6}, "hood_rp_tunnel": {"kind": "card", "age": 0, "watts": 3},
+	"hood_rp_watchdog": {"kind": "card", "age": 0, "watts": 3}, "hood_rp_wifi": {"kind": "card", "age": 0, "watts": 3}, "hood_rp_server_card": {"kind": "card", "age": 0, "watts": 6}, "hood_rp_tunnel": {"kind": "card", "age": 0, "watts": 3},
 	"hood_rp_rig_link": {"kind": "link", "age": 0, "watts": 0}, "hood_rp_rig_print": {"kind": "print", "age": 0, "watts": 20},   # a Rack Rig's, data/rig_rules.gd
 }
 ## Our new items; the memory, drives and the Watchdog Card of before are net_item.gd's. Names are invented.

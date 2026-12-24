@@ -241,6 +241,13 @@ func _refresh() -> void:
 			% String(_ask.get("gang", "A gang")))
 		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_box.add_child(line)
+		var pact: Variant = _ask.get("pact", {})
+		if pact is Dictionary and not (pact as Dictionary).is_empty():
+			var free: Variant = (pact as Dictionary).get("free", false)
+			var cost: Label = hood.ui.text(hood.t("You have a pact with them. This ends it, for free: they are marked traitorous.")
+				if free is bool and bool(free) else hood.t("You have a pact with them. This breaks it, and your gang is marked traitorous for 7 days."))
+			cost.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_box.add_child(_named("Pact", cost))
 		_box.add_child(_named("Yes", hood.ui.button("YES, ROB IT", _send.bind({"op": "sure", "yes": true}))))
 		_box.add_child(_named("No", hood.ui.button("BACK OFF", _send.bind({"op": "sure", "yes": false}))))
 		return

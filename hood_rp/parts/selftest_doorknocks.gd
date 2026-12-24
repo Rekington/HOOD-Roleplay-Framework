@@ -52,7 +52,7 @@ func run_check(check: String) -> Dictionary:
 		"knock_engine":
 			return await _server("door_knocks_selftest", ["informant", "hints", "saw"])
 		"knock_jobs":
-			return await _server("local_jobs_selftest", ["local_jobs", "persuade"])
+			return await _server("local_jobs_selftest", ["local_jobs", "persuade", "local_two"])
 		"knock_refused":
 			return await _refused()
 	var view := _meta(&"hood_rp_door_knock")

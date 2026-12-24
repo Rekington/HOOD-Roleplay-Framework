@@ -9,6 +9,8 @@ extends Node
 ##   is_locked(archetype, item) -> bool     patches/gun_shop_locked.gd (npc.gd shop_locked)
 ##   lock_hint(archetype, item, fallback)   mod.json shop_window.gd: the locked row's button ("NEEDS PISTOL LICENCE")
 ##   lock_line(archetype, item) -> String   mod.json shop_window.gd: added to the row's tooltip
+##   note_on(box, archetype, item)          mod.json shop_window.gd: a line under the price (`notes`: a lockpick needs a licence for doors)
+##   note_cart(archetype, item)             patches/lockpick_cart_note.gd: the same as it goes in the cart
 ##   black_price(item) -> int               patches/black_price.gd (npc.gd price_of): the RP price, 0 = the game's
 ## Asks `gun_shop_locks_get` when RP turns on and each time the game's shop window opens on a gun dealer; the server
 ## also pushes it when this player's licences change. A new answer while that window is open redraws it.
@@ -77,7 +79,39 @@ func lock_hint(archetype: StringName, item_id: StringName, fallback: String) -> 
 
 func lock_line(archetype: StringName, item_id: StringName) -> String:
 	var reason := String(_lock(archetype, item_id).get("reason", ""))
-	return "\n\n" + hood.t(reason) if reason != "" else ""
+	var words := String(_note(archetype, item_id).get("text", ""))
+	return ("\n\n" + hood.t(reason) if reason != "" else "") + ("\n\n" + words if words != "" else "")
+
+
+## What to know before buying this from the black market dealer (a lockpick: doors are for Locksmiths), {} = nothing.
+func _note(archetype: StringName, item_id: StringName) -> Dictionary:
+	if archetype != ILLEGAL or not _usable():
+		return {}
+	var notes: Variant = _locks.get("notes", {})
+	var row: Variant = (notes as Dictionary).get(String(item_id)) if notes is Dictionary else null
+	return row if row is Dictionary else {}
+
+
+## The short line under the price on the item's card.
+func note_on(box: Control, archetype: StringName, item_id: StringName) -> void:
+	var words := String(_note(archetype, item_id).get("short", ""))
+	if words == "":
+		return
+	var line := Label.new()
+	line.name = "RpNote"
+	line.text = words
+	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	line.add_theme_font_size_override("font_size", 10)
+	line.add_theme_color_override("font_color", UITheme.ERROR)
+	box.add_child(line)
+
+
+## The whole line on the screen as it goes in the cart.
+func note_cart(archetype: StringName, item_id: StringName) -> void:
+	var words := String(_note(archetype, item_id).get("text", ""))
+	if words != "":
+		UIManager.toast(words, UIManager.ToastKind.WARN, 6.0)
 
 
 ## The underground dealer's price the server sent (also while gun_markets is off and careers keeps the prices).

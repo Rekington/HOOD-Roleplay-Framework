@@ -5,7 +5,7 @@ extends Node
 ##
 ## views/door_key.gd shows "[L]  Knock" under the door's prompt and sends the key here: can_knock(target_id), knock().
 ## Messages in: door_talk {on, who, line, options: [{id, label}], through}, door_step {on, seconds, label},
-##   door_knock_sound {door}, local_job {on, at, name, text}. Out: door_knock {op, door | id}.
+##   door_knock_sound {door}. Out: door_knock {op, door | id}.
 ##
 ## Game parts used: the local player's interaction.focused (as views/door_key.gd), BuildingInterior (GROUP,
 ## apartment_count, apartment_doors, apartment_contains), swing_door.gd is_open, Sfx.play_at(&"door_hit"),
@@ -41,7 +41,6 @@ func setup(api, net_in: Node) -> void:
 	net.on("door_talk", _on_talk)
 	net.on("door_step", _on_step)
 	net.on("door_knock_sound", _on_sound)
-	net.on("local_job", _on_job)
 	net.active_changed.connect(func(_on: bool) -> void:
 		_homes = {}
 		_on_step({})
@@ -146,16 +145,6 @@ func _on_sound(data: Variant) -> void:
 			return
 		Sfx.play_at(SOUND, door, -14.0, randf_range(1.5, 1.65), 22.0, 4.0)
 		await get_tree().create_timer(KNOCK_EVERY).timeout
-
-
-func _on_job(data: Variant) -> void:
-	if not data is Dictionary or not bool((data as Dictionary).get("on", false)):
-		return
-	var at: Variant = (data as Dictionary).get("at")
-	if not at is Array or (at as Array).size() != 3:
-		return
-	MapWindow.set_marker(Vector3(float(at[0]), float(at[1]), float(at[2])))
-	hood.ui.toast(String((data as Dictionary).get("text", "")) + " " + String(hood.t("It's marked on your map.")), 1)
 
 
 # ------------------------------------------------------------------ the window

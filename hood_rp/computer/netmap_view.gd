@@ -1,7 +1,9 @@
 extends HBoxContainer
 ## HOOD 2000: Network Map: the home's network as boxes and lines, the Line socket on top and every row one cable further
-## from it. A press on a box tells what it is; boxes may be dragged, which only this PC remembers. Names are changed
-## here, and the settings of a device in a box of their own (netmap_set.gd): cables are plugged by hand in the world. MIT License, Copyright (c) 2026 Rekington. Design 3.21 and 10.6.
+## from it. A press on a box tells what it is, port by port; boxes may be dragged, which only this PC remembers. Names and the
+## wireless of a Home Hub are changed here, and the settings of a device in a box of their own (netmap_set.gd): cables are
+## plugged by hand in the world. A box has no page of its own (Rekington, 2026-12-22): all it tells and all it sets is here.
+## MIT License, Copyright (c) 2026 Rekington. Design 3.21 and 10.6.
 ##
 ## It asks `net_view` (server modules/netmap.gd) and os_shell.gd gives the answer to net_seen(). docs/home_network.md has
 ## the fields. With `act` in it a device can be the target (netmap_target.gd); with that, or with machines that have an address of their
@@ -12,13 +14,14 @@ const ROW := 86.0
 const COLUMN := 102.0
 const SIDE := 184.0
 const PULL := 4.0
+const WAY_HIGH := 22.0
 const LINE := "line"
 const ICONS := {"hub": "net_hub", "switch": "net_switch", "router": "net_router", "line": "net_line", "pc": "net_pc", "rack": "net_rack", "printer": "net_printer", "till": "net_pc"}
 const KINDS := {"hub": "Home Hub", "switch": "Switch", "router": "Router", "line": "Line socket", "pc": "Computer", "rack": "Rack", "printer": "Desk Printer", "till": "Shop computer"}
-const STATES := {"online": "Online", "network": "On the network, no internet", "off": "Not wired", "dark": "No power", "outside": "Touched at the street box"}
+const STATES := {"online": "Online", "network": "On the network, no internet", "off": "Not wired", "dark": "No power", "outside": "Touched at the power box"}
 const WORDS := {
 	"line": "Where the broadband comes into the home. A cable goes from here to the Home Hub.",
-	"hub": "Brings the broadband to what is plugged into it, and by wireless to the computers.",
+	"hub": "Brings the broadband to what is plugged into it, and by Wi-Fi to a computer with a Wireless Card whose cable fails.",
 	"switch": "More sockets for the same network. A plain Switch can not split it: every device has an address on 192.168.10. Racks plugged in here are read by the computer.",
 	"managed": "Eight ports with a VLAN each. Automatic is like a plain Switch. Access puts what is plugged in there into one VLAN. Trunk carries several: for a cable to the box or another switch, and for a computer, which then has an address in each. Two VLANs do not see each other, and each has the internet.",
 	"managed_hub": "A Home Hub that serves only the VLANs you list in its Settings. With none listed it is a plain Home Hub.",
@@ -26,7 +29,7 @@ const WORDS := {
 	"router": "For a business. A home needs a Home Hub.",
 	"pc": "One cable, into a Home Hub or a Switch. A Home Hub in the home also reaches it by wireless.",
 	"rack": "Plug it into a Switch, then a computer can read its machines.",
-	"printer": "Prints for every computer it is joined to by cable. Sheets wait in its tray.",
+	"printer": "Prints for every computer it is joined to by cable. Sheets wait in its tray: take them out before you pack it up, what is inside is lost. Paper and Ink go in by hand, at the printer.",
 }
 const SHOP_WORDS := {
 	"line": "Where the broadband comes into the shop. A cable goes from here to the Router.",
@@ -34,8 +37,15 @@ const SHOP_WORDS := {
 	"switch": "More sockets. It belongs to the side its cable leads to: the front or the office.",
 	"pc": "The back room computer. One cable, into the Office port or an office Switch.",
 	"till": "The computer the shop runs on. One cable, into a Switch of the front.",
-	"printer": "Prints for the computers on its own side. Sheets wait in its tray.",
+	"printer": "Prints for the computers on its own side. Sheets wait in its tray: take them out before you pack it up, what is inside is lost.",
 }
+const VLAN_WORDS := [
+	"A plain Switch is only more sockets. Everything plugged into it is one network: 192.168.10.",
+	"The computers, the racks and the Home Hub all have an address there. Nothing has to be set.",
+	"A VLAN is a network of its own on the same boxes. Devices in two VLANs do not see each other.",
+	"Only a Managed Switch can keep VLANs apart: you give each of its ports a VLAN, here in its Settings.",
+	"A plain Switch behind a Managed one is whole in the VLAN of the port it hangs on.",
+]
 
 const GROUPS := [["hub", "Home Hubs"], ["router", "Routers"], ["switch", "Switches"], ["pc", "Computers"], ["till", "Shop computers"], ["rack", "Racks"], ["printer", "Desk Printers"]]
 const OPEN_MOST := 8           # a list of more devices than this starts with its kinds shut
@@ -187,8 +197,8 @@ func menus() -> Array:
 	return [{"title": "View", "items": func() -> Array:
 		return [_os.word("refresh", _ask), {"id": "check", "text": "Check", "do": _show_check}, {"id": "tidy", "text": "Line Up", "do": _tidy}] + (
 			[{"id": "map", "text": "Map", "do": _show.bind("map")}, {"id": "list", "text": "List", "do": _show.bind("list")}] if _has_list() else [])},
-		{"title": "Network", "items": func() -> Array: return ([{"id": "target", "text": "Target...", "enabled": _may_aim(), "do": _aim}] if _acts() else []) + [{"id": "rename_device", "text": "Rename...", "enabled": _may_rename(), "do": _rename}, {"id": "settings", "text": "Settings...", "enabled": _may_set(), "do": _settings}, _os.word("wizard", func() -> void: _os.open_program("network_wizard"), {"enabled": _os.can_open("network_wizard")})] + ([{"id": "upgrade", "text": "Upgrade Wizard...", "do": func() -> void: _os.open_program("network_upgrade")}] if _os.can_open("network_upgrade") else [])},
-		{"title": "Help", "items": [_os.word("help_topics", func() -> void: _os.open_program("help"))]}]
+		{"title": "Network", "items": func() -> Array: return ([{"id": "target", "text": "Target...", "enabled": _may_aim(), "do": _aim}] if _acts() else []) + [{"id": "rename_device", "text": "Rename...", "enabled": _may_rename(), "do": _rename}, {"id": "wireless", "text": "Wireless Off..." if _wifi_now() else "Wireless On...", "enabled": _may_wifi(), "do": _wifi}, {"id": "settings", "text": "Settings...", "enabled": _may_set(), "do": _settings}, _os.word("wizard", func() -> void: _os.open_program("network_wizard"), {"enabled": _os.can_open("network_wizard")})] + ([{"id": "upgrade", "text": "Upgrade Wizard...", "do": func() -> void: _os.open_program("network_upgrade")}] if _os.can_open("network_upgrade") else [])},
+		{"title": "Help", "items": [_os.word("help_topics", func() -> void: _os.open_program("help")), {"id": "vlan_help", "text": "What is a VLAN?", "do": _vlan_help}]}]
 
 
 func refresh(_state: Dictionary) -> void:
@@ -230,7 +240,7 @@ func net_seen(view: Dictionary) -> void:
 	_nodes[LINE] = {"nid": LINE, "kind": LINE, "name": KINDS[LINE], "used": int(bool(line.get("used", false))), "ports": 1,
 		"state": "online" if bool(line.get("on", false)) else "off"}
 	if str(line.get("street", "")) != "":
-		# The line box (server modules/line_box.gd): the Line socket in red with what happened at the street box.
+		# The power box (server modules/line_box.gd): the Line socket in red with what happened there.
 		_nodes[LINE]["name"] = "%s: %s" % [KINDS[LINE], str(line.get("street", ""))]
 		_nodes[LINE]["state"] = "outside"
 	if not _nodes.has(_picked):
@@ -389,7 +399,8 @@ func _lay() -> void:
 	var room := 440.0
 	var across := maxi(floori((room - 8.0) / (COLUMN * grow)), 1)
 	var at := {}
-	var y := 8.0
+	var top := WAY_HIGH * grow if _way() != "" else 0.0   # the way from the internet is written above the boxes
+	var y := 8.0 + top
 	for row: Array in rows_of(_nodes.keys(), (_view["edges"] as Array).map(_ends), LINE):
 		for i: int in row.size():
 			var in_line := mini(row.size() - i / across * across, across)
@@ -400,7 +411,7 @@ func _lay() -> void:
 	for nid: String in _nodes:
 		var mine: Variant = kept.get(nid)
 		if mine is Array and (mine as Array).size() == 2 and (mine[0] is float or mine[0] is int) and (mine[1] is float or mine[1] is int):
-			at[nid] = Vector2(clampf(float(mine[0]), 0.0, 1600.0), clampf(float(mine[1]), 0.0, 1600.0))
+			at[nid] = Vector2(clampf(float(mine[0]), 0.0, 1600.0), clampf(float(mine[1]), top, 1600.0))
 	for child: Node in _canvas.get_children():
 		if not _nodes.has(String(child.get_meta(&"nid"))):
 			_canvas.remove_child(child)
@@ -437,9 +448,21 @@ func _box_of(nid: String) -> Node2:
 
 # ------------------------------------------------------------------ drawing
 
+## "Internet  >  Power box, floor 1  >  Line socket", "" while the server names no power box.
+func _way() -> String:
+	var line: Dictionary = _view["line"] if _view.get("line") is Dictionary else {}
+	if str(line.get("box", "")) == "":
+		return ""
+	return "Internet  >  %s%s  >  Line socket" % [str(line["box"]).rsplit(", ", true, 1)[0], " (no power)" if bool(line.get("out", false)) else ""]
+
+
 func draw_lines(on: Control) -> void:
 	if _view.is_empty():
 		return
+	if _way() != "":
+		var type: Font = _os.font("main")
+		on.draw_string(type, Vector2(8, 4.0 + type.get_ascent(_os.fs(14))), _way(), HORIZONTAL_ALIGNMENT_LEFT, maxf(on.size.x - 16.0, 100.0), _os.fs(14),
+			_os.BAD if bool((_view["line"] as Dictionary).get("out", false)) else _os.TEXT)
 	var wired := {}
 	for edge: Array in _view["edges"]:
 		var pair := _ends(edge)
@@ -448,7 +471,7 @@ func draw_lines(on: Control) -> void:
 		var live: bool = String(_nodes[pair[0]]["state"]) == "online" and String(_nodes[pair[1]]["state"]) == "online"
 		_join(on, pair[0], pair[1], _os.GOOD if live else _os.SHADE, false)
 	for nid: String in _nodes:   # on the network with no cable: by wireless
-		if wired.has(nid) or nid == LINE or not ["online", "network"].has(String(_nodes[nid]["state"])):
+		if (wired.has(nid) and str(_nodes[nid].get("air", "")) != "on") or nid == LINE or not ["online", "network"].has(String(_nodes[nid]["state"])):
 			continue
 		for hub: String in _nodes:
 			if bool((_nodes[hub] as Dictionary).get("wifi", false)) and hub != nid:
@@ -558,6 +581,8 @@ func answered(ok: bool, op: String) -> void:
 		_ask()
 		if _os.can_open("network_upgrade"):   # the basic network is done: what more there is, once
 			_os.open_program.call_deferred("network_upgrade", {"first": true})
+	if ok and op == "net_wifi":
+		_ask()
 	if ok and op == "net_set" and _setting != null:
 		_setting.shut()
 		_setting = null
@@ -610,6 +635,66 @@ func _may_rename() -> bool:
 
 func _may_set() -> bool:
 	return _may_rename() and bool(_view.get("set", false)) and _Set().can(_nodes[_picked])
+
+
+## The wireless of the picked Home Hub or Router: switched here, never at the box.
+func _may_wifi() -> bool:
+	return _may_rename() and _nodes[_picked].has("wifi")
+
+
+func _wifi_now() -> bool:
+	return _nodes.has(_picked) and bool((_nodes[_picked] as Dictionary).get("wifi", true))
+
+
+func _wifi() -> void:
+	if not _may_wifi() or _rename_button == null:
+		return
+	var nid := _picked
+	var on := not _wifi_now()
+	var said := "Turn on the wireless of %s?" if on else "Turn off the wireless of %s? A computer on Wi-Fi loses the network."
+	_os.message("ask", "Wireless", said % String(_nodes[nid]["name"]), [["OK", func() -> void: _os.ask_for(_rename_button, "net_wifi", {"nid": nid, "wifi": on})], ["Cancel", Callable()]])
+
+
+func _vlan_help() -> void:
+	_os.message("info", "What is a VLAN?", "\n\n".join(PackedStringArray(VLAN_WORDS)))
+
+
+## One line a port of a box, as its front shows it: what is plugged in there and, on a Managed Switch, how the port is set.
+func port_lines(nid: String) -> PackedStringArray:
+	var out := PackedStringArray()
+	var row: Dictionary = _nodes.get(nid, {})
+	var kind := String(row.get("kind", ""))
+	if kind == LINE or int(row.get("ports", 0)) < 2:
+		return out
+	var there := {}
+	for edge: Array in _view["edges"]:
+		var ends := _ends(edge)
+		for way: int in 2:
+			if String(ends[way]) == nid:
+				there[int(edge[1 + way * 2])] = String(ends[1 - way])
+	var lined := kind == "hub" or kind == "router"
+	var shop := String(_view.get("pid", "")).begins_with("shop:")
+	var set_ports: Array = row["set_ports"] if row.get("set_ports") is Array else []
+	for port: int in int(row["ports"]):
+		var label := "Port %d" % (port if lined else port + 1)
+		if lined and port == 0:
+			label = "Line port"
+		elif kind == "router" and shop:
+			label = "Office port" if port == 4 else "Front port %d" % port
+		var other := String(there.get(port, ""))
+		var what := "free"
+		if other == LINE:
+			what = "Internet slot"
+		elif other != "":
+			var them: Dictionary = _nodes[other]
+			what = "%s, %s" % [String(them["name"]), String(STATES.get(String(them["state"]), "")).to_lower()]
+		if port < set_ports.size() and set_ports[port] is Array and str(set_ports[port][0]) == "access":
+			what += ", access VLAN %d" % int(set_ports[port][1])
+		elif port < set_ports.size() and set_ports[port] is Array and str(set_ports[port][0]) == "trunk":
+			var list: Array = set_ports[port][1] if set_ports[port][1] is Array else []
+			what += ", trunk, every VLAN" if list.is_empty() else ", trunk VLAN " + ", ".join(PackedStringArray(list.map(func(v: Variant) -> String: return str(int(v)))))
+		out.append("%s: %s" % [label, what])
+	return out
 
 
 func _Set() -> GDScript:
@@ -677,9 +762,18 @@ func _tell() -> void:
 		lines.append(type)
 	if kind == LINE:
 		lines.append("Broadband is on" if String(row["state"]) == "online" else "Broadband is off")
+		var line: Dictionary = _view["line"]
+		if str(line.get("box", "")) != "":
+			lines.append("Its line runs through: %s" % str(line["box"]))
+			if bool(line.get("out", false)):
+				lines.append("That box has no power, so the line is dead until it is repaired")
 	else:
 		lines.append(String(STATES.get(String(row["state"]), "")))
 	lines.append("%d of %d sockets used" % [int(row["used"]), int(row["ports"])])
+	lines.append_array(port_lines(_picked))
+	if kind == "hub" or kind == "router":
+		var nodes: Array = _view["nodes"]
+		lines.append("%d of %d devices online" % [nodes.filter(func(one: Variant) -> bool: return one is Dictionary and String(one.get("state", "")) == "online").size(), nodes.size()])
 	if str(row.get("serves", "")) != "":
 		lines.append(str(row["serves"]))
 	var where := PackedStringArray()
@@ -701,6 +795,8 @@ func _tell() -> void:
 		lines.append("Not set up: it serves every VLAN" if list.is_empty() else "Serves VLAN " + ", ".join(PackedStringArray(list.map(func(v: Variant) -> String: return str(int(v))))))
 	if row.has("wifi"):
 		lines.append("Wireless on" if bool(row["wifi"]) else "Wireless off")
+	if str(row.get("air", "")) != "":
+		lines.append("On Wi-Fi: its cable is down" if str(row["air"]) == "on" else "Wireless Card in it, ready if the cable fails")
 	if _picked == String(_view.get("here", "")):
 		lines.append("This is the computer you sit at")
 	elif kind != LINE and String(_view.get("here", "")) != "":

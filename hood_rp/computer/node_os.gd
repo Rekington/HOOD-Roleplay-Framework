@@ -9,8 +9,8 @@ const CELL := Vector2(64, 52)
 const COLUMNS := {
 	"sticks": [{"title": "USB wallet", "wide": 1.0}, {"title": "Holds", "wide": 1.4, "right": true}],
 	"holds": [{"title": "Your coins", "wide": 1.0}, {"title": "", "wide": 1.4, "right": true}],
-	"rigwatch": [{"title": "Place", "wide": 1.1}, {"title": "Miner", "wide": 1.0}, {"title": "State", "wide": 1.1},
-		{"title": "Tray", "wide": 1.7, "right": true}, {"title": "An hour", "wide": 1.4, "right": true}],
+	"rigwatch": [{"title": "Place", "wide": 1.0}, {"title": "Miner", "wide": 0.8}, {"title": "State", "wide": 1.0},
+		{"title": "Tray", "wide": 2.4, "right": true}, {"title": "An hour", "wide": 1.4, "right": true}],
 }
 
 var page := ""
@@ -429,6 +429,8 @@ func _refresh_rigs() -> void:
 	var boost := float(t.get("boost", 0.0))
 	var rows: Array = []
 	for row: Dictionary in _state.get("rows", []):
+		if String(row["kind"]) != "miner":   # a home computer with KASTEL on it is sent the printers too
+			continue
 		var tag := _coin_tag(String(row["coin"]))
 		rows.append(["Rack %d, %d" % [int(row["rack_no"]), int(row["shelf"])], String(row["size"]).capitalize(),
 			String(_press.STATES.get(String(row["status"]), "")),

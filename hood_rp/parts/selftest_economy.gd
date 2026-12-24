@@ -71,7 +71,7 @@ const OLD_ACTION_LINES := ["Pocket cash into your vault", "Vault cash into your 
 const STOCKS_FEATURE := "stocks"
 const STOCK_NAMES := ["M-VIDI-YAR", "BRRT Rockets", "OUT-SPEAK"]
 const EXCHANGES_FEATURE := "exchanges"   # F10.3: the Inner City exchange's companies instead
-const INNER_NAMES := ["Quayside Couriers", "Tower Row Taxis", "Lockup Row Locksmiths", "Brookhatten Sanatation",
+const INNER_NAMES := ["Quayside Couriers", "Tower Row Taxis", "Lockup Row Locksmiths", "Brookhatten Sanitation",
 	"Scrap Hill Salvage"]
 const FUTURE_KEYS := ["week", "steps", "target", "pos", "from", "weeks"]   # hood_rp_server modules/stocks.gd
 const TIMEOUT := 6.0

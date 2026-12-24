@@ -17,7 +17,7 @@ extends Node
 const CHECKS := ["gangdeals_engine", "gangdeals_screens", "gangdeals_hidden", "gangdeals_refused"]
 const SERVER_CHECKS := ["deals_intro_says_nothing", "deals_intro_only_boss", "deals_intro_limits", "deals_intro_no_is_silent",
 	"deals_meet", "deals_intro_expires", "deals_not_in_touch", "deals_offer", "deals_refused_then_rest", "deals_offer_expires",
-	"deals_allied_7_days", "deals_truce_7_days", "deals_break_marks", "deals_break_24_hours", "deals_cancel_marked_free",
+	"deals_allied_7_days", "deals_truce_7_days", "deals_break_marks", "deals_break_24_hours", "deals_cancel_marked_free", "deals_partner_turf",
 	"deals_war_one_peace_both", "deals_disbanded",
 	"harbour_starts_neutral", "harbour_real_boss_only", "harbour_war_declared", "harbour_war_for_good", "harbour_war_joined",
 	"harbour_war_disbanded", "lead_offline_keeps", "lead_rank_order", "lead_limits",

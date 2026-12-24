@@ -6,7 +6,7 @@ extends VBoxContainer
 const RIGHTS := [["lease_view", "Sees the lease (how long, not whose)"], ["storage_view", "Sees the storage"], ["prod_view", "Sees the machines"],
 	["prod_set", "Changes what miners mine"], ["shared", "Reads and writes the Shared folder"], ["tools", "All the accessories"]]
 const KINDS := {"bad": "Wrong password", "lock": "Too many tries", "logon": "Logged on", "guest": "Guest logged on", "crew": "A member sat down", "link": "Gang link",
-	"recover": "Password recovery", "reset": "New password", "line": "Street line box"}
+	"recover": "Password recovery", "reset": "New password", "line": "Power box"}
 const MADE_UP := "Use a made up password. Never a real one."
 const FIRST := {"lease_view": true, "storage_view": true, "prod_view": true, "prod_set": false, "shared": true, "tools": true}   # what a new user may do
 

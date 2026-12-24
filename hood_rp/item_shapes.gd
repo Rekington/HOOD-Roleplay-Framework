@@ -6,6 +6,19 @@ extends RefCounted
 ## ["rod", radius, length, middle, axis, colour, lit], ["ring", radius, thickness, middle, colour], ["line", from, to, radius, colour].
 
 const SHAPES := {
+	"hood_rp_camera": [
+		["box", Vector3(0.128, 0.07, 0.036), Vector3(0.0, -0.008, -0.015), Color(0.17, 0.18, 0.2), false],
+		["box", Vector3(0.13, 0.014, 0.038), Vector3(0.0, 0.018, -0.015), Color(0.74, 0.72, 0.66), false],
+		["box", Vector3(0.044, 0.018, 0.034), Vector3(0.0, 0.034, -0.015), Color(0.17, 0.18, 0.2), false],
+		["box", Vector3(0.022, 0.01, 0.003), Vector3(0.0, 0.035, 0.003), Color(0.16, 0.24, 0.36), false],
+		["box", Vector3(0.026, 0.013, 0.004), Vector3(0.043, 0.018, 0.005), Color(0.96, 0.95, 0.86), true],
+		["rod", 0.007, 0.006, Vector3(-0.046, 0.028, -0.015), 1, Color(0.86, 0.22, 0.16), false],
+		["rod", 0.029, 0.018, Vector3(0.0, -0.01, 0.011), 2, Color(0.3, 0.31, 0.33), false],
+		["rod", 0.024, 0.014, Vector3(0.0, -0.01, 0.025), 2, Color(0.1, 0.1, 0.11), false],
+		["rod", 0.017, 0.002, Vector3(0.0, -0.01, 0.033), 2, Color(0.16, 0.24, 0.36), false],
+		["box", Vector3(0.02, 0.05, 0.008), Vector3(-0.048, -0.015, 0.006), Color(0.1, 0.1, 0.11), false],
+		["box", Vector3(0.01, 0.006, 0.002), Vector3(0.045, 0.001, 0.004), Color(0.9, 0.68, 0.12), false],
+	],
 	"hood_rp_phone": [
 		["box", Vector3(0.0556, 0.14, 0.02), Vector3(0.0, 0.0, -0.0009), Color(0.4, 0.4, 0.42), false],
 		["box", Vector3(0.048, 0.06, 0.002), Vector3(0.0, 0.023, 0.0091), Color(0.3, 0.2, 0.15), false],

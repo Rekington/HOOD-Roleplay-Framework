@@ -49,7 +49,7 @@ func setup(api, net_in: Node) -> void:
 	net = net_in
 	Engine.set_meta(META, self)
 	hood.ui.window(WINDOW, "The Herald: Small Ads", func(b: VBoxContainer, _w: Node) -> void: _box = b,
-		{"width": WIDTH, "on_open": func(_w: Node) -> void: _draw(), "on_close": _on_close})
+		{"width": WIDTH, "on_open": _on_open, "on_close": _on_close})
 	net.on("smallads", _on_message)
 	net.active_changed.connect(func(on: bool) -> void:
 		if not on:
@@ -139,6 +139,21 @@ func _show() -> void:
 		_draw()
 	else:
 		hood.ui.open(WINDOW)
+
+
+func _on_open(w: Node) -> void:
+	hide_window_back(w)
+	_draw()
+
+
+## The game's window puts a BACK of its own under the content (loader api/mod_window.gd), which only shuts it. Every page here
+## has its own way out, so that one stays hidden: one button, and it says what it does.
+static func hide_window_back(w: Node) -> void:
+	var content: Node = w.get(&"content") as Node if w != null else null
+	var col: Node = content.get_parent() if content != null else null
+	var last: Node = col.get_child(col.get_child_count() - 1) if col != null else null
+	if last is Button:
+		(last as Button).visible = false
 
 
 func _on_close(_w: Node) -> void:

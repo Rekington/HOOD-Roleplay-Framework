@@ -37,11 +37,12 @@ const SELFTEST_ARG := "--hood-rp-selftest="
 const FEATURE := "computers"
 const WAIT := 6.0
 const ENGINE_CHECKS := ["computer_lock", "computer_freed", "computer_permission", "computer_rooms", "computer_coin",
-	"computer_log", "computer_status", "computer_item", "computer_market", "computer_papers", "computer_dates", "computer_store", "computer_install", "computer_names", "computer_guesses", "computer_stranger", "computer_rights", "computer_owner", "computer_crew", "web_line", "web_pages", "kastel_link", "web_hidden", "mail", "computer_power",
+	"computer_log", "computer_status", "computer_item", "computer_market", "computer_papers", "computer_dates", "computer_store", "computer_install", "computer_names", "computer_guesses", "computer_stranger", "computer_rights", "computer_owner", "computer_unnamed", "computer_crew", "web_line", "web_pages", "kastel_link", "web_hidden", "mail", "computer_power",
 	"computer_case_key", "computer_case_blank", "computer_case_owner", "computer_one_kind", "computer_case_vault", "computer_case_state",
 	"computer_parts", "computer_catalog", "computer_part_place", "computer_open_case",
 	"net_card_gift", "net_cards", "computer_slow", "computer_disk",
-	"computer_links", "web_own"]
+	"computer_links", "web_own",
+	"online_words", "online_advert"]   # the Herald's site (modules/herald_online.gd)
 const COINS := [{"id": "kastelkoin", "name": "KastelKoin", "tag": "KKN"},
 	{"id": "harbourium", "name": "Harbourium", "tag": "HBR"}, {"id": "chromecoin", "name": "ChromeCoin", "tag": "CHRM"}]
 
@@ -524,6 +525,8 @@ func _pressroom(os: Object, asked: Array) -> String:
 		if table == null or table.row_count() != int(row[1]):
 			return "%s shows %d rows, want %d" % [row[0], table.row_count() if table != null else -1, row[1]]
 		var bad := fits(os.root)
+		if bad == "" and row[0] == "queue":
+			bad = cut_cell(table)
 		if bad != "":
 			return "%s: %s" % [row[0], bad]
 	os.open_program("queue")
@@ -609,6 +612,17 @@ static func fits(root: Control) -> String:
 				need += b.icon.get_width() + b.get_theme_constant(&"h_separation")
 			if need > b.size.x + 1.0:
 				return "\"%s\" needs %d, %s is %d wide" % [b.text, ceili(need), b.name, floori(b.size.x)]
+	return ""
+
+
+## "" when every cell of a list shows all its words, else the first one that is cut.
+static func cut_cell(table: Object) -> String:
+	for i: int in table.row_count():
+		for node: Node in (table.row_button(i) as Button).find_children("*", "Label", true, false):
+			var cell := node as Label
+			var wide := cell.get_theme_font(&"font").get_string_size(cell.text, HORIZONTAL_ALIGNMENT_LEFT, -1, cell.get_theme_font_size(&"font_size")).x
+			if wide > cell.size.x + 0.5:
+				return "'%s' needs %d and has %d" % [cell.text, ceili(wide), floori(cell.size.x)]
 	return ""
 
 

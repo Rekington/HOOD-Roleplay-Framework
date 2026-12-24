@@ -6,8 +6,8 @@ extends VBoxContainer
 
 const STATES := {"run": "Running", "power": "No power", "full": "Tray full", "day": "Done today", "off": "Mining off"}
 const COLUMNS := {
-	"queue": [{"title": "Place", "wide": 1.1}, {"title": "Machine", "wide": 1.5}, {"title": "State", "wide": 1.1},
-		{"title": "Tray", "wide": 1.8, "right": true}, {"title": "An hour", "wide": 1.3, "right": true}],
+	"queue": [{"title": "Place", "wide": 1.0}, {"title": "Machine", "wide": 1.5}, {"title": "State", "wide": 1.0},
+		{"title": "Tray", "wide": 2.3, "right": true}, {"title": "An hour", "wide": 1.3, "right": true}],
 	"rigs": [{"title": "Place", "wide": 1.1}, {"title": "Miner", "wide": 1.0}, {"title": "Mines", "wide": 1.6},
 		{"title": "Pushes down", "wide": 1.4}, {"title": "Tray", "wide": 1.4, "right": true}],
 	"log": [{"title": "When", "wide": 1.4}, {"title": "What", "wide": 1.5}, {"title": "Amount", "wide": 1.4,

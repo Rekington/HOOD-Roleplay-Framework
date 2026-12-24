@@ -46,7 +46,7 @@ const WAIT := 8.0
 const NAMES := ["M-VIDI-YAR", "BRRT Rockets", "OUT-SPEAK"]
 ## F10.3, switch `exchanges`: the companies of the two exchanges in the server's order (modules/stocks.gd EXCHANGE_COMPANIES).
 const EXCHANGES_FEATURE := "exchanges"
-const EX_NAMES := ["Quayside Couriers", "Tower Row Taxis", "Lockup Row Locksmiths", "Brookhatten Sanatation",
+const EX_NAMES := ["Quayside Couriers", "Tower Row Taxis", "Lockup Row Locksmiths", "Brookhatten Sanitation",
 	"Scrap Hill Salvage", "Liveline System Solutions", "Sisko Software", "Spitson Printing Co",
 	"Mundler Difflin Ink and Paper Company", "N-Vidi-Yar Computer Parts"]
 const EX_IDS := ["inner", "outer"]

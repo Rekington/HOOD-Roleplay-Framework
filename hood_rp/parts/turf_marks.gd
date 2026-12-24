@@ -136,6 +136,8 @@ static func _point(at: Array) -> Vector3:
 func _line(mark: Dictionary) -> String:
 	match String(mark.get("what", "")):
 		"pays":
+			if bool(mark.get("ask", false)):
+				return hood.t("Ask them first")
 			return String(hood.t("$%d waiting")) % int(mark.get("pot", 0))
 		"asleep":
 			return hood.t("Asleep, collect to wake it")

@@ -1,30 +1,26 @@
 extends Node
-## Tester checks for the home network in the world (parts/net_world.gd, views/net_hub.gd, docs/home_network.md), run by
-## parts/selftest.gd (prefix networld_). MIT, by Rekington. The server's own rules are checked by its `selftest` op.
+## Tester checks for the home network in the world (parts/net_world.gd, views/net_hub.gd, views/desk_printer.gd,
+## docs/home_network.md), run by parts/selftest.gd (prefix networld_). MIT, by Rekington. The server's own rules are checked
+## by its `selftest` op.
 ##
 ## Inert for players: it listens only when the game was started with --hood-rp-selftest, and only answers run_check().
-## Nothing is bought, plugged or named: the windows show made-up answers and their buttons send nothing.
+## Nothing is bought, plugged or named.
 ##
 ## Checks:
-##   networld_off     with the switch off: no plate, marker, cable or line in a prompt, and the pages stay shut
+##   networld_off     with the switch off: no plate, marker, cable or line in a prompt
 ##   networld_words   the line under a printer's prompt; a miner's tells somebody KASTEL has not let in nothing more
 ##   networld_cable   a cable hangs, ends on its ports, never goes under the floor and is a few hundred triangles
-##   networld_hub     the Home Hub page: every control is on the screen and asks for the right thing
-##   networld_wire    the Switch page: its ports, what is in them, what a VLAN is; nothing on it changes a cable
-##   networld_devices the list of 40 devices scrolls and stays on the screen; a read only page has no buttons to change it
-##   networld_slot    the Line socket's box in its three states; activating asks twice
-##   networld_printer the Desk Printer's window: tray, paper, ink, a jam, no power; and a Printed Sheet held up
+##   networld_hands   E on each kind of box offers only what a hand does there (Rekington, 2026-12-22): the reset button of a
+##                    Home Hub, Switch or Router, paper, ink or the sheets of a Desk Printer; no port list, name, wireless,
+##                    DHCP or VLAN, no page of a box, the internet slot or a printer; the bar of the hand's work
+##   networld_printer a Printed Sheet held up, and the Desk Printer has no window of its own
 
-const CHECKS := ["networld_off", "networld_words", "networld_cable", "networld_hub", "networld_wire", "networld_devices",
-	"networld_slot", "networld_printer"]
+const CHECKS := ["networld_off", "networld_words", "networld_cable", "networld_hands", "networld_printer"]
 const FEATURE := "home_network"
 const VIEW_META := &"hood_rp_net_hub"
 const WORLD_META := &"hood_rp_net_world"
-const WINDOW := &"hood_rp_net_hub"
-const SLOT := &"hood_rp_net_line"
+const GONE := [&"hood_rp_net_hub", &"hood_rp_net_line", &"hood_rp_desk_printer"]   # the windows a box had until 2026-12-22
 const SELFTEST_ARG := "--hood-rp-selftest="
-const HUB := "p:1"
-const LONG := "Wolfeschlegelsteinhausen"   # 24, the longest name
 
 var hood
 var net: Node
@@ -58,14 +54,8 @@ func run_check(check: String) -> Dictionary:
 			return _check_words(world)
 		"networld_cable":
 			return _check_cable(world)
-		"networld_hub":
-			return await _check_hub(view)
-		"networld_wire":
-			return await _check_wire(view)
-		"networld_devices":
-			return await _check_devices(view)
-		"networld_slot":
-			return await _check_slot(view)
+		"networld_hands":
+			return await _check_hands(world, view)
 		"networld_printer":
 			return await _check_printer(_piece(&"hood_rp_desk_printer"))
 	return _fail("no networld check named " + check)
@@ -150,177 +140,69 @@ func _check_cable(world: Object) -> Dictionary:
 	return _pass("the game's wiring in blue: it hangs, ends on its ports, stays above the floor and the light runs from the socket", data)
 
 
-func _check_hub(view: Object) -> Dictionary:
-	var data := {}
+## E on a box from the player's side: the prompt of each kind for its holder and for anybody else, with every hand, with and
+## without power, as parts/net_world.gd gives it to the game's Interactable. Then: no page of a box opens, and the bar of a hand's
+## work shows and goes.
+func _check_hands(world: Object, view: Object) -> Dictionary:
 	var bad := PackedStringArray()
-	var w: Variant = await _show(view, _made_up({}), "home")
-	_want(w, ["Title", "Power", "Broadband", "Port_0", "Devices", "NameField", "SaveName", "Wireless", "Close"], data, bad)
-	var field: Node = (w as Node).find_child("NameField", true, false) if w is Node else null
-	if field is LineEdit:
-		(field as LineEdit).text = LONG
-		(field as LineEdit).text_changed.emit(LONG)
-	await _sends(view, w, "SaveName", {"op": "hub", "hub": HUB, "name": LONG}, bad)
-	await _sends(view, w, "Wireless", {"op": "hub", "hub": HUB, "wifi": false}, bad)
-	for row: Array in [[{"on": false, "used": false}, "fuse box"], [{"on": true, "used": false}, "line port"]]:
-		view.call(&"preview", _made_up({"line": row[0]}), "home")
-		await _wait(0.3)
-		if not String(_shown(w, "Broadband")["text"]).contains(String(row[1])):
-			bad.append("broadband reads: %s" % _shown(w, "Broadband")["text"])
-	for row: Array in [[[], "Not set up yet", false], [[10, 20], "Serves VLAN 10, 20", true]]:   # a Managed Home Hub
-		var nodes: Array = (_made_up({})["nodes"] as Array).duplicate(true)
-		nodes[0].merge({"managed": true, "dhcp": true, "lans": row[0]}, true)
-		view.call(&"preview", _made_up({"nodes": nodes, "set": true}), "home")
-		await _wait(0.3)
-		_want(w, ["Settings", "Lans"], data, bad)
-		if not String(_shown(w, "Lans")["text"]).contains(String(row[1])) or bool(_shown(w, "Reset")["ok"]) != bool(row[2]):
-			bad.append("a Managed Home Hub reads: %s, a reset button: %s" % [_shown(w, "Lans")["text"], _shown(w, "Reset")["ok"]])
-	return await _end(view, bad, data, "the Home Hub page is on screen and asks for the right thing")
-
-
-func _check_wire(view: Object) -> Dictionary:
-	var data := {}
-	var bad := PackedStringArray()
-	var plugs := [["p:1", 2, "p:2", 0, "cable", []], ["p:2", 3, "p:3", 0, "cable", []]]
-	var w: Variant = await _show(view, _made_up({"nid": "p:2", "edges": plugs}), "home")
-	_want(w, ["Title", "Power", "Port_0", "Port_3", "Vlan", "WhyVlan", "Close"], data, bad)
-	for row: Array in [["Port_0", "Port 1: Hall Hub, online"], ["Port_1", "Port 2: free"], ["Port_3", ", linked"], ["Vlan", "192.168.10"]]:
-		if not String(_shown(w, String(row[0]))["text"]).contains(String(row[1])):
-			bad.append("%s reads: %s" % [row[0], _shown(w, String(row[0]))["text"]])
-	if String(_shown(w, "Port_3")["text"]).contains("VLAN"):
-		bad.append("a plain switch speaks of VLANs: %s" % _shown(w, "Port_3")["text"])
-	for id: String in ["Wire", "Unplug", "NameField", "Wireless"]:
-		if bool(_shown(w, id)["ok"]):
-			bad.append("the switch's page still has %s" % id)
-	_press(w, "WhyVlan")
+	var all := {}
+	for kind: String in ["hub", "switch", "router", "printer"]:
+		var label := String(world.call(&"label_of", kind))
+		if String(world.call(&"box_words", kind, false, true, 0, false, "")) != label:
+			bad.append("a %s outside a place reads more than its name" % kind)
+		for mine: bool in [true, false]:
+			for held: String in ["", "hood_rp_paper", "hood_rp_ink", "hood_rp_net_cable"]:
+				for dark: bool in [false, true]:
+					var said := String(world.call(&"box_words", kind, true, mine, 3, dark, held))
+					all["%s, %s, '%s', %s" % [kind, "holder" if mine else "other", held, "dark" if dark else "lit"]] = said
+					var low := said.to_lower()
+					for word: String in ["port 1", "devices", "wireless", "dhcp", "vlan", "name", "open", "settings", "broadband"]:
+						if low.contains(word):
+							bad.append("%s reads '%s'" % [kind, said])
+					var act := "hold the reset button" if mine else "3 cables in"
+					if kind == "printer":
+						act = {"hood_rp_paper": "put paper in", "hood_rp_ink": "change the ink"}.get(held, "take out the sheets")
+					if not said.begins_with(label) or not said.contains(act) or said.contains("splitter") != dark:
+						bad.append("%s for %s with '%s': '%s'" % [kind, "the holder" if mine else "another", held, said])
+	if bool(view.call(&"is_open")) or view.has_method(&"preview") or view.has_method(&"open_line"):
+		bad.append("views/net_hub.gd still has a page")
+	for id: StringName in GONE:
+		if _open(id):
+			bad.append("the window %s is open" % id)
+	view.call(&"preview_job", {"seconds": 5.0, "left": 5.0, "n": 1, "of": 1, "text": "Holding the reset button"})
 	await _wait(0.3)
-	_want(w, ["Why0", "Why4", "Back", "Close"], data, bad)
-	var nodes: Array = (_made_up({})["nodes"] as Array).duplicate(true)
-	nodes[1].merge({"managed": true, "set_ports": [["auto", 0], ["auto", 0], ["auto", 0], ["access", 20], ["auto", 0], ["auto", 0], ["auto", 0], ["auto", 0]]}, true)
-	nodes[2]["vlan"] = 20
-	view.call(&"preview", _made_up({"nid": "p:2", "edges": plugs, "nodes": nodes, "set": true}), "home")
-	await _wait(0.3)
-	if not String(_shown(w, "Port_3")["text"]).contains("VLAN 20, linked") or not String(_shown(w, "Port_3")["text"]).contains("access VLAN 20"):
-		bad.append("a Managed Switch's port reads: %s" % _shown(w, "Port_3")["text"])
-	nodes[1]["state"] = "dark"
-	view.call(&"preview", _made_up({"nid": "p:2", "nodes": nodes}), "home")
-	await _wait(0.3)
-	if not String(_shown(w, "Power")["text"]).contains("splitter"):
-		bad.append("a switch without power reads: %s" % _shown(w, "Power")["text"])
-	if not (view.call(&"preview_sent") as Array).is_empty():
-		bad.append("looking at a switch asks for something: %s" % [view.call(&"preview_sent")])
-	return await _end(view, bad, data, "a switch shows its ports and what is in them, a Managed one their VLANs too, and changes nothing")
-
-
-func _check_devices(view: Object) -> Dictionary:
-	var data := {}
-	var bad := PackedStringArray()
-	var many: Array = (_made_up({})["nodes"] as Array).duplicate()
-	for i in 35:
-		many.append({"nid": "p:%d" % (100 + i), "kind": "rack", "name": LONG, "used": 0, "ports": 1, "state": "off", "wire": true})
-	var w: Variant = await _show(view, _made_up({"nodes": many}), "devices")
-	_want(w, ["Scroll", "Dev_p_1", "Back", "Close"], data, bad)
-	view.call(&"preview", _made_up({"mine": false}), "home")
-	await _wait(0.3)
-	_want(w, ["Title", "Devices", "Close"], data, bad)
-	for id: String in ["NameField", "SaveName", "Wireless"]:
-		if bool(_shown(w, id)["ok"]):
-			bad.append("a read only page shows %s" % id)
-	return await _end(view, bad, data, "forty devices fit, and a read only page changes nothing")
-
-
-func _check_slot(view: Object) -> Dictionary:
-	var data := {}
-	var bad := PackedStringArray()
-	var row := {"pid": "flat_test", "mine": true, "name": LONG, "devices": 9, "line": {"on": false, "used": false}}
-	view.call(&"preview_line", row)
-	await _wait_for(_open.bind(SLOT), 3.0)
-	await _wait(0.8)
-	var w: Variant = UIManager.find_window(SLOT)
-	_want(w, ["Say", "Where", "Close"], data, bad)
-	row["line"] = {"on": true, "used": false}
-	view.call(&"preview_line", row)
-	await _wait(0.3)
-	_want(w, ["Say", "Close"], data, bad)
-	if bool(_shown(w, "Where")["ok"]):
-		bad.append("an active slot still says how to activate it")
-	row["line"] = {"on": true, "used": true}
-	view.call(&"preview_line", row)
-	await _wait(0.3)
-	_want(w, ["Say", "Online", "Close"], data, bad)
-	return await _end(view, bad, data, "the slot says what it is doing and where broadband is activated")
+	var seen: Dictionary = view.call(&"report")
+	all["bar"] = seen
+	if not bool(seen.get("bar", false)) or String(seen.get("text", "")) != "Holding the reset button":
+		bad.append("the bar of the reset button: %s" % seen)
+	view.call(&"preview_job", {"seconds": 0.0})
+	await _wait(0.1)
+	if bool((view.call(&"report") as Dictionary).get("bar", false)):
+		bad.append("the bar stays after the hand is done")
+	return _pass("a box only takes a hand: its reset button, paper, ink, the sheets; nothing opens", all) if bad.is_empty() else _fail("; ".join(bad.slice(0, 8)), all)
 
 
 func _check_printer(view: Object) -> Dictionary:
 	if view == null:
 		return _fail("views/desk_printer.gd is not loaded")
-	var id := &"hood_rp_desk_printer"
 	var data := {}
 	var bad := PackedStringArray()
-	var row := {"nid": "p:4", "open": true, "name": LONG, "power": true, "jam": false, "paper": 12, "ink": 30, "tray": 3, "queue": 1, "has_paper": 2, "has_ink": 0}
-	view.call(&"preview", row)
-	await _wait_for(_open.bind(id), 3.0)
-	await _wait(0.8)
-	var w: Variant = UIManager.find_window(id)
-	_want(w, ["Title", "State", "Paper", "Take", "LoadPaper", "LoadInk", "Close"], data, bad)
-	if not bool(_shown(w, "LoadInk")["disabled"]) or bool(_shown(w, "Jam")["ok"]):
-		bad.append("ink one does not have goes in, or a jam shows without one")
-	_press(w, "Take")
-	_press(w, "LoadPaper")
-	if view.get(&"sent") != [{"op": "take", "nid": "p:4"}, {"op": "load", "nid": "p:4", "what": "paper"}]:
-		bad.append("the buttons send %s" % [view.get(&"sent")])
-	view.call(&"preview", row.merged({"jam": true, "tray": 0}, true))
-	await _wait(0.3)
-	_want(w, ["Jam", "Close"], data, bad)
-	if not bool(_shown(w, "Take")["disabled"]):
-		bad.append("an empty tray can be taken")
-	view.call(&"preview", row.merged({"power": false}, true))
-	await _wait(0.3)
-	if not String(_shown(w, "State")["text"]).contains("splitter"):
-		bad.append("without power it reads: %s" % _shown(w, "State")["text"])
-	view.call(&"preview", {})
+	if view.has_method(&"preview") or UIManager.find_window(&"hood_rp_desk_printer") != null:
+		bad.append("the Desk Printer still has a window of its own")
 	view.call(&"preview_sheet", {"title": "W".repeat(40), "text": "W".repeat(1800), "day": 200, "by": "Dee Holt", "draft": false})
 	var page := &"hood_rp_printed_sheet"
 	await _wait_for(_open.bind(page), 3.0)
 	await _wait(0.8)
-	w = UIManager.find_window(page)
+	var w: Variant = UIManager.find_window(page)
 	_want(w, ["Page", "Day", "Close"], data, bad)
 	if not String(_shown(w, "Day")["text"]).contains("Dee Holt"):
 		bad.append("the police do not read who printed it")
 	view.call(&"preview_sheet", {})
-	await _wait_for(func() -> bool: return not _open(page) and not _open(id), 3.0)
-	return _pass("the printer takes paper and gives sheets, and a sheet can be read", data) if bad.is_empty() else _fail("; ".join(bad), data)
+	await _wait_for(func() -> bool: return not _open(page), 3.0)
+	return _pass("a sheet can be read, and the printer has no window", data) if bad.is_empty() else _fail("; ".join(bad), data)
 
 
 # ------------------------------------------------------------------ helpers
-
-## A net_view with everything in it, and `more` over it.
-func _made_up(more: Dictionary) -> Dictionary:
-	var out := {"pid": "flat_test", "open": true, "nid": HUB, "here": "", "mine": true, "cables": 7,
-		"line": {"on": true, "used": true, "price": 150}, "edges": [],
-		"nodes": [{"nid": HUB, "kind": "hub", "name": "Hall Hub", "used": 3, "ports": 5, "state": "online", "wifi": true},
-			{"nid": "p:2", "kind": "switch", "name": "", "used": 2, "ports": 8, "state": "online"},
-			{"nid": "p:3", "kind": "rack", "name": "", "used": 1, "ports": 1, "state": "online", "linked": true},
-			{"nid": "p:4", "kind": "pc", "name": "", "used": 0, "ports": 1, "state": "off", "wire": true},
-			{"nid": "p:5", "kind": "rack", "name": "", "used": 0, "ports": 1, "state": "off", "wire": true}]}
-	out.merge(more, true)
-	return out
-
-
-## Presses a button: it must ask the server for exactly this, once.
-func _sends(view: Object, w: Variant, id: String, want: Dictionary, bad: PackedStringArray) -> void:
-	var before: int = (view.call(&"preview_sent") as Array).size()
-	_press(w, id)
-	await _wait(0.1)
-	var sent: Array = view.call(&"preview_sent")
-	if sent.size() != before + 1 or sent[-1] != want:
-		bad.append("%s sends %s" % [id, str(sent.slice(before))])
-
-
-func _end(view: Object, bad: PackedStringArray, data: Dictionary, good: String) -> Dictionary:
-	view.call(&"preview", {})
-	await _wait_for(func() -> bool: return not _open(WINDOW) and not _open(SLOT), 3.0)
-	return _pass(good, data) if bad.is_empty() else _fail("; ".join(bad), data)
-
 
 func _want(w: Variant, ids: Array, data: Dictionary, bad: PackedStringArray) -> void:
 	for id: String in ids:
@@ -328,19 +210,6 @@ func _want(w: Variant, ids: Array, data: Dictionary, bad: PackedStringArray) -> 
 		data[id] = seen
 		if not bool(seen["ok"]):
 			bad.append("%s: %s" % [id, seen["why"]])
-
-
-func _show(view: Object, state: Dictionary, page: String) -> Variant:
-	view.call(&"preview", state, page)
-	await _wait_for(_open.bind(WINDOW), 3.0)
-	await _wait(0.8)
-	return UIManager.find_window(WINDOW)
-
-
-func _press(w: Variant, id: String) -> void:
-	var button: Node = (w as Node).find_child(id, true, false) if w is Node else null
-	if button is BaseButton and not (button as BaseButton).disabled:
-		(button as BaseButton).pressed.emit()
 
 
 func _open(id: StringName) -> bool:

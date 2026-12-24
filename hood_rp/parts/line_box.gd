@@ -3,17 +3,19 @@ extends Node
 ## docs/line_box.md). MIT, by Rekington. The window (the menu at a box, the puzzles, the Satchel 89, the dealer's list) is
 ## views/line_box.gd.
 ##
-## - The grey line boxes by the street doors, from the shared value `line_boxes` {on, cut, rows: [{id, kind, at, yaw, lamp,
-##   open, lock}]}: a box with a lamp on top that everybody sees the same. The lamp has a colour AND a shape: green a dot,
-##   amber a ring (open), red a cross (a failed cut), a slow blinking dot (something inside). Open, the door stands out.
-##   Locked, a padlock hangs under it. The interact key on a box opens its menu (views/line_box.gd open_box).
+## - The power boxes, from the shared value `line_boxes` {on, cut, rows: [{id, kind, at, yaw, lamp, open, lock, own,
+##   storey}]}. `own`: the game's breaker box hangs there already (a hallway), so only what we add is drawn: the lamp, the
+##   padlock, the open door and the prompt. The others (a building without one, garages, shops) get the same breaker box
+##   model from us. The lamp has a colour AND a shape: green a dot, amber a ring (open), red a cross (a failed cut), a slow
+##   blinking dot (something inside), a dark dot (no power). Open, the door stands out. Locked, a padlock hangs under it.
+##   The interact key on a box opens its menu (views/line_box.gd open_box).
 ## - The bar of a stage (line_box_step {on, seconds, done, label, stop}) at the bottom of the screen; walking off stops it
 ##   on the server.
 ## - The watch (line_box_watch {on, near, closest, partner}): how many people are within 30 m of the box, for who works it
 ##   and who keeps watch. Never who they are.
 ## - Hold the Satchel 89 and use it (the game's use key) to open its screen.
 ## Only looks and asks: nothing here decides anything, and on a server that isn't ours nothing happens.
-## Game parts used, guarded: Interactable, WorldRuntime.current, UIManager (local_player, gameplay_has_focus,
+## Game parts used, guarded: the breaker box model, BuildingInterior.storey_layer (the lamps of a floor), Interactable, WorldRuntime.current, UIManager (local_player, gameplay_has_focus,
 ## is_chat_composing), Inventory.selected_item_id, hood.items.derive, hood.ui.add_hud, UITheme.
 
 const FEATURE := "line_box"
@@ -22,34 +24,37 @@ const ACTION := &"use_item"
 const SATCHEL := &"hood_rp_satchel"
 const VIEW_META := &"hood_rp_line_box"
 const BOX_PREFIX := "RPLineBox_"
-const BOX_SIZE := Vector3(0.46, 0.62, 0.18)
+const BOX_SIZE := Vector3(0.354, 0.554, 0.164)   # the breaker box without its lever
+const MODEL := "res://assets/Furniture/ApartmentFurniturePSX/props/breakerBox.glb"   # its front looks along +X, its back at 0
+const SIDE := 0.06                 # the lever is on one side: the middle of the whole model is this much off
+const INSIDE_VIEW := 30.0          # metres: a box in a hallway is not drawn from further
 const REACH := 2.5
 const BLINK := 1.2                 # seconds of the slow blink
 const CHECK_EVERY := 2.0
 ## The items. Keep equal to hood_rp_server/modules/line_box.gd ITEMS.
 const ITEMS := {
 	"hood_rp_line_tester": {"base": "circuit_board", "fields": {"display_name": "Line Tester",
-		"description": "A handheld with a dial, a speaker and two clips. Finds one line in a street line box.", "illegal": false,
-		"max_stack": 1, "sell_value": 40, "buy_price": 120, "is_scrappable": false}},
+		"description": "A handheld with a dial, a speaker and two clips. Finds one line in a power box.", "illegal": false,
+		"max_stack": 1, "sell_value": 40, "buy_price": 120, "is_scrappable": false, "unlock_tier": 0}},
 	"hood_rp_box_padlock": {"base": "circuit_board", "fields": {"display_name": "Box Padlock",
-		"description": "A small padlock for the line box by your building's street door.", "illegal": false,
-		"max_stack": 5, "sell_value": 25, "buy_price": 80, "is_scrappable": false}},
+		"description": "A small padlock for your building's power box.", "illegal": false,
+		"max_stack": 5, "sell_value": 25, "buy_price": 80, "is_scrappable": false, "unlock_tier": 0}},
 	"hood_rp_field_kit": {"base": "circuit_board", "fields": {"display_name": "Field Kit",
 		"description": "A canvas roll: clip leads, a patch cord, spare screws, a nut driver. Five uses.", "illegal": true,
-		"max_stack": 1, "sell_value": 90, "buy_price": 450, "is_scrappable": false}},
+		"max_stack": 1, "sell_value": 90, "buy_price": 450, "is_scrappable": false, "unlock_tier": 0}},
 	"hood_rp_satchel": {"base": "circuit_board", "fields": {"display_name": "Satchel 89",
 		"description": "A fold out case with a small green screen. Hold it and use it to open it.", "illegal": true,
-		"max_stack": 1, "sell_value": 300, "buy_price": 1800, "is_scrappable": false}},
+		"max_stack": 1, "sell_value": 300, "buy_price": 1800, "is_scrappable": false, "unlock_tier": 0}},
 	"hood_rp_listen_box": {"base": "circuit_board", "fields": {"display_name": "Listening Box",
 		"description": "A small black box with a clip and a battery. Its serial is filed off.", "illegal": true,
-		"max_stack": 3, "sell_value": 120, "buy_price": 650, "is_scrappable": false}},
+		"max_stack": 3, "sell_value": 120, "buy_price": 650, "is_scrappable": false, "unlock_tier": 0}},
 	"hood_rp_radio_relay": {"base": "circuit_board", "fields": {"display_name": "Radio Relay",
 		"description": "A brick with a short aerial. Its serial is filed off.", "illegal": true,
-		"max_stack": 2, "sell_value": 160, "buy_price": 900, "is_scrappable": false}},
+		"max_stack": 2, "sell_value": 160, "buy_price": 900, "is_scrappable": false, "unlock_tier": 0}},
 }
 const LAMPS := {"green": Color(0.25, 0.85, 0.35), "amber": Color(1.0, 0.7, 0.15), "red": Color(0.95, 0.2, 0.15),
-	"blink": Color(0.25, 0.85, 0.35)}
-const LAMP_WORDS := {"green": "green dot", "amber": "amber ring", "red": "red cross", "blink": "slow blinking dot"}
+	"blink": Color(0.25, 0.85, 0.35), "out": Color(0.1, 0.1, 0.1)}
+const LAMP_WORDS := {"green": "green dot", "amber": "amber ring", "red": "red cross", "blink": "slow blinking dot", "out": "no light"}
 
 ## The host of one box: the game's Interactable calls activate_local on its parent when interact is pressed.
 class LineBoxSpot extends Node3D:
@@ -185,7 +190,8 @@ func _take(value: Variant) -> void:
 		_rows[id] = {"id": id, "kind": str(r.get("kind", "home")), "at": at,
 			"yaw": float(r.get("yaw", 0.0)) if (r.get("yaw") is float or r.get("yaw") is int) else 0.0,
 			"lamp": str(r.get("lamp", "green")), "open": r.get("open") is bool and bool(r["open"]),
-			"lock": r.get("lock") is bool and bool(r["lock"])}
+			"lock": r.get("lock") is bool and bool(r["lock"]), "own": r.get("own") is bool and bool(r["own"]),
+			"storey": int(r.get("storey", -1)) if (r.get("storey") is int or r.get("storey") is float) else -1}
 
 
 func _press(id: String) -> void:
@@ -201,7 +207,7 @@ func _press(id: String) -> void:
 func _prompt_for(_player: Node, id: String) -> String:
 	var row: Dictionary = _rows.get(id, {})
 	var lamp := str(row.get("lamp", "green"))
-	return "%s (%s)" % [hood.t("Line box"), hood.t(String(LAMP_WORDS.get(lamp, lamp)))]
+	return "%s (%s)" % [hood.t("Power box"), hood.t(String(LAMP_WORDS.get(lamp, lamp)))]
 
 
 ## The lamp's words, for the menu: "amber ring".
@@ -221,7 +227,8 @@ func _sync() -> void:
 	var live: bool = world != null and world.is_inside_tree() and net != null and bool(net.active) and bool(net.feature_on(FEATURE))
 	for id: String in _spots.keys():
 		var old: Variant = _spots[id]
-		if live and _rows.has(id) and is_instance_valid(old) and (old as Node).is_inside_tree():
+		if live and _rows.has(id) and is_instance_valid(old) and (old as Node).is_inside_tree() \
+				and (old as Node3D).global_position.distance_to((_rows[id] as Dictionary)["at"]) < 0.05:
 			_dress(old as LineBoxSpot, _rows[id])
 			continue
 		_spots.erase(id)
@@ -232,7 +239,7 @@ func _sync() -> void:
 	for id: String in _rows:
 		if _spots.has(id):
 			continue
-		var spot := _make_box(id)
+		var spot := _make_box(id, _rows[id])
 		world.add_child(spot)
 		spot.global_position = (_rows[id] as Dictionary)["at"]
 		spot.rotation.y = float((_rows[id] as Dictionary)["yaw"])
@@ -240,7 +247,7 @@ func _sync() -> void:
 		_spots[id] = spot
 
 
-func _make_box(id: String) -> LineBoxSpot:
+func _make_box(id: String, row: Dictionary) -> LineBoxSpot:
 	var spot := LineBoxSpot.new()
 	spot.name = BOX_PREFIX + id.validate_node_name()
 	spot.id = id
@@ -250,13 +257,18 @@ func _make_box(id: String) -> LineBoxSpot:
 		_grey.albedo_color = Color(0.48, 0.5, 0.5)
 		_grey.roughness = 0.7
 		_grey.metallic = 0.3
-	var body := MeshInstance3D.new()
-	body.name = "Body"
-	var mesh := BoxMesh.new()
-	mesh.size = BOX_SIZE
-	body.mesh = mesh
-	body.material_override = _grey
-	spot.add_child(body)
+	if not bool(row.get("own", false)):
+		spot.add_child(_make_body())
+	var inside := MeshInstance3D.new()   # the dark of the open box
+	inside.name = "Inside"
+	var inside_mesh := BoxMesh.new()
+	inside_mesh.size = Vector3(BOX_SIZE.x - 0.05, BOX_SIZE.y - 0.06, 0.004)
+	inside.mesh = inside_mesh
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.05, 0.05, 0.06)
+	inside.material_override = dark
+	inside.position = Vector3(0.0, 0.0, BOX_SIZE.z * 0.5 + 0.004)
+	spot.add_child(inside)
 	var door := MeshInstance3D.new()
 	door.name = "Door"
 	var door_mesh := BoxMesh.new()
@@ -282,7 +294,7 @@ func _make_box(id: String) -> LineBoxSpot:
 	spot.add_child(lamp)
 	var target := Interactable.new()
 	target.name = "Interactable"
-	target.display_name = "line box"
+	target.display_name = "power box"
 	target.verb = "Open"
 	target.max_distance = REACH
 	target.sound_on_interact = &""
@@ -290,11 +302,33 @@ func _make_box(id: String) -> LineBoxSpot:
 	target.prompt_provider = _prompt_for.bind(id)
 	var shape := CollisionShape3D.new()
 	var box_shape := BoxShape3D.new()
-	box_shape.size = BOX_SIZE + Vector3(0.1, 0.1, 0.2)
+	box_shape.size = BOX_SIZE + Vector3(0.22, 0.1, 0.2)
 	shape.shape = box_shape
+	shape.position.x = SIDE
 	target.add_child(shape)
 	spot.add_child(target)
+	if int(row.get("storey", -1)) >= 0:   # lit by its floor's lamps, not by the street
+		for node: Node in spot.find_children("*", "GeometryInstance3D", true, false):
+			(node as GeometryInstance3D).layers = BuildingInterior.storey_layer(int(row["storey"]))
+			(node as GeometryInstance3D).visibility_range_end = INSIDE_VIEW
 	return spot
+
+
+## The game's breaker box, its back on the wall; a plain grey box should the model ever be gone.
+func _make_body() -> Node3D:
+	var packed: PackedScene = load(MODEL) as PackedScene if ResourceLoader.exists(MODEL) else null
+	var model: Node3D = packed.instantiate() as Node3D if packed != null else null
+	if model != null:
+		model.name = "Body"
+		model.transform = Transform3D(Basis(Vector3.UP, -PI * 0.5), Vector3(0.0, 0.0, -BOX_SIZE.z * 0.5))
+		return model
+	var body := MeshInstance3D.new()
+	body.name = "Body"
+	var mesh := BoxMesh.new()
+	mesh.size = BOX_SIZE
+	body.mesh = mesh
+	body.material_override = _grey
+	return body
 
 
 ## The door, the padlock and the lamp as the row says.
@@ -302,6 +336,8 @@ func _dress(spot: LineBoxSpot, row: Dictionary) -> void:
 	var door := spot.get_node_or_null(^"Door") as Node3D
 	if door != null:
 		var open := bool(row.get("open", false))
+		door.visible = open   # shut, the model has its own
+		(spot.get_node(^"Inside") as Node3D).visible = open
 		door.rotation.y = -1.4 if open else 0.0
 		door.position = Vector3(BOX_SIZE.x * 0.5 + 0.02, 0.0, BOX_SIZE.z * 0.5 + BOX_SIZE.x * 0.5) if open \
 			else Vector3(0.0, 0.0, BOX_SIZE.z * 0.5 + 0.01)
@@ -320,7 +356,7 @@ func _dress(spot: LineBoxSpot, row: Dictionary) -> void:
 		child.queue_free()
 	var glow := StandardMaterial3D.new()
 	glow.albedo_color = LAMPS.get(kind, LAMPS["green"])
-	glow.emission_enabled = true
+	glow.emission_enabled = kind != "out"
 	glow.emission = glow.albedo_color
 	glow.emission_energy_multiplier = 1.6
 	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED

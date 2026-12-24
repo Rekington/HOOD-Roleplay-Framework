@@ -36,6 +36,8 @@
 				{"bind": "indicator_left", "key": "Left", "what": "Driving: left indicator on or off. It goes off by itself after the turn."},
 				{"bind": "indicator_right", "key": "Right", "what": "Driving: right indicator on or off."},
 				{"bind": "hazards", "key": "Down", "what": "Driving: hazard lights on or off. They stay on when you park."},
+				{"bind": "herald_next", "key": "PageDown", "what": "Reading the Herald: next page. The wheel too. Right mouse: closer."},
+				{"bind": "herald_prev", "key": "PageUp", "what": "Reading the Herald: page back. Left mouse or Esc puts it away."},
 				{"game": "alt_use_item", "key": "Right Mouse", "what": "Racked miner, empty hands: change coin."}
 			]
 		},

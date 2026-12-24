@@ -107,6 +107,8 @@ const ACTIONS := [
 	["indicator_left", KEY_LEFT, "Indicator left (driving)"],
 	["indicator_right", KEY_RIGHT, "Indicator right (driving)"],
 	["hazards", KEY_DOWN, "Hazard lights (driving)"],
+	["herald_next", KEY_PAGEDOWN, "Newspaper: next page (also the wheel)"],
+	["herald_prev", KEY_PAGEUP, "Newspaper: page back (also the wheel)"],
 ]
 ## The alternative bind of an action (the second key cap on its row).
 const ALTS := {"voice_ptt": MOUSE | MOUSE_BUTTON_XBUTTON1, "radio_ptt": MOUSE | MOUSE_BUTTON_XBUTTON2}
@@ -122,7 +124,8 @@ const PRIORITY := ["ui", "combat", "interact", "character", "job"]
 const CONTEXT := {"main_menu": "ui", "quick": "ui", "id_card": "ui", "radio_menu": "ui", "phone_search": "ui", "report": "ui",
 	"admin": "ui", "give_up": "combat", "case_open": "interact", "case_send": "interact", "build_tilt": "character", "door_lock": "interact", "hands_up": "character",
 	"voice_ptt": "character", "radio_ptt": "job", "lean_left": "character", "lean_right": "character",
-	"indicator_left": "character", "indicator_right": "character", "hazards": "character"}
+	"indicator_left": "character", "indicator_right": "character", "hazards": "character",
+	"herald_next": "character", "herald_prev": "character"}
 ## The game's own keys we move once: [game action, its old default, ours (KEY_NONE: unbound)]. The map is unbound
 ## before the phone moves onto M.
 const GAME_MOVES := [["interact", KEY_E, KEY_F], ["drag_body", KEY_F, KEY_C], ["customize_store", KEY_F, KEY_C],

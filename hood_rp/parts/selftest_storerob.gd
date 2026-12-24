@@ -141,16 +141,26 @@ func _check_sure() -> Dictionary:
 	if w is Node:
 		for l: Node in (w as Node).find_children("*", "Label", true, false):
 			named = named or (l as Label).text.contains("Scratch Crew")
-	var data := {"yes": yes, "no": no, "named": named}
+	# a pact with that gang: the window says what a yes costs, and that it is free once they are marked
+	var plain := not bool(_shown(w, "Pact")["ok"])
+	var costs: Array = []
+	for free: bool in [false, true]:
+		w = await _show(view, {"phase": "sure", "ask": -1, "label": "Tester's shop", "gang": "Scratch Crew", "seconds": 15.0,
+			"pact": {"words": "alliance", "free": free}})
+		var line: Node = (w as Node).find_child("Pact", true, false) if w is Node else null
+		costs.append((line as Label).text if line is Label and bool(_shown(w, "Pact")["ok"]) else "")
+	var data := {"yes": yes, "no": no, "named": named, "costs": costs}
 	view.call(&"on_message", {"phase": ""})
 	var closed: bool = await _wait_for(func() -> bool: return not _open(), 3.0)
 	if not bool(yes["ok"]) or not bool(no["ok"]):
 		return _fail("YES or BACK OFF is not on screen: %s %s" % [yes["why"], no["why"]], data)
 	if not named:
 		return _fail("the question does not name the protecting gang", data)
+	if not plain or not String(costs[0]).contains("7 days") or not String(costs[1]).contains("for free"):
+		return _fail("the pact line is wrong: %s" % [costs], data)
 	if not closed:
 		return _fail("the window stayed open after the hold-up was over", data)
-	return _pass("a protected shop asks for a yes, names the gang, and closes when it is over", data)
+	return _pass("a protected shop asks for a yes, names the gang, says what a pact costs, and closes when it is over", data)
 
 
 func _check_hint() -> Dictionary:

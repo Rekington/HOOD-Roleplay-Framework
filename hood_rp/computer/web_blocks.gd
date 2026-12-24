@@ -45,12 +45,16 @@ func _inks(look := {}) -> void:
 
 ## F2.8 wave 2 (switch `site_looks` on the server, docs/site_looks.md): a page in the ready made look `id` of
 ## site_looks.gd, with its masthead, menu, breadcrumb and footer. An id it does not know draws the page as before.
-func build_site(id: String, addr: String, title: String, blocks: Array) -> Control:
+## `banner`: the line under the name and the foot, when the server says them ({line, foot}: the Herald).
+func build_site(id: String, addr: String, title: String, blocks: Array, banner := {}) -> Control:
 	if _parts == null:
 		_parts = (load((get_script() as Script).resource_path.get_base_dir().path_join("site_looks.gd")) as GDScript).new()
 	if not _parts.LOOKS.has(id):
 		return build(blocks)
 	site = _parts.inks(id)
+	for part: String in ["line", "foot"]:
+		if banner.get(part) is String and String(banner[part]) != "":
+			site[part] = String(banner[part]).left(90)
 	_inks()
 	var made: Control = _parts.frame(self, addr, title, blocks)
 	site = {}
@@ -117,9 +121,70 @@ func _block(b: Dictionary) -> Control:
 			return _article(b)
 		"soon":
 			return _soon()
+		"photo":
+			return _photo(b)
 		"rail":   # herald_online: boxes a look with a rail draws at the right (site_looks.gd); anywhere else in the page
 			return build(_rows(b))
 	return null
+
+
+## A photo of a photo camera (parts/photo_camera.gd fetches it from our server, never from an address), the words under it and a
+## line to report it. Text Only shows the words.
+func _photo(b: Dictionary) -> Control:
+	var cam: Object = Engine.get_meta(&"hood_rp_photo_camera") if Engine.has_meta(&"hood_rp_photo_camera") else null
+	var id := str(b.get("id", ""))
+	var under := str(b.get("text", ""))
+	var box := VBoxContainer.new()
+	box.name = "Photo"
+	box.add_theme_constant_override(&"separation", 3)
+	if plain or cam == null or id == "":
+		box.add_child(_words("[Photo] " + under, 16, _dim))
+		return box
+	var face := PhotoFace.new()
+	face.name = "Face"
+	face.cam = cam
+	face.id = id
+	face.dim = _dim
+	face.words = os.font("main")
+	face.custom_minimum_size = Vector2(400, 300) * zoom
+	face.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	box.add_child(face)
+	if under != "":
+		box.add_child(_words(under, 14, _ink))
+	var tell: Button = link("Report photo", "", 13)
+	for one: Dictionary in tell.pressed.get_connections():
+		if (one["callable"] as Callable).get_object() == self:
+			tell.pressed.disconnect(one["callable"])
+	tell.name = "ReportPhoto"
+	tell.pressed.connect(func() -> void:
+		os.message("ask", "Report", "Tell the staff about this photo?", [["Yes", func() -> void: cam.call(&"report", id)], ["No", Callable()]]))
+	box.add_child(tell)
+	return box
+
+
+class PhotoFace extends Control:
+	var cam: Object
+	var id := ""
+	var dim := Color.GRAY
+	var words: Font
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cam.connect(&"photo_came", _seen)
+		cam.connect(&"photo_went", _seen.bind(false))
+
+	func _seen(which: String, _ok: bool) -> void:
+		if which == id:
+			queue_redraw()
+
+	func _draw() -> void:
+		var shown: Texture2D = cam.call(&"texture", id)
+		if shown != null:
+			draw_texture_rect(shown, Rect2(Vector2.ZERO, size), false)
+			return
+		draw_rect(Rect2(Vector2.ZERO, size), Color(dim, 0.12))
+		draw_rect(Rect2(Vector2(0.5, 0.5), size - Vector2.ONE), Color(dim, 0.5), false, 1.0)
+		draw_string(words, Vector2(12, 26), "This photo is gone" if bool(cam.call(&"missing", id)) else "The photo is coming", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, dim)
 
 
 ## Somebody's own page: its band with the title, then its blocks on its own paper.
@@ -301,6 +366,10 @@ func _form(b: Dictionary) -> Control:
 			l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			into.add_child(l)
 		if f.get("pick") is Array and not (f["pick"] as Array).is_empty():
+			if bool(f.get("files", false)):   # photos: under the names they have in My Documents
+				for one: Variant in f["pick"]:
+					if one is Array and one.size() > 1 and os.files.photo_name(str(one[0])) != "":
+						one[1] = os.files.photo_name(str(one[0]))
 			var pick: Button = os.drop(f["pick"], str(f.get("value", f["pick"][0][0])), func(_id: String) -> void: pass, 110)
 			pick.name = "P_" + id
 			into.add_child(pick)

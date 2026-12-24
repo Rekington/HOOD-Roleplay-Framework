@@ -29,7 +29,7 @@ extends Node
 const CHECKS := ["turf_server", "turf_screens", "turf_hidden", "turf_bar", "turf_refused", "turf_map_kinds", "turf_map_hidden",
 	"turf_map_window", "turf_homes_page", "turf_map_marks"]
 const SERVER_CHECKS := ["turf_borders", "turf_rules", "turf_money", "turf_homes", "turf_takeover", "turf_known", "turf_map", "turf_marks", "turf_harbour",
-	"turf_sleep", "turf_secret", "turf_repairs", "turf_owner"]
+	"turf_sleep", "turf_secret", "turf_repairs", "turf_owner", "turf_errand", "turf_errand_city"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const CONTACTS := "hood_rp_contacts"
 const ANSWER_WAIT := 8.0
@@ -611,6 +611,14 @@ func _walk_screens(view: Object, turf: Object, phone: Object, kit: Node, bad: Ar
 			phone.call(&"_back_step")
 			await _frames(4)
 			kit.call(&"_look", view, want, bad, walked)
+	for walk: Array in [["turf_mine", few], ["turf_mine", many], ["turf_claim", few]]:   # what is owed: who, where, and a tap marks it
+		_set_up(view, turf, kit, walk[1])
+		turf.set(&"_site", "c0")
+		view.call(&"_go", walk[0])
+		await _frames(4)
+		_says(_words(kit, view), ["%s, Square Corner Block, floor 2, Door 12" % NAME24], walk[0], bad)
+		if not _titles(kit, view).has(String(hood.t("Pick up $%d")) % 4800):
+			bad.append("%s: the pick up can't be tapped" % walk[0])
 	await _look_known(view, turf, kit, bad)
 	_set_up(view, turf, kit, many)
 	view.call(&"_go", "turf")
@@ -704,7 +712,8 @@ func _made_up(count: int) -> Dictionary:
 			"short": i % 3 == 0, "sleep_left": 1209599, "quiet_left": 259199 if i % 2 == 0 else 0, "wait_left": 3599 if i % 3 == 1 else 0,
 			"deal": ["", "", "owner", "ask", "", ""][i % 6], "took": [{"nick": NAME24, "amount": 4800, "ago": 3600},
 				{"nick": "Somebody who left", "amount": 120, "ago": 172800}] if i % 3 != 1 else [],
-			"errand": {"name": "Square Corner Block", "amount": 4800, "left": 1799} if i % 3 == 0 else {}})
+			"errand": {"name": NAME24, "place": "Square Corner Block, floor 2, Door 12", "amount": 4800, "left": 1799,
+				"at": [1.0, 0.0, 1.0]} if i % 3 == 0 else {}})
 	for i in 8:
 		places.append({"id": "p%d" % i, "name": "Square Corner Block", "area": AREAS[i % 4][0], "kind": "home" if i % 2 == 0 else "shop",
 			"known": i < 6, "days": i, "owner": ["", NAME24, "the Harbour Boys"][i % 3], "won": i % 4 if i < 4 else 0, "need": 4})

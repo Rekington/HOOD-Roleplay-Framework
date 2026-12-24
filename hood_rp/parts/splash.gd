@@ -3,7 +3,7 @@ extends Node
 ## JuCyCaaT: our own code, same feel (black screen, the picture sprayed on like graffiti with a red overspray flash,
 ## a glow that pumps on the beat), in the HOOD RP colours (black, blood red, orange gold, white).
 ##
-## Order: the logo sprays on and settles, the HOOD RP name pops in under it, the credit line types out, the logo and
+## Order of our card: the logo sprays on and settles, the HOOD RP name pops in under it, the credit line types out, the logo and
 ## glow beat a few times, then it all fades. About four seconds. ANY key, mouse click or pad button skips it.
 ##
 ## When: once per launch, as the game's own "made by AOZ" card (BootIntro) ends. The card holds the city load until
@@ -13,6 +13,11 @@ extends Node
 ## autostart, a graphics restart, headless, Movie Maker) means no splash. Never on the dedicated server (main.gd stops
 ## before the parts there), in the headless tester (--headless, --hood-rp-selftest*), or with --no-splash. A join
 ## cuts it at once.
+##
+## Two cards (Rekington, 2026-12-22): first one for JuCyCaaT, who made the community's HOOD Mod Loader, in the same style
+## and with the same rules (our own code and type, no logo or song of his), then ours. One press skips the card that is
+## on. Where his loader itself runs and plays its own splash, his card here stays away, and any key, click or pad button
+## ends his splash too (it only knows SPACE and ESC): his file is not changed, its own ending is called.
 ##
 ## Picture: assets/splash/rekington_logo.webp (the Rekington head, cropped to its spray paint), loaded at runtime from
 ## the mod folder (mods have no import step). Sounds: the game's own UI sounds (Sfx intro_on, intro_hit, intro_off),
@@ -31,6 +36,17 @@ const TITLE := "HOOD RP"
 const BYLINE := "THE ROLEPLAY FRAMEWORK  BY REKINGTON"
 const CREDITS := "HOOD by AOZ  |  HOOD Mod Loader by JuCyCaaT  |  Built on Godot"
 const HINT := "PRESS ANY KEY TO SKIP"
+## The card for JuCyCaaT: each word lands on a beat, then his name.
+const LOADER_WORDS: Array[String] = ["HOOD", "MOD", "LOADER"]
+const LOADER_BY := "BY JuCyCaaT"
+const LOADER_PURPLE := Color("9e33ff")
+const LOADER_AT := 0.15
+const LOADER_FADE_AT := 3.2
+const LOADER_H := 0.15           # the words, a part of the screen height
+const LOADER_BY_H := 0.07
+## The community loader and its own splash, by the names it gives them.
+const LOADER_NODE := ^"/root/HoodModLoader"
+const LOADER_SPLASH := &"HoodModLoaderSplash"
 ## Set once the splash has been decided on for this launch, so it never shows twice.
 const META_DONE := &"hood_rp_splash_done"
 ## Any launch option starting with one of these keeps it off.
@@ -110,6 +126,10 @@ var _title: Label
 var _byline: Label
 var _credits: Label
 var _hint: Label
+var _words: Array[Label] = []
+var _on_loader_card := false
+var _his: Node                  # his own splash while it plays
+var _his_since := 0
 var _logo_mat: ShaderMaterial
 var _timeline: Tween
 var _elapsed := 0.0
@@ -142,6 +162,7 @@ func setup(api, net_in: Node) -> void:
 		if arg.begins_with(CAPTURE_ARG):
 			_capture_dir = arg.substr(CAPTURE_ARG.length())
 	Engine.set_meta(META_PLAY, _held_play)
+	get_tree().node_added.connect(_look_for_his)
 	_wait_for_intro()
 
 
@@ -174,6 +195,7 @@ func _wait_for_intro() -> void:
 	if intro == null or _cancelled:
 		if Engine.has_meta(META_PLAY):
 			Engine.remove_meta(META_PLAY)
+		_stop_looking()
 		_log("no game intro this start: no splash")
 		return
 	intro.tree_exiting.connect(_on_intro_gone, CONNECT_ONE_SHOT)
@@ -187,7 +209,10 @@ func _held_play(_intro: Node, done: Callable) -> void:
 		_log("a join is under way: no splash")
 		_hand_back()
 		return
-	_play()
+	if _loader_shows_its_own():
+		_play()
+	else:
+		_play_loader_card()
 	if not _playing:
 		_hand_back()
 
@@ -213,6 +238,7 @@ func _find_intro() -> Node:
 ## The card left. If it never called us (its patch is missing), there is no splash: playing over the city load
 ## only stutters.
 func _on_intro_gone() -> void:
+	_stop_looking()
 	if Engine.has_meta(META_PLAY):
 		Engine.remove_meta(META_PLAY)
 		if not _playing and not _done:
@@ -234,6 +260,124 @@ func _joining() -> bool:
 func _on_join() -> void:
 	_cancelled = true
 	if _playing:
+		_finish()
+
+
+# ------------------------------------------------------------------ JuCyCaaT
+
+## True when the community loader runs here and plays its own splash this start.
+func _loader_shows_its_own() -> bool:
+	var loader: Node = get_node_or_null(LOADER_NODE)
+	return loader != null and loader.has_method(&"splash_wanted") and bool(loader.call(&"splash_wanted"))
+
+
+## His own splash came on: every press ends it, not only SPACE and ESC. The window hears a press before his splash
+## takes it.
+func _look_for_his(node: Node) -> void:
+	if node.name != LOADER_SPLASH or not node.has_method(&"_end"):
+		return
+	_his = node
+	_his_since = Time.get_ticks_msec()
+	var window := get_tree().root
+	if not window.window_input.is_connected(_his_press):
+		window.window_input.connect(_his_press)
+	node.tree_exiting.connect(_his_gone, CONNECT_ONE_SHOT)
+
+
+## The game's card is gone: no splash of anybody comes any more.
+func _stop_looking() -> void:
+	if get_tree().node_added.is_connected(_look_for_his):
+		get_tree().node_added.disconnect(_look_for_his)
+
+
+func _his_press(event: InputEvent) -> void:
+	if is_instance_valid(_his) and _is_press(event) and Time.get_ticks_msec() - _his_since >= int(SKIP_GUARD * 1000.0):
+		_his.call(&"_end", SKIP_SECONDS)
+
+
+func _his_gone() -> void:
+	_his = null
+	var window := get_tree().root if is_inside_tree() else null
+	if window != null and window.window_input.is_connected(_his_press):
+		window.window_input.disconnect(_his_press)
+
+
+func _play_loader_card() -> void:
+	_playing = true
+	_on_loader_card = true
+	_build_loader_card()
+	_timeline = create_tween()
+	_timeline.tween_interval(LOADER_AT)
+	for word: Label in _words:
+		_timeline.tween_callback(_slam.bind(word))
+		_timeline.tween_interval(BEAT)
+	_timeline.tween_callback(_start_beats)
+	_timeline.tween_interval(LOADER_FADE_AT - LOADER_AT - BEAT * _words.size())
+	_timeline.tween_callback(_end.bind(FADE_SECONDS))
+	_fade_in(_hint, 0.4)
+	set_process(true)
+	set_process_input(true)
+	_log("the loader's card playing")
+
+
+func _build_loader_card() -> void:
+	var view := _stage()
+	var px := maxi(24, int(minf(view.y * LOADER_H, view.x * 0.09)))
+	var by_px := maxi(16, int(view.y * LOADER_BY_H))
+	var high := float(px) * 1.25
+	var top := (view.y - high - float(by_px) * 1.5) * 0.5
+	_glow = _glow_rect(LOADER_PURPLE, 0.4, view.y * 0.9)
+	_glow.position = view * 0.5 - _glow.size * 0.5
+	_root.add_child(_glow)
+	# the three words side by side, placed by hand so each can jump on its own
+	var gap := float(px) * 0.35
+	var wide := -gap
+	for text: String in LOADER_WORDS:
+		var word := _label(text, px, WHITE)
+		_paint_outline(word, px, LOADER_PURPLE, LOADER_PURPLE.darkened(0.65))
+		word.size = Vector2(word.get_theme_font(&"font").get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x, high)
+		wide += word.size.x + gap
+		_words.append(word)
+	var x := (view.x - wide) * 0.5
+	for word: Label in _words:
+		word.position = Vector2(x, top)
+		x += word.size.x + gap
+	var by := _label(LOADER_BY, by_px, GOLD)
+	_place(by, top + high, float(by_px) * 1.5, view.x)
+	_words.append(by)
+	for word: Label in _words:
+		word.pivot_offset = word.size * 0.5
+		word.modulate.a = 0.0
+		_root.add_child(word)
+	_add_hint(view)
+
+
+## A word lands from a bit bigger, with a hit and a kick of the glow.
+func _slam(word: Label) -> void:
+	word.scale = Vector2.ONE * 1.5
+	var tw := create_tween()
+	tw.tween_property(word, ^"modulate:a", 1.0, 0.08)
+	tw.parallel().tween_property(word, ^"scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_glow_kick(0.9, 0.45)
+	_sfx(&"intro_hit", -7.0, 1.0 if word != _words[-1] else 0.85)
+
+
+## His card is over: ours follows on the same hold.
+func _loader_card_over() -> void:
+	if _done:   # a join cut it
+		return
+	_on_loader_card = false
+	_playing = false
+	_ending = false
+	_beats_on = false
+	_elapsed = 0.0
+	_words.clear()
+	if is_instance_valid(_layer):
+		_layer.queue_free()
+	_layer = null
+	if not _cancelled:
+		_play()
+	if not _playing:
 		_finish()
 
 
@@ -267,9 +411,8 @@ func _load_texture(rel: String) -> ImageTexture:
 	return ImageTexture.create_from_image(img)
 
 
-## Logo, name and byline as one block in the middle of the screen; credits at the bottom, the skip hint bottom right.
-## Everything is placed by hand (no containers), so the tweens own position and scale.
-func _build(logo_tex: ImageTexture) -> void:
+## An empty black screen over everything; returns its size.
+func _stage() -> Vector2:
 	_layer = CanvasLayer.new()
 	_layer.name = "HoodRpSplash"
 	_layer.layer = LAYER
@@ -286,8 +429,57 @@ func _build(logo_tex: ImageTexture) -> void:
 	black.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	black.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(black)
+	return _root.get_viewport_rect().size
 
-	var view := _root.get_viewport_rect().size
+
+## A round glow of one colour, added on top of what is under it, invisible until _glow_kick.
+func _glow_rect(color: Color, strength: float, wide: float) -> TextureRect:
+	var grad := Gradient.new()
+	grad.set_color(0, Color(color, strength))
+	grad.set_color(1, Color(color, 0.0))
+	var gtex := GradientTexture2D.new()
+	gtex.gradient = grad
+	gtex.fill = GradientTexture2D.FILL_RADIAL
+	gtex.fill_from = Vector2(0.5, 0.5)
+	gtex.fill_to = Vector2(1.0, 0.5)
+	gtex.width = 256
+	gtex.height = 256
+	var add := CanvasItemMaterial.new()
+	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	var glow := TextureRect.new()
+	glow.texture = gtex
+	glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	glow.material = add
+	glow.size = Vector2.ONE * wide
+	glow.modulate.a = 0.0
+	return glow
+
+
+## Spray painted letters: a thick outline and a dark drop under it.
+func _paint_outline(l: Label, px: int, outline: Color, drop: Color) -> void:
+	l.add_theme_color_override("font_outline_color", outline)
+	l.add_theme_constant_override("outline_size", maxi(6, int(px / 7.0)))
+	l.add_theme_color_override("font_shadow_color", drop)
+	l.add_theme_constant_override("shadow_offset_x", 0)
+	l.add_theme_constant_override("shadow_offset_y", maxi(3, int(px / 14.0)))
+	l.add_theme_constant_override("shadow_outline_size", maxi(6, int(px / 7.0)))
+
+
+func _add_hint(view: Vector2) -> void:
+	var small := maxi(13, int(view.y * 0.02))
+	_hint = _label(HINT, small, Color(GOLD, 0.55))
+	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_hint.position = Vector2(0.0, 18.0)
+	_hint.size = Vector2(view.x - 24.0, float(small) * 1.4)
+	_hint.modulate.a = 0.0
+	_root.add_child(_hint)
+
+
+## Logo, name and byline as one block in the middle of the screen; credits at the bottom, the skip hint bottom right.
+## Everything is placed by hand (no containers), so the tweens own position and scale.
+func _build(logo_tex: ImageTexture) -> void:
+	var view := _stage()
 	var aspect := float(logo_tex.get_width()) / maxf(float(logo_tex.get_height()), 1.0)
 	var logo_h := minf(view.y * LOGO_H, view.x * 0.8 / aspect)
 	var logo_size := Vector2(logo_h * aspect, logo_h)
@@ -300,19 +492,6 @@ func _build(logo_tex: ImageTexture) -> void:
 
 	# blood red glow on the logo, added on top (the picture's background is solid black, a glow behind it would only
 	# show as a box); it pumps on the beat
-	var grad := Gradient.new()
-	grad.set_color(0, Color(RED, 0.3))
-	grad.set_color(1, Color(RED, 0.0))
-	var gtex := GradientTexture2D.new()
-	gtex.gradient = grad
-	gtex.fill = GradientTexture2D.FILL_RADIAL
-	gtex.fill_from = Vector2(0.5, 0.5)
-	gtex.fill_to = Vector2(1.0, 0.5)
-	gtex.width = 256
-	gtex.height = 256
-	var add := CanvasItemMaterial.new()
-	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-
 	_logo_mat = ShaderMaterial.new()
 	var shader := Shader.new()
 	shader.code = SPRAY_SHADER
@@ -334,25 +513,14 @@ func _build(logo_tex: ImageTexture) -> void:
 	_logo.modulate.a = 0.0
 	_root.add_child(_logo)
 
-	_glow = TextureRect.new()
-	_glow.texture = gtex
-	_glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_glow.material = add
-	_glow.size = Vector2.ONE * logo_size.y * 1.45
+	_glow = _glow_rect(RED, 0.3, logo_size.y * 1.45)
 	_glow.position = _logo.position + logo_size * 0.5 - _glow.size * 0.5
-	_glow.modulate.a = 0.0
 	_root.add_child(_glow)
 
 	# the name: white with a red outline and a dark red drop, like the spray painted letters of the HOOD RP art
 	var y := top + logo_size.y + gap
 	_title = _label(TITLE, title_px, WHITE)
-	_title.add_theme_color_override("font_outline_color", RED)
-	_title.add_theme_constant_override("outline_size", maxi(6, int(title_px / 7.0)))
-	_title.add_theme_color_override("font_shadow_color", DARK_RED)
-	_title.add_theme_constant_override("shadow_offset_x", 0)
-	_title.add_theme_constant_override("shadow_offset_y", maxi(3, int(title_px / 14.0)))
-	_title.add_theme_constant_override("shadow_outline_size", maxi(6, int(title_px / 7.0)))
+	_paint_outline(_title, title_px, RED, DARK_RED)
 	_place(_title, y, title_h, view.x)
 	_title.modulate.a = 0.0
 	_root.add_child(_title)
@@ -370,12 +538,7 @@ func _build(logo_tex: ImageTexture) -> void:
 	_credits.modulate.a = 0.0
 	_root.add_child(_credits)
 
-	_hint = _label(HINT, small, Color(GOLD, 0.55))
-	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_hint.position = Vector2(0.0, 18.0)
-	_hint.size = Vector2(view.x - 24.0, float(small) * 1.4)
-	_hint.modulate.a = 0.0
-	_root.add_child(_hint)
+	_add_hint(view)
 
 
 func _place(l: Label, y: float, h: float, w: float) -> void:
@@ -425,7 +588,11 @@ func _process(delta: float) -> void:
 		_capture()
 	if _beats_on and not _ending and _elapsed >= _next_beat:
 		_next_beat += BEAT
-		_bounce(_logo, 0.03)
+		if _on_loader_card:
+			for word: Label in _words:
+				_bounce(word, 0.03)
+		else:
+			_bounce(_logo, 0.03)
 		_glow_kick(0.7, 0.4)
 
 
@@ -498,13 +665,16 @@ func _sfx(id: StringName, volume_db: float, pitch: float = 1.0) -> void:
 func _input(event: InputEvent) -> void:
 	if not _playing or _done:
 		return
-	var press := (event is InputEventKey and event.is_pressed() and not event.is_echo()) \
-		or (event is InputEventMouseButton and event.is_pressed()) \
-		or (event is InputEventJoypadButton and event.is_pressed())
 	if event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton:
 		get_viewport().set_input_as_handled()
-	if press and _elapsed >= SKIP_GUARD:
+	if _is_press(event) and _elapsed >= SKIP_GUARD:
 		_end(SKIP_SECONDS)
+
+
+static func _is_press(event: InputEvent) -> bool:
+	return (event is InputEventKey and event.is_pressed() and not event.is_echo()) \
+		or (event is InputEventMouseButton and event.is_pressed()) \
+		or (event is InputEventJoypadButton and event.is_pressed())
 
 
 func _end(seconds: float) -> void:
@@ -516,7 +686,7 @@ func _end(seconds: float) -> void:
 	_sfx(&"intro_off", -10.0)
 	var tw := create_tween()
 	tw.tween_property(_root, ^"modulate:a", 0.0, seconds).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
-	tw.tween_callback(_finish)
+	tw.tween_callback(_loader_card_over if _on_loader_card else _finish)
 
 
 func _finish() -> void:
@@ -524,6 +694,7 @@ func _finish() -> void:
 		return
 	_done = true
 	_playing = false
+	_on_loader_card = false
 	set_process(false)
 	set_process_input(false)
 	if _timeline != null and _timeline.is_valid():

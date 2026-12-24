@@ -99,6 +99,7 @@ func start(device_id: String, first: Dictionary) -> void:
 	look = registry.SCHEMES[scheme]
 	store.open(_place(), not instant and not dark())
 	files.open(store.dir)
+	_photos_in(first)
 	if registry.SCHEMES.has(store.machine["scheme"]):
 		scheme = store.machine["scheme"]
 		look = registry.SCHEMES[scheme]
@@ -273,6 +274,7 @@ func set_state(fresh: Dictionary) -> void:
 	set_lost(false)
 	if not live:
 		return
+	_photos_in(fresh)
 	if boot.locked() and not booting():
 		boot.begin(true)
 	if programs_on() != before:   # a switch changed: no dead buttons
@@ -287,6 +289,13 @@ func set_state(fresh: Dictionary) -> void:
 	_write_status()
 	bar.tray.fill()
 	notes.fill()
+
+
+## The photos of who sits here become files (os_files.gd set_photos).
+func _photos_in(from: Dictionary) -> void:
+	var cam: Variant = from.get("cam")
+	if cam is Dictionary and cam.get("files") is Array:
+		files.set_photos(cam["files"])
 
 
 ## The computer went on or off, started or is through with it: everything begins anew.
@@ -917,8 +926,10 @@ func focus(what: Variant) -> void:
 	if what is String:
 		_focus_window(what)
 		return
+	if not is_instance_valid(what):   # it went away while this waited
+		return
 	var c := what as Control
-	if c == null or not is_instance_valid(c) or not c.is_visible_in_tree() or c.focus_mode == Control.FOCUS_NONE:
+	if c == null or not c.is_visible_in_tree() or c.focus_mode == Control.FOCUS_NONE:
 		return
 	c.grab_focus()
 	if c is LineEdit:

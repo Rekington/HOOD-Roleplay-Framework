@@ -1,7 +1,7 @@
 extends Node
-## Tester check for the Herald's classifieds grid (switch herald_classifieds, row 14): the sheet side of
-## views/herald_classifieds.gd and views/newspaper_flow.gd, with the grid page of views/newspaper_templates.gd (the same
-## catalogue as the server's data/herald_layout.gd). MIT License, Copyright (c) 2026 Rekington. Docs:
+## Tester check for the Herald's Classifieds page (switch herald_classifieds, row 14): the last page as views/newspaper_flow.gd
+## draws it from views/newspaper_templates.gd (the same pages as the server's data/herald_layout.gd). MIT License,
+## Copyright (c) 2026 Rekington. Docs:
 ## docs/herald_classifieds.md. Run by parts/selftest_newspaper.gd (GRID_CHECKS), which parts/selftest.gd forwards every
 ## herald_ check to.
 ##
@@ -9,11 +9,10 @@ extends Node
 ## made up editions here with the catalogue, then draws them with the sheet.
 ##
 ## Check:
-##   herald_grid   an edition with legal classifieds, Small Ads and two paid adverts: the Classifieds page is I6, drawn
-##                 without falling back, nothing printed over anything; the column heads and every cell's label are on
-##                 that page inside the grid block; legal and coded cells never in one column; the adverts above the grid.
-##                 With many Small Ads the legal cells share one "Classifieds" column. The plain layout prints the
-##                 Classifieds too. Without the flag the paper has no grid (as before).
+##   herald_grid   an edition with legal classifieds, Small Ads and two paid adverts, with few and with many Small Ads:
+##                 the last page is drawn with nothing over anything and prints every legal cell, both adverts and the heads
+##                 "Help wanted", "For sale" and "Small ads"; legal cells on the left, coded ones on the right. The plain
+##                 layout prints the Classifieds too.
 
 const CHECKS := ["herald_grid"]
 const SELFTEST_ARG := "--hood-rp-selftest="
@@ -109,78 +108,42 @@ static func info_for(ed: Dictionary) -> Dictionary:
 			ranks[id] = {"score": 72 if id == "s0" else 40, "home": "police"}
 			if id.begins_with("s") and not id.begins_with("smallads"):
 				stories[id] = {"family": "robbery", "district": "Eastgate", "times": 2, "arrests": 0}
-	return {"ranks": ranks, "stories": stories, "price": 2, "photos_free": 0, "budget_ms": 5000}   # waits for a slow PC
-
-
-## The page with the grid, its ADS block and the box behind it: {p, block, box} or {}.
-static func grid_of(ed: Dictionary) -> Dictionary:
-	var pages: Array = (ed.get("layout", {}) as Dictionary).get("pages", [])
-	for p in pages.size():
-		if not ((pages[p] as Dictionary).get("secs", []) as Array).has("classifieds"):
-			continue
-		for b: Dictionary in pages[p]["blocks"]:
-			if String(b["kind"]) != "ADS" or not String(b.get("ref", "")).begins_with("box:"):
-				continue
-			for row: Variant in ed.get("boxes", []):
-				if row is Dictionary and "box:" + String((row as Dictionary).get("id", "")) == String(b["ref"]):
-					return {"p": p, "block": b, "box": row, "grid": String(pages[p]["grid"])}
-	return {}
+	return {"ranks": ranks, "stories": stories, "budget_ms": 5000}   # waits for a slow PC
 
 
 func _check_grid(view: Variant) -> Dictionary:
 	var bad := PackedStringArray()
-	var data := {}
 	for ads: int in [5, 14]:
 		var ed := made_up(700 + ads, ads, true)
 		T.build(ed, {}, info_for(ed))
+		var why: String = T.problem_of(ed)
+		if why != "":
+			bad.append("%d ads: %s" % [ads, why])
+			continue
 		var made: Variant = view.block_pages(ed, BOUGHT)
 		if not made is Dictionary or String((made as Dictionary).get("problem", "?")) != "":
 			bad.append("%d ads: %s" % [ads, (made as Dictionary).get("problem", "no pages") if made is Dictionary else "no pages"])
 			continue
-		var g := grid_of(ed)
-		if g.is_empty() or String(g["grid"]) != "I6":
-			bad.append("%d ads: no grid on an I6 Classifieds page" % ads)
-			continue
-		var p := int(g["p"])
-		var items: Array = (made as Dictionary)["pages"][p]
-		var texts := {}
-		var boxes: Array = []
-		var rect: Rect2 = T.rect_of("inside", int(g["block"]["col"]), int(g["block"]["row"]), int(g["block"]["w"]), int(g["block"]["h"]))
-		for item: Dictionary in items:
-			if not item.has("text"):
+		var left := ""   # what the two columns print
+		var right := ""
+		for item: Dictionary in (made as Dictionary)["pages"].back():
+			if not item.has("text") or (item["box"] as Rect2).position.y < T.TOP - 2.0:
 				continue
-			var box: Rect2 = item["box"]
-			for other: Rect2 in boxes:
-				if other.grow(-1.0).intersects(box.grow(-1.0)):
-					bad.append("%d ads: '%s' is printed over something" % [ads, String(item["text"]).left(30)])
-					break
-			boxes.append(box)
-			if rect.grow(3.0).encloses(box):
-				texts[String(item["text"])] = true
-		var heads: Array = ["HELP WANTED", "FOR SALE", "SMALL ADS"] if ads == 5 else ["CLASSIFIEDS", "SMALL ADS"]
-		var want: Array = heads.duplicate()
-		for row: Array in LEGAL:   # six legal cells: all of them fit, in two columns or in the shared one
-			want.append(String(row[1]))
+			if (item["box"] as Rect2).position.x < T.MARGIN + T.COL_W:
+				left += String(item["text"]) + "|"
+			else:
+				right += String(item["text"]) + "|"
+		var want: Array = ["Help wanted", "For sale"]
+		for row: Array in LEGAL:
+			want.append(String(row[2]).left(8))
+		want.append_array(["LICENCES", "TO LET", "ON THE BLOCK"])   # a label the column's heading says already is left out
 		for word: String in want:
-			if not texts.has(word):
-				bad.append("%d ads: '%s' is not in the grid" % [ads, word])
-		var tall := int(g["block"]["h"])
-		var cells: Array = (g["box"] as Dictionary).get("cells", [])
-		for k in int(int(g["block"]["w"]) / 2.0):
-			var kinds := {}
-			for r in range(1, tall):
-				var cell: Dictionary = cells[k * tall + r]
-				if String(cell.get("label", "")) != "":
-					kinds["coded" if String(cell.get("of", "")) == "ads" else "legal"] = true
-			if kinds.size() > 1:
-				bad.append("%d ads: legal and coded cells share a column" % ads)
-		var adverts := 0
-		for b: Dictionary in ed["layout"]["pages"][p]["blocks"]:
-			if String(b["kind"]) == "ADV" and String(b.get("ref", "")).begins_with("a:"):
-				adverts += 1
-		if adverts != 2:
-			bad.append("%d ads: %d paid adverts above the grid, not 2" % [ads, adverts])
-		data[str(ads)] = {"page": p + 1, "w": g["block"]["w"], "h": g["block"]["h"]}
+			if not left.contains(word):
+				bad.append("%d ads: '%s' is not on the left of the Classifieds" % [ads, word])
+		if not right.contains("Small ads") or not right.contains("Upright piano") or left.contains("Upright piano"):
+			bad.append("%d ads: the Small Ads are not on the right alone" % ads)
+		if (left + right).count("PAID ADVERT") != 2:
+			bad.append("%d ads: %d paid adverts, not 2" % [ads, (left + right).count("PAID ADVERT")])
 	var plain: Array = view.layout(made_up(720, 3, true), BOUGHT)
 	var seen_plain := false
 	for page: Variant in plain:
@@ -189,13 +152,9 @@ func _check_grid(view: Variant) -> Dictionary:
 				seen_plain = true
 	if not seen_plain:
 		bad.append("the plain layout does not print the classifieds")
-	var before := made_up(730, 3, false)
-	T.build(before, {}, info_for(before))
-	if not grid_of(before).is_empty():
-		bad.append("an edition without the flag has the grid")
 	if not bad.is_empty():
-		return _fail("; ".join(bad.slice(0, 4)), data)
-	return _pass("the grid on I6 with its heads, every cell drawn, legal and coded apart, adverts above; plain prints it; none without the flag", data)
+		return _fail("; ".join(bad.slice(0, 4)))
+	return _pass("the last page prints every legal cell on the left, the Small Ads on the right, both adverts; plain prints it too")
 
 
 func _pass(detail: String, data: Variant = {}) -> Dictionary:

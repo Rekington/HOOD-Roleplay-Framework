@@ -4,8 +4,9 @@ extends MarginContainer
 ## License, Copyright (c) 2026 Rekington. Design 17.1.
 ##
 ## Its first page for a basic network ("basic"; args {basic: true}, opened by itself on the Network Map of a place with no box yet): what
-## this kind of building needs, with a tick at what is there, and the button to the Network Upgrade Wizard. It reads `net_view`
-## (docs/home_network.md) and changes nothing: boxes are bought, powered and plugged in the world.
+## was found and what is missing, how much it holds, and the button to managed networking (net_upgrade.gd). Then one page for each thing
+## that is missing; the last one activates the broadband. It reads `net_view` (docs/home_network.md): boxes are bought, powered and
+## plugged in the world.
 
 const SHARES := [["output", "What the machines make, as one sum"], ["storage", "What lies in the storage, at this computer"], ["production", "Every machine, at this computer"]]
 
@@ -20,6 +21,7 @@ var _was := ""                # what the page of the second slot shows
 var _then := 0.0              # seconds the bar still runs
 var _view := {}               # the last net_view, for the basic page
 var _basic := ""              # what that page was made from
+var _at := 0                  # the job on screen
 
 
 func setup(os, _id: String, args := {}) -> void:
@@ -87,8 +89,12 @@ func data_seen(d: Dictionary) -> void:
 
 func net_seen(view: Dictionary) -> void:
 	_view = view
-	if _step == "basic" and _basic != str(needs(_view)):
+	if _step == "basic" and _basic != _mark():
 		_needs()
+	elif _step == "job" and _basic != _mark():
+		_fix(_at)
+	elif _step == "what":
+		_pick()
 
 
 func _gang() -> Dictionary:
@@ -108,8 +114,8 @@ func _pal() -> Dictionary:
 
 func _welcome() -> void:
 	_step = "welcome"
-	_w.show_page("Network Setup Wizard", [_w.words(("It says what the network here needs. It also joins" if _nets() else "It joins") + " this computer to others: to your gang, or to another computer of yours in this home."),
-		_w.words("Printers and miners need no wizard. They join by a cable: look at the Network Map.")], Callable(), _pick)
+	_w.show_page("Network Setup Wizard", [_w.words("It checks the network here and takes you through what is missing." if _nets() else "It joins this computer to others."),
+		_w.words("It also joins this computer to your gang, or to another computer of yours in this home.")], Callable(), _pick)
 
 
 func _pick() -> void:
@@ -119,24 +125,23 @@ func _pick() -> void:
 	if str(gang.get("name", "")) != "":
 		title = "My gang: %s%s" % [str(gang["name"]), ", joined" if bool(gang.get("on", false)) else ""]
 	var rows: Array = [["gang", title, str(gang.get("why", "")) if not _got.is_empty() else "Asking"]]
+	if _os.can_open("network_upgrade"):
+		rows.push_front(["upgrade", "Managed network: %s" % ("set up" if _view.get("up") is Dictionary and bool(_view["up"].get("managed", false)) else "carries more")])
 	if _nets():
-		rows.push_front(["basic", "This network: what it needs"])
+		var missing := needs(_view).filter(func(row: Dictionary) -> bool: return not bool(row["ok"]) and not bool(row["opt"])).size()
+		rows.push_front(["basic", "Basic network" + ("" if not _view.get("nodes") is Array else (": complete" if missing == 0 else ": %d missing" % missing))])
 	for p: Dictionary in _pals():
 		rows.append([str(p.get("at", "")), "Mine: %s%s" % [str(p.get("name", "")), ", joined" if bool(p.get("on", false)) else ""]])
 	if _pals().is_empty():
 		rows.append(["none", "Another computer of mine", "You have no other one set up in this home"])
-	if not _card().is_empty():
-		var card := _card()
-		if bool(card["card"]):
-			rows.append(["card", "The KASTEL network: %s" % ("up" if bool(card["on"]) else "down")])
-		else:
-			rows.append(["card", "The second slot", "" if bool(card["has"]) else "You have no Tunnel Card on you"])
-	if _os.can_open("network_upgrade"):
-		rows.append(["upgrade", "This network: what it needs to carry more"])
-	rows.append(["machines", "Printers and miners", "They join by a cable. See the Network Map"])
+	var card := _card()
+	if bool(card.get("card", false)):
+		rows.append(["card", "The KASTEL network: %s" % ("up" if bool(card["on"]) else "down")])
+	elif bool(card.get("has", false)):
+		rows.append(["card", "The KASTEL network: your Tunnel Card is not in yet"])
 	if not rows.any(func(row: Array) -> bool: return row[0] == _what and (row.size() < 3 or row[2] == "")):
 		_what = ""
-	_w.show_page("What do you want to connect?", [_os.radios(rows, _what, func(id: String) -> void:
+	_w.show_page("What do you want to set up?", [_os.radios(rows, _what, func(id: String) -> void:
 		_what = id
 		_w.next_button().disabled = false)], _welcome, func() -> void:
 		if _what == "card":
@@ -153,7 +158,7 @@ func _pick() -> void:
 
 # ------------------------------------------------------------------ a basic network
 
-## What this kind of building needs: [{id, item, ok, text, fix}], from a net_view. Pure.
+## What a basic network is made of and what of it was found: [{id, item, ok, opt, text, fix}], from a net_view. `opt`: it works without. Pure.
 static func needs(view: Dictionary) -> Array:
 	var shop := str(view.get("pid", "")).begins_with("shop:")
 	var here := str(view.get("here", ""))
@@ -170,36 +175,89 @@ static func needs(view: Dictionary) -> Array:
 	var wired := func(row: Dictionary) -> bool: return ["online", "network"].has(str(row.get("state", "")))
 	var dark := func(row: Dictionary) -> bool: return str(row.get("state", "")) == "dark"
 	var out: Array = []
-	var add := func(id: String, item: String, ok: bool, text: String, fix: String) -> void:
-		out.append({"id": id, "item": item, "ok": ok, "text": text, "fix": "" if ok else fix})
+	var add := func(id: String, item: String, ok: bool, text: String, fix: String, opt := false) -> void:
+		out.append({"id": id, "item": item, "ok": ok, "opt": opt and not ok, "text": text, "fix": "" if ok else fix})
 	var box := "Router" if shop else "Home Hub"
 	var boxes: Array = of.get("router" if shop else "hub", [])
 	var on_slot: Array = boxes.filter(func(row: Dictionary) -> bool: return str(row.get("nid", "")) == first)
+	var box_ok: bool = on_slot.any(func(row: Dictionary) -> bool: return not dark.call(row))
+	var box_now := "found, and working"
 	var box_fix := "Put one down, run a power wire to its back, and a Network Cable from the internet slot into its line port."
-	if not on_slot.is_empty():
-		box_fix = "It has no power. Run a power wire to its back."
-	elif not boxes.is_empty():
+	if boxes.is_empty():
+		box_now = "not found"
+	elif on_slot.is_empty():
+		box_now = "found, not on the internet slot"
 		box_fix = "It is here. Run a Network Cable from the internet slot into its line port."
-	add.call("box", "hood_rp_net_router" if shop else "hood_rp_net_hub", on_slot.any(func(row: Dictionary) -> bool: return not dark.call(row)), "%s: brings the internet to everything here" % box, box_fix)
+	elif not box_ok:
+		box_now = "found, no power"
+		box_fix = "It has no power. Run a power wire to its back."
+	add.call("box", "hood_rp_net_router" if shop else "hood_rp_net_hub", box_ok, "%s: %s" % [box, box_now], box_fix)
 	var switches: Array = of.get("switch", [])
+	var racks: Array = of.get("rack", [])
+	var switch_now := "%d found, and working" % switches.filter(wired).size()
 	var switch_fix := "Put one down, give it power, and run a Network Cable to the %s." % box
-	if not switches.is_empty():
-		switch_fix = "It has no power. Run a power wire to its back." if switches.all(dark) else "It is here. Run a Network Cable to the %s." % box
-	add.call("switch", "hood_rp_net_switch", switches.any(wired), "Switch: more sockets, for the front" if shop else "Switch: more sockets, and your racks hang on it", switch_fix)
+	if switches.is_empty():
+		switch_now = "not found"
+	elif switches.all(dark):
+		switch_now = "found, no power"
+		switch_fix = "It has no power. Run a power wire to its back."
+	elif not switches.any(wired):
+		switch_now = "found, not connected"
+		switch_fix = "It is here. Run a Network Cable to the %s." % box
+	add.call("switch", "hood_rp_net_switch", switches.any(wired), "Switch: %s" % switch_now, switch_fix, not shop and racks.is_empty())
 	var pcs: Array = of.get("pc", [])
 	if shop:
-		add.call("pc", "", pcs.any(wired), "Back room computer: the office side", "Put a computer in the back room." if pcs.is_empty() else "Run a Network Cable from it to the Office port of the Router, or to an office Switch.")
+		add.call("pc", "", pcs.any(wired), "Back room computer: %s" % ("on the network" if pcs.any(wired) else ("not found" if pcs.is_empty() else "found, not connected")),
+			"Put a computer in the back room." if pcs.is_empty() else "Run a Network Cable from it to the Office port of the Router, or to an office Switch.")
 		var tills: Array = of.get("till", [])
-		add.call("till", "", tills.any(wired), "Front till: the computer the shop runs on", "Run a Network Cable from it to a Switch of the front.")
+		add.call("till", "", tills.any(wired), "Front till: %s" % ("on the network" if tills.any(wired) else ("not found" if tills.is_empty() else "found, not connected")),
+			"Run a Network Cable from it to a Switch of the front.")
 	else:
-		add.call("pc", "", pcs.any(func(row: Dictionary) -> bool: return str(row.get("nid", "")) == here and bool(wired.call(row))), "Computer: this one, on a cable", "Run a Network Cable from its front to the Home Hub or a Switch.")
-		var racks: Array = of.get("rack", [])
+		var mine: Array = pcs.filter(func(row: Dictionary) -> bool: return str(row.get("nid", "")) == here)
+		var on := mine.any(wired)
+		add.call("pc", "", on, "This computer: %s" % (("on Wi-Fi, its cable is down" if mine.any(func(row: Dictionary) -> bool: return str(row.get("air", "")) == "on") else "on the network") if on else "not connected"),
+			"Run a Network Cable from its front to the Home Hub or a Switch.")
 		var cabled := racks.filter(wired).size()
-		add.call("racks", "", not racks.is_empty() and cabled == racks.size(), "Racks: your miners and printers" if racks.is_empty() else "Racks: %d of %d on a cable" % [cabled, racks.size()],
-			"Put one down when you want machines. One Network Cable from it to a Switch." if racks.is_empty() else "One Network Cable from each to a Switch.")
+		add.call("racks", "", not racks.is_empty() and cabled == racks.size(), "Racks: none here" if racks.is_empty() else "Racks: %d of %d connected" % [cabled, racks.size()],
+			"Put one down when you want miners or printers." if racks.is_empty() else "One Network Cable from each to a Switch.", racks.is_empty())
+	var cards: Array = pcs.filter(func(row: Dictionary) -> bool: return row.has("air") and (shop or str(row.get("nid", "")) == here))
+	if not cards.is_empty():
+		var in_it: bool = cards.any(func(row: Dictionary) -> bool: return str(row["air"]) != "")
+		add.call("wifi", "hood_rp_wifi", in_it, "Wireless Card: %s" % ("in the computer. Wi-Fi takes over if the cable fails" if in_it else "not in the computer"),
+			"Put one in a card socket, and Wi-Fi takes over when the cable fails.", true)
 	var line: Dictionary = view["line"] if view.get("line") is Dictionary else {}
-	add.call("broadband", "", bool(line.get("on", false)), "Broadband: $%d, paid once" % int(line.get("price", 150)), "Activate it on the Network Map once the rest is done.")
+	add.call("broadband", "", bool(line.get("on", false)), "Broadband: %s" % ("active" if bool(line.get("on", false)) else "not active, $%d once" % int(line.get("price", 150))), "It is the last step. You pay once, at this computer.")
 	return out
+
+
+## What there is to do, one page each: the server's own steps for this computer, then a Switch, till or racks it left out, broadband last. Pure.
+static func jobs(view: Dictionary) -> Array:
+	var out: Array = (view["steps"] as Array).filter(func(step: Variant) -> bool: return step is Dictionary and str(step.get("id", "")) != "broadband") if view.get("steps") is Array else []
+	var known := not out.is_empty()
+	var last := {}
+	for row: Dictionary in needs(view):
+		if row["id"] == "broadband":
+			last = row
+		elif not bool(row["opt"]) and row["id"] != "wifi" and not (known and ["box", "pc"].has(str(row["id"]))):
+			out.append(row)
+	out.append(last)
+	return out
+
+
+static func is_ready(view: Dictionary) -> bool:
+	return needs(view).all(func(row: Dictionary) -> bool: return bool(row["ok"]) or bool(row["opt"]))
+
+
+## "It holds 3 Switches, 40 devices and 60 cables. You use 1, 5 and 6.", "" without the numbers. Pure.
+static func room(view: Dictionary) -> String:
+	var up: Dictionary = view["up"] if view.get("up") is Dictionary else {}
+	var gains: Array = (up["gains"] as Array).filter(func(row: Variant) -> bool: return row is Array and (row as Array).size() == 3) if up.get("gains") is Array else []
+	if gains.size() != 3 or not view.get("nodes") is Array or not view.get("edges") is Array:
+		return ""
+	var nodes: Array = (view["nodes"] as Array).filter(func(row: Variant) -> bool: return row is Dictionary)
+	var at := 2 if bool(up.get("managed", false)) else 1
+	return "It holds %d Switches, %d devices and %d cables. You use %d, %d and %d." % [int(gains[0][at]), int(gains[1][at]), int(gains[2][at]),
+		nodes.filter(func(row: Dictionary) -> bool: return str(row.get("kind", "")) == "switch").size(), nodes.size(), (view["edges"] as Array).size()]
 
 
 ## What an item asks at the hardware store, "" for one it does not sell.
@@ -210,33 +268,100 @@ static func _price(id: String) -> String:
 	return " Hardware store, $%d." % Npc.shop_price(item) if item != null else ""
 
 
+## The check list: what was found here, before anything is done.
 func _needs() -> void:
 	_step = "basic"
 	var rows := needs(_view)
-	_basic = str(rows)
-	var place := "shop" if str(_view.get("pid", "")).begins_with("shop:") else "home"
+	_basic = _mark()
 	var back: Callable = _pick if _joins() else Callable()
 	if not _view.get("nodes") is Array:
 		_basic = ""   # an empty home needs the same as no answer yet
 		_w.show_page("Network Setup Wizard", [_w.words("Asking the network. One moment.")], back, Callable())
 		return
-	var all: bool = rows.all(func(row: Dictionary) -> bool: return bool(row["ok"]) or row["id"] == "racks")
-	var parts: Array = [_w.words("Everything this %s needs is there. A basic network has nothing to set." % place if all else "One network for everything, with nothing to set. You put each thing down and plug it in yourself:")]
+	var all := is_ready(_view)
+	var missing := rows.filter(func(row: Dictionary) -> bool: return not bool(row["ok"]) and not bool(row["opt"])).size()
+	var parts: Array = [_w.words("Everything it needs is there. A basic network has nothing to set." if all else "This is what was found. %s missing. Next goes through it, one step at a time." % ("One thing is" if missing == 1 else "%d things are" % missing))]
 	for row: Dictionary in rows:
-		var fix := str(row["fix"])
-		parts.append(_w.mark_row("Need_" + str(row["id"]), bool(row["ok"]), str(row["text"]) + ("" if fix == "" else "\n" + fix + (_price(str(row["item"])) if fix.begins_with("Put one") else ""))))
+		var called := "Need_" + str(row["id"])
+		if bool(row["opt"]):   # it works without
+			parts.append(_w.head_row(called, "Extra", "%s\n%s%s" % [row["text"], row["fix"], _price(str(row["item"]))], 52.0, _os.TEXT_OFF))
+		else:
+			parts.append(_w.head_row(called, "Yes" if bool(row["ok"]) else "No", str(row["text"]), 52.0, _os.GOOD if bool(row["ok"]) else _os.BAD))
+	var holds := room(_view)
+	if holds != "":
+		var said: Label = _w.words(holds + ("" if bool((_view["up"] as Dictionary).get("managed", false)) else " For more it takes managed networking: a managed %s, a Managed Switch and managed racks." % ("Router" if _is_shop() else "Home Hub")))
+		said.name = "Room"
+		parts.append(said)
+	parts.append(_tools(true))
+	_w.show_page("Basic network", parts, back, _close if all else _fix.bind(_first_job()), "Finish" if all else "Next")
+
+
+func _is_shop() -> bool:
+	return str(_view.get("pid", "")).begins_with("shop:")
+
+
+## What the pages of the basic network are made from.
+func _mark() -> String:
+	return str([needs(_view), jobs(_view), room(_view)])
+
+
+func _tools(more := false) -> HFlowContainer:
 	var tools := HFlowContainer.new()
 	tools.name = "Tools"
 	for tool: Array in [["Again", "Check again", _os.ask.bind("net_view"), true], ["Map", "Network Map", func() -> void: _os.open_program.call_deferred("netmap"), _os.can_open("netmap")],
-			["Upgrade", "Upgrade Wizard", func() -> void: _os.open_program.call_deferred("network_upgrade"), _os.can_open("network_upgrade")]]:
+			["Upgrade", "Managed network", func() -> void: _os.open_program.call_deferred("network_upgrade"), more and _os.can_open("network_upgrade")]]:
 		if bool(tool[3]):
-			var b: Button = _os.button(tool[1], tool[2], Vector2(146, 32))
+			var b: Button = _os.button(tool[1], tool[2], Vector2(160 if tool[0] == "Upgrade" else 130, 32))
 			b.name = tool[0]
 			tools.add_child(b)
-	parts.append(tools)
-	if _os.can_open("network_upgrade"):
-		parts.append(_w.words("The Upgrade Wizard is for a managed network: it carries more, and you set it up yourself.", _os.TEXT_OFF))
-	_w.show_page("What this %s needs" % place, parts, back, _close, "Finish" if all else "Close")
+	return tools
+
+
+## The first job from `at` on that is not done, -1 for none.
+func _first_job(at := 0) -> int:
+	var list := jobs(_view)
+	for i: int in range(at, list.size()):
+		if not bool(list[i]["ok"]):
+			return i
+	return -1
+
+
+## One thing that is missing. Next goes on when it is there; the last one buys the broadband.
+func _fix(at: int) -> void:
+	var list := jobs(_view)
+	if at < 0 or at >= list.size():
+		_needs()
+		return
+	_step = "job"
+	_at = at
+	_basic = _mark()
+	var row: Dictionary = list[at]
+	var ok := bool(row["ok"])
+	var parts: Array = [_w.mark_row("Now", ok, str(row["text"]))]
+	if not ok:
+		var fix := str(row["fix"])
+		parts.append(_w.words(fix + (_price(_item_of(str(row["id"]))) if fix.contains("Buy one") or fix.begins_with("Put one") else "")))
+		if row["id"] != "broadband":
+			parts.append(_w.words("Do it in the world, then press Check again. This page also notices by itself.", _os.TEXT_OFF))
+	parts.append(_tools())
+	var go := Callable()
+	var word := "Next"
+	if ok:
+		go = _on.bind(at)
+	elif row["id"] == "broadband" and _first_job() == at:
+		word = "Activate"
+		go = func() -> void: _os.ask_for(self, "net_broadband")
+	_w.show_page("Step %d of %d" % [at + 1, list.size()], parts, _needs, go, word)
+
+
+## On to the next thing that is missing, before or after this one; the check list when all is there.
+func _on(at: int) -> void:
+	var next := _first_job(at + 1)
+	_fix(next if next >= 0 else _first_job())
+
+
+func _item_of(id: String) -> String:
+	return str({"box": "hood_rp_net_router" if _is_shop() else "hood_rp_net_hub", "switch": "hood_rp_net_switch"}.get(id, ""))
 
 
 func _bar(text: String, seconds: float, step: String) -> void:
@@ -280,7 +405,7 @@ func _slot() -> void:
 		_w.show_page("No Tunnel Card in here", [_w.words("Stand up, open the case with the Precision Computing Tools and put the Tunnel Card in a card socket.")], _pick, Callable())
 		return
 	if not bool(_card().get("card", false)):
-		_w.show_page("The second slot is empty", [_w.words("Open the case and push the Tunnel Card in. It takes six seconds. Stay in your chair.")], _pick, _hands.bind("tunnel_fit"), "Fit it")
+		_w.show_page("No Tunnel Card in here", [_w.words("Open the case and push the Tunnel Card in. It takes six seconds. Stay in your chair.")], _pick, _hands.bind("tunnel_fit"), "Fit it")
 		return
 	var on: bool = bool(_card().get("on", false))
 	var out: Button = _os.button("Take the card out", _hands.bind("tunnel_out"), Vector2(170, 32))
@@ -371,6 +496,11 @@ func _connect() -> void:
 
 
 func answered(ok: bool, op: String) -> void:
+	if op == "net_broadband":
+		if ok:
+			_os.ask("net_view")
+		else:
+			_w.say(_os._note if _os._note != "" else "No answer came.")
 	if op == "tunnel_link":
 		if ok:
 			_step = "switching"   # the fresh state comes right behind it

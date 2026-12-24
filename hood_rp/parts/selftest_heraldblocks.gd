@@ -1,6 +1,6 @@
 extends Node
-## Tester checks for the Herald's reserved blocks (switch herald_blocks): the sheet side of views/newspaper_flow.gd and
-## views/newspaper_templates.gd (the same catalogue as the server's data/herald_layout.gd). MIT License, Copyright (c)
+## Tester checks for the Herald's set pages (switch herald_blocks): the sheet side of views/newspaper_flow.gd and
+## views/newspaper_templates.gd (the same pages as the server's data/herald_layout.gd). MIT License, Copyright (c)
 ## 2026 Rekington. Docs: docs/herald_blocks.md. Run by parts/selftest_newspaper.gd (BLOCK_CHECKS), which parts/selftest.gd
 ## forwards every herald_ check to.
 ##
@@ -8,20 +8,20 @@ extends Node
 ## lay out made up editions here with the catalogue, then draw them with the sheet.
 ##
 ## Checks:
-##   herald_templates_front   each of the eleven fronts, forced, on a full made up edition: drawn without falling back,
-##                            nothing off the page or off its block, no text over other text, the lead's head above the
-##                            fold; an edition of another catalogue version falls back to the plain layout.
-##   herald_templates_inside  each of the nine inside grids, forced, the same way.
-##   herald_jump              a long lead of class A: the front ends in "Continued on page N", page N has its jump block
-##                            "from page 1" that starts with the next sentence, the paper is the same the second time.
-##   herald_no_holes          12 seeded editions: every page an exact cover, every block drawn with something, no story
-##                            block with more than two empty lines unless it holds its whole story.
+##   herald_pages_drawn   a full, a thin and an empty edition, drawn as a player sees them: nine pages, nothing off the
+##                        page, no text over other text, every page's name large at the top with the paper's name, its
+##                        number and the in game date; the lead's head above the fold; no real world date anywhere.
+##   herald_pages_filled  12 seeded editions, from none to 11 stories: the biggest empty rectangle of every drawn page
+##                        stays under EMPTY_MOST of it (the worst is in the detail).
+##   herald_pages_bought  a copy of the old layout and one without a layout, through pages_for as a player opens them:
+##                        seven pages, for they know no exchange; one printed with seven pages is drawn as it was
+##                        printed; and the copy in the pocket is not changed.
 
-const CHECKS := ["herald_templates_front", "herald_templates_inside", "herald_jump", "herald_no_holes"]
+const CHECKS := ["herald_pages_drawn", "herald_pages_filled", "herald_pages_bought"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const WINDOW := &"hood_rp_newspaper"
 const BOUGHT := "2026-12-16 18:05"
-const SENTENCE := "The Herald counts what the city can see and prints it the next morning in plain words."
+const SENTENCE := "On count %d of story %d the Herald saw what the city can see, and prints it in plain words."
 const FAMILIES := ["robbery", "heist", "wave", "lamps", "bankrupt"]
 
 var hood
@@ -57,18 +57,43 @@ func run_check(check: String) -> Dictionary:
 	if T.font_of(true) == null:
 		return _fail("the game's fonts did not load")
 	match check:
-		"herald_templates_front":
-			return _check_fronts(view)
-		"herald_templates_inside":
-			return _check_insides(view)
-		"herald_jump":
-			return _check_jump(view)
-		"herald_no_holes":
-			return _check_holes(view)
+		"herald_pages_drawn":
+			return _check_drawn(view)
+		"herald_pages_filled":
+			return _check_filled(view)
+		"herald_pages_bought":
+			return _check_bought(view)
 	return _fail("no check named %s" % check)
 
 
 # ------------------------------------------------------------------ made up editions
+
+## Two exchanges of made up companies as the server's data/herald_exchanges.gd keeps them in an edition: `each` companies
+## each, one that never moves, one just bailed out, one close to its floor, one with only two days behind it.
+static func exchanges(each: int, seed_text: String) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = ("exchanges " + seed_text).hash()
+	var out: Array = []
+	for e in 2:
+		var companies: Array = []
+		var index: Array = []
+		for i in each:
+			var price := 12.0 + 9.0 * i + 4.0 * e
+			var line: Array = []
+			for d in (2 if i == 4 else 30):
+				if i != 1:
+					price = maxf(6.0, price * (1.0 + rng.randf_range(-0.06, 0.06)))
+				line.append(snappedf(price, 0.01))
+			companies.append({"name": "%s %s Company" % [["Harbour", "Hillside"][e], ["Bread", "Lamp", "Glass", "Rope", "Paint", "Tile", "Clock", "Boot"][i % 8]],
+				"tag": "%s%d" % [["HB", "HS"][e], i], "about": "Makes one thing and makes it well.", "price": line.back(), "was": line[line.size() - 2],
+				"line": line, "days": line.size() - 1, "near": 9.0 if i == 2 else 0.0, "bail": 3 if i == 3 else -1, "bi": 24 if i == 3 else -1})
+		for d in 30:
+			index.append(snappedf(100.0 + rng.randf_range(-4.0, 4.0), 0.01))
+		out.append({"id": ["inner", "outer"][e], "name": ["Inner City", "Outer City"][e], "tag": ["ICX", "OCX"][e], "about": "The firms of one side of the city.",
+			"ix": index[29], "was": index[27], "line": index, "days": 29, "news": ["The %s district opens a new market hall." % ["harbour", "hill"][e]],
+			"companies": companies})
+	return out
+
 
 ## `stories` news articles of seeded lengths (1 to `most` sentences) over the four sections, a letter and a market.
 static func made_up(n: int, stories: int, seed_text: String, most := 12) -> Dictionary:
@@ -79,13 +104,14 @@ static func made_up(n: int, stories: int, seed_text: String, most := 12) -> Dict
 	for i in stories:
 		var body := PackedStringArray()
 		for k in rng.randi_range(1, most):
-			body.append(SENTENCE)
+			body.append(SENTENCE % [k + 1, i])
 		var home: String = "front" if i < 2 else homes[i % 3]
 		(sections[home] as Array).append({"story": "s%d" % i, "stage": "new", "head": "A headline for story number %d" % i,
 			"body": [" ".join(body)]})
 	var out := {"n": n, "date": "2026-12-16", "from": "2026-12-15", "quiet": stories == 0, "sections": [],
 		"market": [{"name": "Quayside Couriers", "price": 31.5, "change": -0.4}, {"name": "Spitson Printing Co", "price": 45.0, "change": 1.2}],
-		"figures": [["Arrests", "3"], ["Tickets", "7"], ["Fines", "$1,250"]], "weather": "Rain fell on the city."}
+		"figures": [["Arrests", "3"], ["Tickets", "7"], ["Fines", "$1,250"]], "weather": "Rain fell on the city.",
+		"exchanges": exchanges(1 + n % 8, seed_text)}
 	if stories == 0:
 		(sections["front"] as Array).append({"story": "quiet:%d" % n, "stage": "", "head": "A quiet day in Brookhatten",
 			"body": ["Nothing the Herald could print happened since the last paper."]})
@@ -107,7 +133,7 @@ static func info_for(ed: Dictionary, family: String, score: int) -> Dictionary:
 			ranks[id] = {"score": score if id == "s0" else 40, "home": "police"}
 			if id.begins_with("s"):
 				stories[id] = {"family": family, "district": "Eastgate", "times": 4, "arrests": 0}
-	return {"ranks": ranks, "stories": stories, "price": 2, "photos_free": 0, "budget_ms": 5000}   # the sheet checks wait for a slow PC
+	return {"ranks": ranks, "stories": stories, "budget_ms": 5000, "slots": {"wide": 9, "tall": 9, "small": 9}}   # the sheet checks wait for a slow PC
 
 
 # ------------------------------------------------------------------ checks
@@ -125,149 +151,100 @@ func _drawn(view: Variant, ed: Dictionary) -> Dictionary:
 		for item: Dictionary in out["pages"][p]:
 			if not item.has("text"):
 				continue
-			var box: Rect2 = item["box"]
+			var box: Rect2 = (item["box"] as Rect2).grow(-maxf(2.0, int(item["size"]) * 0.08))   # a line's box is taller than its letters
 			for other: Rect2 in boxes:
-				if other.grow(-1.0).intersects(box.grow(-1.0)):
+				if other.intersects(box):
 					out["problem"] = "page %d: '%s' is printed over something" % [p + 1, String(item["text"]).left(30)]
 					return out
 			boxes.append(box)
 	return out
 
 
-func _check_fronts(view: Variant) -> Dictionary:
+func _check_drawn(view: Variant) -> Dictionary:
 	var bad := PackedStringArray()
-	var data := {}
-	for key: String in T.FRONTS:
-		var ed := made_up(400, 11, "front " + key, 14)
-		var info := info_for(ed, "robbery", 90 if key in ["F1", "F2", "F6", "F8"] else 72)
-		info["front"] = key
-		info["photos_free"] = 8
-		T.build(ed, {}, info)
+	for i in 3:
+		var ed := made_up(400 + i, [11, 2, 0][i], "drawn %d" % i, 14)
+		if i == 2:
+			ed = {"n": 1, "date": "2026-12-16", "sections": [], "exchanges": exchanges(5, "empty")}
+		var shown: String = view.long_date(String(ed["date"]))
+		T.build(ed, {}, info_for(ed, "robbery", 90))
 		var out := _drawn(view, ed)
-		data[key] = out.get("problem", "")
 		if String(out.get("problem", "")) != "":
-			bad.append("%s: %s" % [key, out["problem"]])
+			bad.append("edition %d: %s" % [i, out["problem"]])
 			continue
-		var head_top := 2000.0
+		var pages: Array = out["pages"]
+		if pages.size() != 9:
+			bad.append("edition %d has %d pages" % [i, pages.size()])
+			continue
+		var names: Array = T.pages_of(ed)
+		for p in 9:
+			var texts := PackedStringArray()
+			var name_size := 0
+			var top := ""
+			for item: Dictionary in pages[p]:
+				if not item.has("text"):
+					continue
+				texts.append(String(item["text"]))
+				if (item["box"] as Rect2).position.y < T.FRONT_TOP:
+					top += String(item["text"]) + "|"
+				if String(item["text"]) == String(names[p]["name"]):
+					name_size = maxi(name_size, int(item["size"]))
+			if name_size < 64:
+				bad.append("edition %d page %d: its name is %d high at the top" % [i, p + 1, name_size])
+			if not top.contains(shown) or (p > 0 and (not top.contains("The Brookhatten Herald") or not top.contains("Page %d" % (p + 1)))):
+				bad.append("edition %d page %d: the heading says %s" % [i, p + 1, top])
+			if "|".join(texts).contains("2026"):
+				bad.append("edition %d page %d prints the real date" % [i, p + 1])
 		for b: Dictionary in out["blocks"]:
-			if int(b["page"]) == 1 and String(b["ref"]).begins_with("a:") \
-					and String(T.KINDS.get(b["kind"], {}).get("group", "")) in ["head", "lead"]:
-				head_top = minf(head_top, (b["rect"] as Rect2).position.y)
-		if head_top >= T.FOLD:
-			bad.append("%s: the lead's head is under the fold" % key)
-	var old := made_up(401, 6, "old")
-	T.build(old, {}, info_for(old, "robbery", 72))
-	(old["layout"] as Dictionary)["blocks"] = "0"
-	var fallback: Variant = view.block_pages(old, BOUGHT)
-	if not fallback is Dictionary or String((fallback as Dictionary).get("problem", "")) == "":
-		bad.append("an edition of another catalogue version was drawn instead of falling back")
+			if String(b["kind"]) == "BANNER" and (b["rect"] as Rect2).position.y > T.FOLD:
+				bad.append("edition %d: the lead's head is under the fold" % i)
 	if not bad.is_empty():
-		return _fail("; ".join(bad.slice(0, 4)), data)
-	return _pass("%d fronts drawn, nothing over anything, every lead above the fold; another version falls back" % T.FRONTS.size(), data)
+		return _fail("; ".join(bad.slice(0, 4)))
+	return _pass("three editions, nine pages each, every heading large with name, number and in game date")
 
 
-func _check_insides(view: Variant) -> Dictionary:
+func _check_filled(view: Variant) -> Dictionary:
 	var bad := PackedStringArray()
-	var data := {}
-	for key: String in ["I1", "I2", "I3", "I4", "I5", "I6", "I7", "I8", "I9"]:
-		var ed := made_up(410, 12, "inside " + key, 10)
-		var info := info_for(ed, "wave", 70)
-		info["inside"] = key
-		T.build(ed, {}, info)
-		var out := _drawn(view, ed)
-		data[key] = out.get("problem", "")
-		if String(out.get("problem", "")) != "":
-			bad.append("%s: %s" % [key, out["problem"]])
-			continue
-		var used := false
-		for page: Dictionary in ed["layout"]["pages"]:
-			used = used or String(page["grid"]) == key
-		if not used and not key in ["I7", "I8"]:   # I7 and I8 are the readers' and the back page's own
-			bad.append("%s was never used" % key)
-	if not bad.is_empty():
-		return _fail("; ".join(bad.slice(0, 4)), data)
-	return _pass("nine inside grids drawn, nothing over anything", data)
-
-
-func _check_jump(view: Variant) -> Dictionary:
-	var ed := made_up(420, 8, "jump", 4)
-	var long := PackedStringArray()
-	for k in 40:
-		long.append("Sentence %d of the lead says what the city saw." % k)
-	ed["sections"][0]["articles"][0]["body"] = [" ".join(long)]
-	var info := info_for(ed, "heist", 92)
-	info["front"] = "F1"
-	T.build(ed, {}, info)
-	var lay: Dictionary = ed["layout"]
-	var lead := {}
-	for b: Dictionary in lay["pages"][0]["blocks"]:
-		if String(b["kind"]) in ["LEAD", "LEAD-S"]:
-			lead = b
-	if lead.is_empty() or int(lead.get("jump", 0)) < 2:
-		return _fail("the long lead did not jump", {"front": lay["pages"][0]["blocks"]})
-	var to_page := int(lead["jump"])
-	var jumped := {}
-	for b: Dictionary in lay["pages"][to_page - 1]["blocks"]:
-		if String(b["kind"]) == "JMP" and String(b.get("ref", "")) == String(lead["ref"]):
-			jumped = b
-	if jumped.is_empty():
-		return _fail("page %d has no jump block for the lead" % to_page)
-	if int(jumped.get("from", -1)) != int(lead["to"]):
-		return _fail("the jump starts at sentence %d, the lead ends at %d" % [jumped.get("from", -1), lead["to"]])
-	var out := _drawn(view, ed)
-	if String(out.get("problem", "")) != "":
-		return _fail(String(out["problem"]))
-	var line := "Continued on page %d" % to_page
-	var seen_line := false
-	var seen_from := false
-	for item: Dictionary in out["pages"][0]:
-		seen_line = seen_line or String(item.get("text", "")) == line
-	for item: Dictionary in out["pages"][to_page - 1]:
-		seen_from = seen_from or String(item.get("text", "")).contains("from page 1")
-	if not seen_line or not seen_from:
-		return _fail("the jump line is %s, the continuation %s" % ["there" if seen_line else "missing", "there" if seen_from else "missing"])
-	var again := made_up(420, 8, "jump", 4)
-	again["sections"][0]["articles"][0]["body"] = [" ".join(long)]
-	T.build(again, {}, info)
-	if str(again["layout"]) != str(lay):
-		return _fail("the same edition gave another layout the second time")
-	return _pass("the lead jumps to page %d at sentence %d, both lines printed, the same the second time" % [to_page, lead["to"]])
-
-
-func _check_holes(view: Variant) -> Dictionary:
-	var bad := PackedStringArray()
-	var gaps := 0
+	var worst := 0.0
 	for i in 12:
-		var ed := made_up(500 + i, i % 12, "holes %d" % i, 3 + i % 10)
+		var ed := made_up(500 + i, i, "filled %d" % i, 3 + i % 10)
 		T.build(ed, {}, info_for(ed, FAMILIES[i % FAMILIES.size()], 40 + (i * 7) % 60))
 		var out := _drawn(view, ed)
 		if String(out.get("problem", "")) != "":
 			bad.append("edition %d: %s" % [i, out["problem"]])
 			continue
-		for b: Dictionary in out["blocks"]:
-			if String(b["ref"]) == "":
-				bad.append("edition %d page %d: an empty %s" % [i, b["page"], b["kind"]])
-				continue
-			if String(T.KINDS.get(b["kind"], {}).get("group", "")) != "story" or int(b["empty"]) <= T.EMPTY_LINES_MAX:
-				continue
-			var whole := _whole(ed, String(b["ref"]), int(b["page"]))
-			if not whole:
-				bad.append("edition %d page %d: %s keeps %d lines empty" % [i, b["page"], b["kind"], b["empty"]])
-			else:
-				gaps += 1
+		for p in (out["empty"] as Array).size():
+			var hole := float(out["empty"][p][0])
+			worst = maxf(worst, hole)
+			if hole > T.EMPTY_MOST:
+				bad.append("edition %d page %d: %.1f%% of it is one empty hole" % [i, p + 1, hole * 100.0])
 	if not bad.is_empty():
-		return _fail("; ".join(bad.slice(0, 4)), {"short stories with room left": gaps})
-	return _pass("12 editions: every block holds something; %d short stories leave room in their smallest block" % gaps)
+		return _fail("; ".join(bad.slice(0, 4)))
+	return _pass("12 editions, the biggest hole is %.1f%% of a page, at most %.0f%%" % [worst * 100.0, T.EMPTY_MOST * 100.0])
 
 
-## True when the block of `ref` on page `p` holds its whole story (a short story in its smallest block).
-func _whole(ed: Dictionary, ref: String, p: int) -> bool:
-	for b: Dictionary in ed["layout"]["pages"][p - 1]["blocks"]:
-		if String(b.get("ref", "")) == ref and b.has("to"):
-			var bits := ref.split(":")
-			var a: Dictionary = ed["sections"][int(bits[1])]["articles"][int(bits[2])]
-			return int(b["to"]) >= (T.sentences(a.get("body", [])) as PackedStringArray).size()
-	return false
+func _check_bought(view: Variant) -> Dictionary:
+	var bad := PackedStringArray()
+	for i in 3:
+		var ed := made_up(401 + i, 6, "bought %d" % i)
+		ed.erase("exchanges")
+		if i == 0:
+			ed["layout"] = {"blocks": "1", "front": "F3", "pages": [{"grid": "F3", "kind": "front", "blocks": []}]}
+			ed["fillers"] = [{"id": "f1", "kind": "alm", "title": "Almanac", "lines": ["Printed on 2026-12-16."]}]
+		elif i == 2:   # printed with seven pages: its own blocks are drawn
+			T.build(ed, {}, info_for(ed, "robbery", 60))
+			ed["layout"]["blocks"] = "2"
+		var before := JSON.stringify(ed)
+		var out := _drawn(view, ed)
+		if String(out.get("problem", "")) != "" or (out.get("pages", []) as Array).size() != 7:
+			bad.append("copy %d: %s" % [i, out.get("problem", "not seven pages")])
+		if net != null and net.feature_on("herald_blocks") and (view.pages_for(ed, BOUGHT) as Array).size() != 7:
+			bad.append("copy %d opens without the seven pages" % i)
+		if JSON.stringify(ed) != before:
+			bad.append("copy %d was changed" % i)
+	if not bad.is_empty():
+		return _fail("; ".join(bad.slice(0, 4)))
+	return _pass("an old copy, one without a layout and one of seven pages open with seven pages, the copies unchanged")
 
 
 func _pass(detail: String, data: Variant = {}) -> Dictionary:

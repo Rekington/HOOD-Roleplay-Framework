@@ -13,8 +13,10 @@ extends Node
 ##   stored     a place you lease (step 6, feature house_list): every storage box there and how many things it holds,
 ##              "Everything" on top; a tap opens one (`box`: what is in it, added up). The server reads the boxes
 ##              (house_list {op: "list"}); the setup screen then also fills the boxes back (op "fill", "stop")
-##   shops      the city's businesses by what they are (SHOP_KINDS); they can't be leased yet, and it says so
-##   shop_list  the shops of one kind with their area; a tap marks one on your map
+##   shops      the city's businesses by what they are (SHOP_KINDS); they are bought, not leased, and it says so
+##   shop_list  the shops of one kind with their area: one for sale shows its price and a tap opens it in Economy's
+##              Business management to buy it (views/businesses.gd open_shop); yours opens there too; any other is marked
+##              on your map
 ## The phone's back button steps back through these screens (loader api/phone.gd `on_back`).
 ##
 ## Requests: `lease` / `renew` {property_id, days} and `door_lock` {property_id, locked}. The server checks
@@ -38,7 +40,11 @@ const REDRAW_EVERY := 1.0
 ## Known kinds of places, and of shops. Anything else falls back to the kind itself, or "Other".
 const KINDS := {"flat": "Housing", "garage": "Garages"}
 const SHOP_KINDS := {"food": "Food and drink", "clothes": "Clothes", "home": "Home and hardware", "fuel": "Fuel",
-	"services": "Services"}
+	"services": "Services", "boards": "Boards", "guns": "Guns", "bars": "Bars"}
+## Business management (views/businesses.gd): the shops for sale and their prices come from there.
+const BUSINESS_META := &"hood_rp_businesses"
+## Real seconds between two asks for that list while the Businesses screens show.
+const SALE_ASK_EVERY := 4.0
 ## Taxi yellow for a category's price range, pay green for a price your cash covers, red for one it doesn't, white for
 ## your own.
 const CHIP_RANGE := Color(0.98, 0.80, 0.16)
@@ -59,6 +65,7 @@ var _mode := "kinds"                 # the header lists them
 var _kind := ""                      # the category shown in "places"
 var _pid := ""                       # the place shown in "place" and "setup"
 var _shops_of := ""                  # the kind of shop shown in "shop_list"
+var _sale_ask_left := 0.0            # till the shops for sale are asked again
 var _redraw_left := 0.0
 var _pay_ready_ms := 0               # Time.get_ticks_msec() when the next payment may be sent
 const HOME_PC := &"hood_rp_pc_hearth"
@@ -115,6 +122,11 @@ func _process(delta: float) -> void:
 	if _redraw_left > 0.0:
 		return
 	_redraw_left = REDRAW_EVERY
+	if _mode == "shops" or _mode == "shop_list":
+		_sale_ask_left -= REDRAW_EVERY
+		if _sale_ask_left <= 0.0 and _business() != null:
+			_sale_ask_left = SALE_ASK_EVERY
+			_business().call(&"ask_state")
 	for entry: Dictionary in _pages:
 		if is_instance_valid(entry["page"]) and (entry["page"] as Control).is_visible_in_tree():
 			_fill(entry)
@@ -692,10 +704,10 @@ func _house_op(op: String) -> void:
 	_refresh()
 
 
-## The city's businesses, by what they are. The server lists them (shared `city_shops`); none can be leased yet.
+## The city's businesses, by what they are. The server lists them (shared `city_shops`); they are bought, not leased.
 func _fill_shops() -> Array:
 	var shops := _shops()
-	var out: Array = [_Row.para(hood.t("The city's shops. Not for lease yet."))]
+	var out: Array = [_Row.para(hood.t("The city's shops. Tap one for sale to buy it.") if _business() != null else hood.t("The city's shops. Not for lease."))]
 	var entries: Array = []
 	for kind: String in _shop_kinds(shops):
 		var count := shops.values().filter(func(s: Dictionary) -> bool: return String(s.get("kind", "")) == kind).size()
@@ -706,15 +718,29 @@ func _fill_shops() -> Array:
 	return out
 
 
-## The shops of one kind with their area. A tap marks one on the map, as a job's depot does.
+## The shops of one kind with their area. One for sale shows its price and opens in Business management, where it is
+## bought; yours opens there too. Any other: a tap marks it on the map, as a job's depot does.
 func _fill_shop_list() -> Array:
 	var shops := _shops()
 	var out: Array = []
+	var business := _business()
+	var cash := _cash()
 	for id: String in shops:
 		var shop: Dictionary = shops[id]
-		if String(shop.get("kind", "")) == _shops_of:
-			out.append(_Row.row(String(shop.get("name", id)), hood.t("Map"), CHIP_MINE, _mark_shop.bind(id),
-				String(shop.get("area", ""))))
+		if String(shop.get("kind", "")) != _shops_of:
+			continue
+		var sale: Dictionary = business.call(&"sale_row", id) if business != null else {}
+		var row: Control
+		if not sale.is_empty():
+			var price := int(sale.get("price", 0))
+			row = _Row.row(String(shop.get("name", id)), GameState.format_money(price), CHIP_AFFORD if cash >= price else CHIP_SHORT,
+				_open_business.bind(id), String(shop.get("area", "")))
+		elif business != null and bool(business.call(&"works_in", id)):
+			row = _Row.row(String(shop.get("name", id)), hood.t("Yours"), CHIP_MINE, _open_business.bind(id), String(shop.get("area", "")))
+		else:
+			row = _Row.row(String(shop.get("name", id)), hood.t("Map"), CHIP_MINE, _mark_shop.bind(id), String(shop.get("area", "")))
+		row.name = "Shop_" + id
+		out.append(row)
 	if out.is_empty():
 		out.append(_Row.para(hood.t("Nothing here.")))
 	return out
@@ -760,6 +786,7 @@ func _open_setup() -> void:
 func _open_shops() -> void:
 	_mode = "shops"
 	_status = ""
+	_sale_ask_left = 0.0
 	_refresh()
 
 
@@ -768,6 +795,18 @@ func _open_shop_list(kind: String) -> void:
 	_mode = "shop_list"
 	_status = ""
 	_refresh()
+
+
+## views/businesses.gd while the switch `businesses` is on, else null.
+func _business() -> Object:
+	var view: Variant = Engine.get_meta(BUSINESS_META) if Engine.has_meta(BUSINESS_META) else null
+	return view as Object if view is Object and is_instance_valid(view) and bool((view as Object).call(&"is_on")) else null
+
+
+## Business management on this shop: for sale, its price and how to buy it; yours, the shop.
+func _open_business(id: String) -> void:
+	if _business() != null:
+		_business().call(&"open_shop", id)
 
 
 func _mark_shop(id: String) -> void:

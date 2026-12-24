@@ -8,13 +8,17 @@ extends Node
 ## Checks:
 ##   firsthours_engine  first_hours_selftest: the server's own checks all pass (the stages' pay and words, the service record,
 ##                      the promotion rules, the Kastel's pictures and the training's order).
+##   firsthours_start   the live quest list of the player who asks, against what the server says of their phone and their KASTEL
+##                      thread: the free phone not taken yet stands in the list, and while KASTEL's first question is
+##                      unanswered the tour's open step is there all the same; every row of ours has words, and no key token
+##                      is left in them.
 ##   firsthours_rows    a made up state puts its rows in QuestLog.tracker_quests (the patch is live) in the game's shape; the
 ##                      real state comes back after.
 ##   firsthours_pins    a made up pin is in QuestLog.capture_pins, yellow, at its place, and gone again after; pins of others stay.
 ##   firsthours_record  the Police app has the Service record section, public, and asks the server for it.
 
-const CHECKS := ["firsthours_engine", "firsthours_rows", "firsthours_pins", "firsthours_record"]
-const ENGINE_CHECKS := ["first_hours_steps", "first_hours_record", "first_hours_promotions", "first_hours_exposure"]
+const CHECKS := ["firsthours_engine", "firsthours_start", "firsthours_rows", "firsthours_pins", "firsthours_record"]
+const ENGINE_CHECKS := ["first_hours_steps", "first_hours_waiting", "first_hours_record", "first_hours_promotions", "first_hours_exposure"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const WAIT := 8.0
 const FAKE := {"on": true, "quests": [{"id": "rp_first_test", "title": "Test: a step  1/2", "description": "Words.",
@@ -25,6 +29,8 @@ var net: Node
 var _on := false
 var _engine: Array = []
 var _records: Array = []
+var _phones: Array = []
+var _threads: Array = []
 
 
 func setup(_hood, net_in: Node) -> void:
@@ -38,6 +44,12 @@ func setup(_hood, net_in: Node) -> void:
 		net.on("service_record_state", func(d: Variant) -> void:
 			if d is Dictionary:
 				_records.append(d))
+		net.on("phone_info", func(d: Variant) -> void:
+			if d is Dictionary:
+				_phones.append(d))
+		net.on("kastel_thread", func(d: Variant) -> void:
+			if d is Dictionary:
+				_threads.append(d))
 
 
 func has_check(check: String) -> bool:
@@ -48,6 +60,8 @@ func run_check(check: String) -> Dictionary:
 	match check:
 		"firsthours_engine":
 			return await _check_engine()
+		"firsthours_start":
+			return await _check_start()
 		"firsthours_rows":
 			return _check_rows()
 		"firsthours_pins":
@@ -81,6 +95,44 @@ func _check_engine() -> Dictionary:
 		if not seen.has(want):
 			bad.append("the server did not run %s" % want)
 	return _done(bad, "%d server checks" % seen.size())
+
+
+func _check_start() -> Dictionary:
+	if not net.feature_on("first_hours") or not net.feature_on("phones"):
+		return {"status": "skip", "detail": "first_hours or phones is off", "data": {}}
+	var phones := _phones.size()
+	var threads := _threads.size()
+	if not net.request("phone_info", {}) or not net.request("kastel_thread", {}):
+		return _done(["could not ask (RP not active)"], "")
+	await get_tree().create_timer(WAIT, true, false, true).timeout   # the list is sent every few seconds, when it changed
+	if _phones.size() <= phones:
+		return _done(["no phone_info within %.0f s" % WAIT], "")
+	var bad: Array = []
+	var asked: Array = []
+	var rows: Array = []
+	for entry: Dictionary in QuestLog.tracker_quests():
+		if not String(entry.get("id", "")).begins_with("rp_first_"):
+			continue
+		rows.append(String(entry.get("title", "")))
+		var words := String(entry.get("description", ""))
+		if words == "" or words.contains("{") or (entry.get("objectives", []) as Array).is_empty():
+			bad.append("%s has no words or a bare key: %s" % [entry.get("title", ""), words])
+		for part: Dictionary in entry.get("objectives", []):
+			asked.append(String(part.get("id", "")))
+	var want := ""
+	if String((_phones[-1] as Dictionary).get("own_state", "")) == "first":
+		want = "phone"
+	elif _threads.size() > threads:
+		for option: Variant in (_threads[-1] as Dictionary).get("options", []):
+			if option is Dictionary and String((option as Dictionary).get("id", "")) in ["new", "know"]:
+				want = "tour"
+	if want != "" and rows.is_empty():
+		bad.append("the quest list is empty while the player has to do: " + want)
+	elif want == "phone" and not asked.has("phone"):
+		bad.append("the free phone was not taken and the list says %s" % [asked])
+	elif want == "tour" and not asked.has(String((_threads[-1] as Dictionary).get("step", ""))):
+		bad.append("KASTEL's question is open and the list has %s, not the tour's step" % [asked])
+	return _done(bad, "waits for '%s', the list has %s" % [want, rows])
 
 
 func _check_rows() -> Dictionary:

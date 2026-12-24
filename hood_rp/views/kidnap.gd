@@ -18,7 +18,8 @@ extends Node
 ##     (H) sends kidnap {op: "struggle"}: the server counts them once your captor is hurt or after its set time.
 ##   * Holding (you are the captor): walk only (sprint, jump, crouch swallowed). Without the shield the weapon and
 ##     item keys are swallowed too (both hands are busy); with it you draw and fire as usual.
-##   * Riding (put in a car by your captor, while they sit in it): E (the game's exit key) is swallowed.
+##   * Riding (put in a car by your captor, while they sit in it): E (the game's exit key) is swallowed, and each press
+##     of the hands up key (H) is a struggle, by the same rules as on foot: breaking free puts you out of the car.
 ##   The server holds both bodies in place itself (it puts a drifting captive back, a running captor back, and
 ##   holsters weapons), so a modified client gains little.
 ##
@@ -69,6 +70,7 @@ var _placer: Node
 func setup(api, net_in: Node) -> void:
 	hood = api
 	net = net_in
+	Engine.set_meta(&"hood_rp_kidnap", self)   # parts/selftest_harm.gd
 	process_priority = 101              # after views/hands_up.gd poses the arms (100)
 	process_physics_priority = -1000    # the key freeze lets go before the player reads its input
 	_placer = Node.new()
@@ -165,18 +167,42 @@ func _blocked() -> Array:
 	var captive := captive_of(me)
 	if captive != 0:
 		return CAPTOR_WALK if _shield(captive) else CAPTOR_WALK + CAPTOR_HANDS
-	if _riding.has(str(me)):
-		var body: Object = UIManager.local_player
-		if body is Player and (body as Player).is_in_vehicle():
-			return RIDING
-	return []
+	return RIDING if _rides(me, _in_car()) else []
+
+
+## Held on foot, or riding in our captor's car: the hands up key is a struggle.
+func _struggling(me: int) -> bool:
+	return me != 0 and (captor_of(me) != 0 or _rides(me, _in_car()))
+
+
+## Put in a car by our captor, and still in it.
+func _rides(me: int, in_car: bool) -> bool:
+	return net.active and in_car and _riding.has(str(me))
+
+
+func _in_car() -> bool:
+	var body: Object = UIManager.local_player
+	return body is Player and (body as Player).is_in_vehicle()
+
+
+## Tester only: "" when a made-up ride makes our hands up key a struggle and nothing else does.
+func key_check() -> String:
+	var was := _riding
+	_riding = {"77": 78}
+	var said := ""
+	if not _rides(77, true) or _rides(77, false) or _rides(78, true):
+		said = "the hands up key is no struggle in the captor's car, or is one elsewhere"
+	elif not InputMap.has_action(STRUGGLE) or RIDING.has(STRUGGLE):
+		said = "the hands up key is not there, or is blocked in the car"
+	_riding = was
+	return said
 
 
 func _input(event: InputEvent) -> void:
 	if not event.is_pressed():
 		return
 	var me := _me()
-	if me != 0 and captor_of(me) != 0 and InputMap.has_action(STRUGGLE) and event.is_action(STRUGGLE):
+	if _struggling(me) and InputMap.has_action(STRUGGLE) and event.is_action(STRUGGLE):
 		get_viewport().set_input_as_handled()   # not a hands up tap: a struggle
 		if not event.is_echo() and not UIManager.is_chat_composing():
 			net.request("kidnap", {"op": "struggle"})

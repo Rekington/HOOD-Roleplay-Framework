@@ -8,6 +8,7 @@ const ICONS := {
 	"mail": {"kind": "program", "sizes": "S", "art32": "m 2 7 28 20 c w g;l 3 8 16 19 G;l 16 19 28 8 G;l 3 9 16 20 g;l 16 20 28 9 g;l 4 25 12 16 g;l 27 25 19 16 g;m 22 9 6 6 b a n"},
 	"mail_new": {"kind": "program", "sizes": "S", "art32": "m 2 7 28 20 c w g;l 3 8 16 19 G;l 16 19 28 8 G;l 4 25 12 16 g;l 27 25 19 16 g;c 25 8 5 R;c 25 8 4 r;24 5 2 4 w;24 10 2 2 w"},
 	"net_printer": {"kind": "system", "sizes": "S", "art32": "m 8 2 16 12 w w g;10 5 11 1 g;10 8 8 1 g;m 2 12 28 12 h w g;5 15 4 2 e;5 19 22 2 G;m 6 20 20 9 w w g;9 23 13 1 g;9 26 9 1 g"},
+	"camera": {"kind": "program", "sizes": "S", "art32": "m 3 9 26 17 G g k;m 6 5 9 5 g h k;m 20 5 7 5 w w g;4 13 24 1 g;c 16 18 7 k;c 16 18 6 g;c 16 18 4 n;c 16 18 2 b;14 16 2 2 w;5 11 3 1 r"},
 	"printers": {"kind": "program", "sizes": "S", "art32": "m 8 2 16 12 w w g;10 5 11 1 g;10 8 8 1 g;m 2 12 28 12 h w g;5 15 4 2 e;5 19 22 2 G;m 6 20 20 9 w w g;9 23 13 1 g;9 26 9 1 g"},
 	"cp_hardware": {"kind": "system", "sizes": "S", "art32": "m 3 2 15 28 c h g;5 5 11 4 g;6 6 9 1 k;5 11 11 3 g;14 12 1 1 w;6 25 2 2 e;m 12 16 18 10 e E n;15 18 4 4 k;22 18 4 4 k;14 26 13 2 y"},
 	"hw_ram": {"kind": "system", "sizes": "S", "art32": "m 1 10 30 11 e E n;4 12 4 6 k;10 12 4 6 k;18 12 4 6 k;24 12 4 6 k;3 21 11 3 y;17 21 12 3 y"},

@@ -34,6 +34,7 @@ var _state := {}           # the server's last illegal_jobs_state
 var _got_ms := 0           # when it came, for the time left
 var _step := {}            # {seconds, from, label, stop, ms}
 var _sure_ms := -100000    # Drop was tapped once at this time
+var _sure_kind := ""       # on this job
 var _pinned := false
 var _hud: Control = null
 var _label: Label = null
@@ -102,47 +103,66 @@ func front_rows(open: Callable) -> Array:
 	return [btn]
 
 
+## Every job held, the one that runs out first in front (one of each kind at most).
+func held_all() -> Array:
+	var all: Variant = _state.get("all")
+	if all is Array and not (all as Array).is_empty() and net != null and net.active:
+		return all
+	return [held()] if not held().is_empty() else []
+
+
 ## The page "Other work".
 func page() -> Array:
 	var out: Array = []
-	var h := held()
-	if h.is_empty():
+	if held_all().is_empty():
 		out.append(_Row.para("Nothing on right now. Lenny at the old market has work, if you ask him.", PhoneWindow.DIM))
 		return out
+	for h: Dictionary in held_all():
+		_job_rows(out, h)
+	return out
+
+
+func _job_rows(out: Array, h: Dictionary) -> void:
 	out.append(_Row.row(String(h.get("name", "")), _pay_text(int(h.get("pay", 0))), Color(0.36, 0.86, 0.46)))
 	if String(h.get("text", "")) != "":
 		out.append(_Row.para(String(h["text"])))
 	if String(h.get("place", "")) != "":
 		out.append(_Row.row("Where", String(h["place"])))
-	var left := _left()
+	var left := _left(h)
 	if left >= 0:
 		out.append(_Row.row("Time left", _time(left), Color(0.98, 0.80, 0.16) if left > 60 else Color(0.95, 0.35, 0.3)))
 	out.append(_Row.para("Paid in coin. Police can find what you carry.", PhoneWindow.DIM))
-	var sure := Time.get_ticks_msec() - _sure_ms < SURE_MS
-	var drop: Button = _Row.action("Sure? Tap again to drop it" if sure else "Drop it", _drop, Color(0.95, 0.35, 0.3))
+	var kind := String(h.get("kind", ""))
+	var sure := _is_sure(kind)
+	var drop: Button = _Row.action("Sure? Tap again to drop it" if sure else "Drop it", _drop.bind(kind), Color(0.95, 0.35, 0.3))
 	drop.set_meta(&"rp_id", "illegal_drop")
 	out.append(drop)
-	return out
 
 
 ## Changes whenever the page must be drawn again.
 func key() -> String:
-	var h := held()
-	return "%s|%s|%s|%d|%s" % [String(h.get("kind", "")), String(h.get("text", "")), String(h.get("place", "")),
-		int(_left() / 30), str(Time.get_ticks_msec() - _sure_ms < SURE_MS)]
+	var out := ""
+	for h: Dictionary in held_all():
+		out += "%s|%s|%s|%d|%s;" % [String(h.get("kind", "")), String(h.get("text", "")), String(h.get("place", "")),
+			int(_left(h) / 30), str(_is_sure(String(h.get("kind", ""))))]
+	return out
 
 
-func _drop() -> void:
-	if Time.get_ticks_msec() - _sure_ms < SURE_MS:
+func _is_sure(kind: String) -> bool:
+	return _sure_kind == kind and Time.get_ticks_msec() - _sure_ms < SURE_MS
+
+
+func _drop(kind: String) -> void:
+	if _is_sure(kind):
 		_sure_ms = -100000
-		net.request("illegal_jobs", {"op": "drop"})
+		net.request("illegal_jobs", {"op": "drop", "kind": kind})
 	else:
+		_sure_kind = kind
 		_sure_ms = Time.get_ticks_msec()
 	_redraw_jobs()
 
 
-func _left() -> int:
-	var h := held()
+func _left(h: Dictionary) -> int:
 	var left := int(h.get("left", -1))
 	if left < 0:
 		return -1
@@ -167,7 +187,7 @@ func _redraw_jobs() -> void:
 
 func _pin() -> void:
 	var names: Variant = Engine.get_meta(NAMES_META) if Engine.has_meta(NAMES_META) else null
-	var h := held()
+	var h: Dictionary = held() if not net.feature_on("job_rows") else {}   # parts/job_rows.gd pins every job
 	var at: Variant = h.get("at")
 	if h.is_empty() or not at is Array or (at as Array).size() < 3:
 		if _pinned:

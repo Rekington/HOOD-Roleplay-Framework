@@ -48,17 +48,18 @@ const OLD_ZONE := ^"City/Interiors/downtown_furniture2/StoreZone"   # a copy of 
 
 ## The hardware store's shelves (their names in the shop's scene) and what stands on each, by the tabs of its window.
 const SHELVES := {"Shelf0W": ["raw"], "Shelf0E": ["craft"], "Shelf1W": ["power"], "Shelf1E": ["network"], "Shelf2W": ["computers", "tools", "fans"],
-	"Shelf2E": ["parts"], "ShelfWall": ["racks"]}
+	"Shelf2E": ["parts"], "ShelfWall": ["racks", "disks"]}
 const TABS := [["materials", "Materials"], ["power", "Power"], ["network", "Network"], ["computers", "Computers"], ["parts", "Parts"], ["tools", "Tools and disks"], ["racks", "Racks"]]
 const GROUPS := {
 	"raw": ["sheet_metal", "plastic_shard", "screw_bag", "gear"],
 	"craft": ["circuit_wire", "electrical_component", "crafting_table_kit"],
 	"power": ["circuit_splitter", "hood_rp_tack", "gas_can"],
-	"network": ["hood_rp_net_cable", "hood_rp_net_hub", "hood_rp_net_switch", "hood_rp_net_router", "hood_rp_net_mhub", "hood_rp_net_mswitch", "hood_rp_net_mrouter", "hood_rp_net_rackswitch"],
-	"computers": ["hood_rp_pc_hearth", "hood_rp_net_printer", "hood_rp_paper", "hood_rp_ink"],
+	"network": ["hood_rp_net_cable", "hood_rp_net_hub", "hood_rp_net_switch", "hood_rp_net_router", "hood_rp_net_mhub", "hood_rp_net_mswitch", "hood_rp_net_mrouter", "hood_rp_net_rackswitch", "hood_rp_wifi"],
+	"computers": ["hood_rp_pc_hearth", "hood_rp_net_printer", "hood_rp_paper", "hood_rp_ink", "hood_rp_camera"],
 	"tools": ["hood_rp_tools_pc", "hood_rp_tools_net", "hood_rp_line_tester", "hood_rp_box_padlock"],   # the line box tools (modules/line_box.gd)
 	"fans": ["hood_rp_fan1", "hood_rp_fan2"],
 	"racks": ["money_printer_rack_large", "money_printer_rack_medium", "money_printer_rack_small", "hood_rp_rig_link", "hood_rp_server_card"],
+	"disks": ["hood_rp_disk_pressroom", "hood_rp_disk_ledger", "hood_rp_disk_servers"],
 }
 
 
@@ -163,7 +164,7 @@ static func shop_of(npc: Node) -> StringName:
 static func tab_of(item: String) -> String:
 	for group: String in GROUPS:
 		if (GROUPS[group] as Array).has(item):
-			return {"raw": "materials", "craft": "materials", "fans": "parts"}.get(group, group)
+			return {"raw": "materials", "craft": "materials", "fans": "parts", "disks": "tools"}.get(group, group)
 	if item.begins_with("hood_rp_disk"):
 		return "tools"
 	return "parts" if item.begins_with("hood_rp_") else "materials"
@@ -217,6 +218,28 @@ static func plan(goods: Array) -> Dictionary:
 	return out
 
 
+## Takes the old block and its grab spot off a shelf at once. The game only frees them at the end of the frame, so the new grab spot
+## would find its name taken and get another one on each machine: E goes by that name, and nobody could take the new thing.
+static func _bare(socket: ShelfSocket) -> void:
+	for old: Variant in [socket._display, socket._interact]:
+		if is_instance_valid(old) and (old as Node).get_parent() == socket:
+			socket.remove_child(old as Node)
+	socket.release()
+
+
+## The spots of the hardware store whose grab spot has a name of its own on this machine, as [item]: E does nothing there.
+static func lost_spots(tree: SceneTree) -> Array:
+	var out: Array = []
+	for node: Node in tree.get_nodes_in_group(&"store_shelf"):
+		var shelf := node as StoreShelf
+		if shelf == null or shelf.business != HARDWARE:
+			continue
+		for socket: ShelfSocket in shelf._sockets:
+			if is_instance_valid(socket._interact) and String(socket._interact.name) != "Grab":
+				out.append(String(socket.stock_item()))
+	return out
+
+
 ## Puts the plan on the shelves that stand in the world and don't have it yet. How many shelves changed.
 static func shelve(tree: SceneTree, plan_in: Dictionary, server: bool) -> int:
 	var changed := 0
@@ -234,6 +257,7 @@ static func shelve(tree: SceneTree, plan_in: Dictionary, server: bool) -> int:
 		shelf.items = typed
 		for socket: ShelfSocket in shelf._sockets:
 			socket.item = &""
+			_bare(socket)
 		if server:
 			var had := Stores.owned(HARDWARE)
 			shelf._fill_sockets()

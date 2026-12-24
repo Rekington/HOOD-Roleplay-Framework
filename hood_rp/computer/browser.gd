@@ -40,6 +40,7 @@ var _panel: VBoxContainer
 var _panel_box: PanelContainer
 var _tools := {}
 var _look := ""                # F2.8 wave 2: the look the server named for the page that shows (site_looks.gd), "" as before
+var _banner := {}              # {line, foot} of that look when the server says them, {} for the look's own
 var _looked := false           # a page with a look was seen: the status bar says more while a page comes
 
 
@@ -282,6 +283,7 @@ func _open(d: Dictionary) -> void:
 	_bar.text = _addr
 	_private = bool(d.get("private", false))
 	_look = str(d["site"]) if d.get("site") is String else ""
+	_banner = d["banner"] if d.get("banner") is Dictionary else {}
 	_looked = _looked or _look != ""
 	_os.window_of(self).private = _private
 	if _private:
@@ -305,7 +307,7 @@ func _show(blocks: Array) -> void:
 	var room := MarginContainer.new()
 	room.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	room.add_theme_constant_override(&"margin_right", 10)
-	room.add_child(_drawer.build(blocks) if _look == "" else _drawer.build_site(_look, _addr, _title, blocks))
+	room.add_child(_drawer.build(blocks) if _look == "" else _drawer.build_site(_look, _addr, _title, blocks, _banner))
 	_scroll.add_child(room)
 	_paper()
 	if had_keys:

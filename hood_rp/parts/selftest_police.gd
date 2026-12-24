@@ -41,13 +41,16 @@ extends Node
 ##                         Skipped when no free house was found or a superior is on duty (the request then waits).
 ##   police_car_gone_off_duty (2026-12-11) on duty at the bank, op car (police_state has_car), then off duty: within
 ##                         5 s police_state has_car is false (the car went back to the department).
+##   police_held_here (2026-12-22) op test_held (modules/police.gd): arrested with no jail spot set, the cuffs go on, stay
+##                         on past their own timeout, no car and no collecting; released, they come off; with a jail spot
+##                         nobody is held in the street. And a ticket's time runs only for who is online.
 ##
 ## Use from the selftest: `has_check(name)` and `await run_check(name)`, which returns {status, detail, data}.
 
 const CHECKS := ["police_car_refused_away", "police_duty_bank", "police_gear_serials", "police_dispatch_place_only",
 	"police_shoplift_restock", "police_incident_logged",
 	"police_app_sections", "police_jobs_done_hidden", "police_own_item_kept", "police_gear_taken",
-	"police_hammer_no_superior", "police_car_gone_off_duty"]
+	"police_hammer_no_superior", "police_car_gone_off_duty", "police_held_here", "police_vault_cell"]
 ## views/police.gd SECTIONS ids, in order.
 const SECTION_ORDER := ["report", "database", "dispatch", "jobs", "bodycam", "career", "ems"]
 ## Of views/police.gd DRILL_SECTIONS, the ones every officer has: one category row on home each, the rest on their own page.
@@ -119,6 +122,10 @@ func run_check(check: String) -> Dictionary:
 			return await _check_car_refused_away()
 		"police_dispatch_place_only":
 			return await _check_dispatch_place_only()
+		"police_held_here":
+			return await _check_held_here()
+		"police_vault_cell":
+			return await _check_vault_cell()
 		"police_shoplift_restock":
 			return await _check_shoplift_restock()
 		"police_incident_logged":
@@ -237,6 +244,31 @@ func _check_gear_serials() -> Dictionary:
 	if not problems.is_empty():
 		return _fail("; ".join(problems), data)
 	return _pass("%d city rows: %s" % [city.size(), ", ".join(PackedStringArray(ids))], data)
+
+
+func _check_held_here() -> Dictionary:
+	var answer := await _test_op("test_held")
+	if not bool(answer.get("ok", false)):
+		return _fail("%s" % answer.get("reason", "no police_test answer"), {"answer": answer})
+	return _pass("held in cuffs where arrested, free again when released, and a ticket's time runs online only", {"answer": answer})
+
+
+## The real thing: locked up in the bank's vault, still standing in the cell after some seconds, then out on the street.
+func _check_vault_cell() -> Dictionary:
+	var put := await _test_op("test_cell_in")
+	if not bool(put.get("ok", false)):
+		return _fail("%s" % put.get("reason", "no police_test answer"), {"in": put})
+	await _wait(6.0)
+	var there := await _test_op("test_cell_where")
+	var gone := await _test_op("test_cell_out")
+	await _wait(4.0)
+	var after := await _test_op("test_cell_where")
+	var data := {"in": put, "there": there, "out": gone, "after": after}
+	if not bool(there.get("jailed", false)) or float(there.get("off", 99.0)) > 1.5:
+		return _fail("not standing in the cell after 6 s: %s m from it" % there.get("off", "?"), data)
+	if bool(after.get("jailed", true)) or float(after.get("off", 0.0)) < 12.0 or not bool(after.get("at_bank", false)):
+		return _fail("released, but %s m from the cell and %s" % [after.get("off", "?"), "at the bank" if after.get("at_bank", false) else "not at the bank"], data)
+	return _pass("stood %s m from the middle of the cell, then outside the bank" % there["off"], data)
 
 
 func _check_dispatch_place_only() -> Dictionary:

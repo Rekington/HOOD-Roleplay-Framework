@@ -8,6 +8,8 @@ const BOX_LARGE := Rect2(172, 120, 456, 326)
 const SETUP := Rect2(140, 80, 520, 440)
 const SETUP_LARGE := Rect2(92, 30, 616, 560)
 const NOTE := "Use a made up password. Never a real one."
+## User names the server keeps for itself (modules/machines.gd RESERVED). "user" was once written in for owners who never chose it.
+const RESERVED := ["admin", "administrator", "root", "system", "police", "guest", "user"]
 
 var _os
 var _panel: Panel
@@ -24,17 +26,18 @@ var _wizard
 var _work: ProgressBar         # runs while a password is recovered
 var _gone := 0.0
 var _owner_name := ""
-var _given := {"name": "Home", "user": "user", "pass": "", "hint": "", "visitors": true, "guest": false}
+var _given := {"name": "Home", "user": "", "pass": "", "hint": "", "visitors": true, "guest": false}
+var _again := false            # the owner's own computer had a user name they never chose: they choose it now (access.rename)
 
 
-## "" when whoever sits here may go on to the desktop, "setup" when their own computer has no password yet, "logon" for
-## everybody who has not said a name and a password. Pure.
+## "" when whoever sits here may go on to the desktop, "setup" when their own computer has no password yet, or its owner a
+## user name they never chose (rename), "logon" for everybody who has not said a name and a password. Pure.
 static func needs(state: Dictionary) -> String:
 	var access: Variant = state.get("access")
 	if not access is Dictionary:
 		return ""
 	if str(access.get("kind", "")) == "visitor":
-		return "logon"
+		return "setup" if access.get("rename") == true else "logon"
 	return "setup" if str(access.get("kind", "")) == "owner" and not bool(access.get("set", true)) else ""
 
 
@@ -266,6 +269,9 @@ func _recovery(d: Dictionary) -> void:
 		_back_to_log_on()
 		_text.text = str(d.get("text", "")).left(120)
 		_text.add_theme_color_override(&"font_color", _os.TEXT)
+		_user.text = str(d.get("user", "")).left(16)   # the name they keep or chose: only the password is left to type
+		if _user.text != "":
+			_os.focus.call_deferred(_pass)
 		return
 	_reset()
 	_open_wizard("Password Recovery")
@@ -280,18 +286,19 @@ func _recovery(d: Dictionary) -> void:
 		return
 	_owner_name = str(d.get("user", "")).left(12)
 	_os.sound(&"ui_open", _os.SOUND)
-	w.show_page("Choose a new password", [
+	w.show_page("Your user name and a new password", [
 		w.warning("Pick a made up password for this computer only. Never type a real password from any site, Steam or Discord."),
-		w.words("Your user name is %s." % _owner_name), w.line("pass", "Password", "", 16, true), w.line("again", "Once more", "", 16, true),
+		w.words("Keep your user name or type another. You type both every time you log on." if _owner_name != "" else "Choose your user name. You type it every time you log on."),
+		w.line("user", "User name", _owner_name, 12), w.line("pass", "Password", "", 16, true), w.line("again", "Once more", "", 16, true),
 		w.line("hint", "Hint", "", 60), w.words("Others can read the hint.", _os.TEXT_OFF)], _stop_recovery, func() -> void:
-			var why := user_why(_owner_name, w.text_of("pass"))
+			var why := user_why(w.text_of("user").strip_edges(), w.text_of("pass"))
 			if why == "" and w.text_of("pass") != w.text_of("again"):
 				why = "The two passwords are not the same"
 			if why != "":
 				w.say(why)
 				return
 			w.next_button().disabled = true
-			_os.ask("recover_set", {"pass": w.text_of("pass"), "hint": w.text_of("hint")}), "Finish")
+			_os.ask("recover_set", {"user": w.text_of("user").strip_edges(), "pass": w.text_of("pass"), "hint": w.text_of("hint")}), "Finish")
 
 
 # ------------------------------------------------------------------ the first time
@@ -299,6 +306,10 @@ func _recovery(d: Dictionary) -> void:
 func first_time(os) -> void:
 	_os = os
 	size = Vector2(os.SCREEN)
+	var access: Dictionary = os.state.get("access", {}) if os.state.get("access") is Dictionary else {}
+	_again = access.get("rename") == true
+	if _again:
+		_given["name"] = str(access.get("name", "Home")).left(20)
 	_open_wizard("Welcome to %s" % String(os.DEVICES[os.device]["os"]))
 	_page(0)
 
@@ -316,6 +327,11 @@ func _page(n: int) -> void:
 		_page(where)
 	match n:
 		0:
+			if _again:
+				w.show_page("This computer is yours", [w.words("It came to you without a user name of your own. Choose one now, and a new password."),
+					w.words("You type both every time you log on. Its files, its other users and its Event Log stay as they are."),
+					w.words("It takes a minute, and you do it once.")], Callable(), to.bind(1))
+				return
 			w.show_page("Let us set this computer up", [w.words("It gets a name, and you get a user name and a password on it."),
 				w.words("You type both every time you log on. So does everybody else: whoever stands in front of this computer may try."),
 				w.words("It takes a minute, and you do it once.")], Callable(), to.bind(1))
@@ -337,8 +353,11 @@ func _page(n: int) -> void:
 					why = "The two passwords are not the same"
 				if why != "":
 					w.say(why)
+				elif _again:   # who else may use it stays as it was
+					w.next_button().disabled = true
+					_os.ask("setup", _given)
 				else:
-					_page(3))
+					_page(3), "Finish" if _again else "Next")
 		3:
 			w.show_page("Who else may use it?", [
 				w.tick("visitors", "Visitors may log on here", _given["visitors"], func(on: bool) -> void: _given["visitors"] = on),
@@ -357,6 +376,8 @@ static func user_why(name_of: String, text: String) -> String:
 	for c: String in name_of:
 		if not (c == "_" or c == "-" or (c.unicode_at(0) < 128 and (c.is_valid_int() or c.to_lower() != c.to_upper()))):
 			return "A user name has 3 to 12 letters or digits"
+	if RESERVED.has(name_of.to_lower()):
+		return "That user name is taken by the system"
 	if text.length() < 4 or text.length() > 16:
 		return "A password has 4 to 16 signs"
 	if text.contains(" "):

@@ -349,6 +349,15 @@ func _check_catalogue() -> Dictionary:
 			return _fail("legal row %s needs %s, expected %s" % [item, got, want], rows)
 		if not String((rows[item] as Dictionary).get("reason", "")).begins_with("Needs the "):
 			return _fail("legal row %s says %s" % [item, (rows[item] as Dictionary).get("reason")], rows)
+	# a lockpick says before the money that doors need a Locksmith licence, or nothing to somebody who has it
+	var notes: Variant = locks.get("notes")
+	if not notes is Dictionary:
+		return _fail("gun_shop_locks has no notes", locks)
+	for item: String in (notes as Dictionary):
+		var note: Dictionary = notes[item]
+		if not item in ["lockpick", "advanced_lockpick"] or not String(note.get("text", "")).begins_with("For doors: ") \
+				or not String(note.get("short", "")).begins_with("Doors: "):
+			return _fail("the shelf note of %s is %s" % [item, note], notes)
 	return _pass("both shelves follow the G6 layout (%d legal rows, %d underground rows)" % [legal.size(),
 		ILLEGAL_SHELF.size()], {"legal": locks.get("legal"), "illegal": locks.get("illegal")})
 

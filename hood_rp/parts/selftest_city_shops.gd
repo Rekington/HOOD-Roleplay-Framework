@@ -2,7 +2,8 @@ extends Node
 ## Tester checks for the city's shops (F4; server modules/stock_rooms.gd, hardware_store.gd, more_shops.gd, this client's
 ## parts/city_shops.gd and shop_rows.gd), run by parts/selftest.gd. MIT, by Rekington.
 ##
-## Inert for players: it listens only when the game was started with --hood-rp-selftest. Nothing is bought.
+## Inert for players: it listens only when the game was started with --hood-rp-selftest. One thing is bought, with the
+## tester's own cash, at the hardware store's counter (cityshops_restart_buy).
 ##
 ## Checks:
 ##   cityshops_engine    stock_rooms_selftest: the server's rules all pass.
@@ -10,9 +11,17 @@ extends Node
 ##   cityshops_shelves   the hardware store's shelves here show the server's plan, every thing on one shelf only.
 ##   cityshops_window    the hardware store's window on a scratch shopkeeper: its tabs hold every thing it sells, once each,
 ##                       and a stock room's numbers are what the window sells at most.
+##   cityshops_restart_buy  stock_rooms_walk: a start fills the hardware store, every line it carries (ours too) is in the back
+##                       and at the counter; then this player walks to its shopkeeper and buys the cheapest of ours there,
+##                       through the game's own checkout (Npc.request_checkout, as the window does), and has it in the bag.
+##   cityshops_low_order    stock_rooms_walk: a line sold out calls the supplier: a run waits on a courier's board.
+##   cityshops_order_alone  stock_rooms_walk: nobody takes it: it comes off the board, the pay goes back, the van fills the line.
 
-const CHECKS := ["cityshops_engine", "cityshops_list", "cityshops_shelves", "cityshops_window"]
-const ENGINE_CHECKS := ["stock_room_rules", "stock_room_couriers", "stock_rooms", "more_shops", "hardware_store"]
+const CHECKS := ["cityshops_engine", "cityshops_list", "cityshops_shelves", "cityshops_window", "cityshops_restart_buy",
+	"cityshops_low_order", "cityshops_order_alone"]
+const ENGINE_CHECKS := ["stock_room_rules", "stock_room_couriers", "stock_rooms", "stock_orders", "more_shops", "hardware_store"]
+const BUY_WAIT := 6.0
+const SYNC := 1.5          # seconds for the server to see where we stand
 const SELFTEST_ARG := "--hood-rp-selftest="
 const WAIT := 8.0
 
@@ -20,6 +29,7 @@ var net: Node
 var Rows: GDScript
 var _on := false
 var _engine: Array = []
+var _walk: Dictionary = {}
 
 
 func setup(_hood, net_in: Node) -> void:
@@ -31,6 +41,9 @@ func setup(_hood, net_in: Node) -> void:
 		net.on("stock_rooms_selftest_result", func(d: Variant) -> void:
 			if d is Dictionary:
 				_engine.append(d))
+		net.on("stock_rooms_walk_result", func(d: Variant) -> void:
+			if d is Dictionary:
+				_walk = d)
 
 
 func has_check(check: String) -> bool:
@@ -47,6 +60,12 @@ func run_check(check: String) -> Dictionary:
 			return _check_shelves()
 		"cityshops_window":
 			return _check_window()
+		"cityshops_restart_buy":
+			return await _check_restart_buy()
+		"cityshops_low_order":
+			return await _walk_step("low")
+		"cityshops_order_alone":
+			return await _walk_step("alone")
 	return _done(["no such check"], "")
 
 
@@ -106,6 +125,8 @@ func _check_shelves() -> Dictionary:
 			if seen.has(item):
 				bad.append("%s stands on two shelves" % item)
 			seen[item] = true
+	for item: Variant in Rows.lost_spots(get_tree()):
+		bad.append("%s can not be taken off its shelf" % item)
 	if seen.is_empty():
 		bad.append("no shelf of the hardware store is here")
 	return _done(bad, "%d things, each on one shelf" % seen.size())
@@ -140,6 +161,72 @@ func _check_window() -> Dictionary:
 		window.set(&"_vendor", before)
 		one.free()
 	return _done(bad, "%d things on %d tabs" % [stock.size(), Rows.tabs(stock).size()])
+
+
+## The server's walk, asked once for the three checks.
+func _walked() -> Dictionary:
+	if not _walk.is_empty():
+		return _walk
+	if not net.request("stock_rooms_walk", {}):
+		return {}
+	var waited := 0.0
+	while _walk.is_empty() and waited < WAIT:
+		await get_tree().create_timer(0.2, true, false, true).timeout
+		waited += 0.2
+	return _walk
+
+
+func _walk_step(step: String) -> Dictionary:
+	var walk: Dictionary = await _walked()
+	if walk.is_empty():
+		return _done(["no stock_rooms_walk answer within %.0f s" % WAIT], "")
+	if String(walk.get("shop", "")) == "":
+		return _done([String(walk.get("why", "no shop"))], "")
+	var r: Dictionary = (walk.get("steps", {}) as Dictionary).get(step, {})
+	if r.is_empty():
+		return _done(["the server did not walk %s" % step], "")
+	return _done([] if bool(r["ok"]) else [String(r["detail"])], String(r["detail"]))
+
+
+func _check_restart_buy() -> Dictionary:
+	var first: Dictionary = await _walk_step("restart")
+	if String(first["status"]) != "pass":
+		return first
+	var shop := StringName(String(_walk["shop"]))
+	var me := UIManager.local_player as Player
+	var keeper := Stores.shop_vendor(shop)
+	if me == null or me.inventory == null or keeper == null:
+		return _done(["no player, bag or shopkeeper of %s here" % shop], "")
+	# The cheapest of ours the counter sells now, that this player can pay.
+	var cash := GameState.cash_count(me)
+	var item := ""
+	var price := 0
+	for raw: Variant in _walk.get("buy", []):
+		var data := ItemDB.get_item(StringName(String(raw)))
+		if data == null:
+			continue
+		var p := keeper.price_of(data)
+		if item == "" or p < price:
+			item = String(raw)
+			price = p
+	if item == "":
+		return _done(["%s sells none of ours at the counter" % shop], "")
+	if price > cash:
+		return {"status": "skip", "data": {}, "detail": "%s costs $%d, this tester has $%d: %s" % [item, price, cash, first["detail"]]}
+	var had := me.inventory.count_of(StringName(item))
+	var from := me.global_position
+	me.global_position = keeper.global_position + keeper.global_basis.z * 1.5
+	await get_tree().create_timer(SYNC, true, false, true).timeout
+	keeper.request_checkout({StringName(item): 1})
+	var waited := 0.0
+	while me.inventory.count_of(StringName(item)) <= had and waited < BUY_WAIT:
+		await get_tree().create_timer(0.2, true, false, true).timeout
+		waited += 0.2
+	var got := me.inventory.count_of(StringName(item)) - had
+	me.global_position = from
+	if got != 1:
+		return _done(["bought %s for $%d at %s and the bag has %d more" % [item, price, shop, got]], "")
+	return _done([], "%s; bought 1 %s for $%d at the counter" % [first["detail"], item, price])
 
 
 func _done(bad: Array, detail: String) -> Dictionary:

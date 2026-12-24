@@ -20,7 +20,9 @@ extends Node
 ##     line_for). Only for who may plug there. A miner's line says less to somebody KASTEL doesn't know
 ##   - a Managed Rack Switch in a rack (server switch `rack_vlans`): with the Networking and Diagnostic Tools in hand, left click on a rack
 ##     fits one, then finishes the managed rack; right click takes it out again, or stops the bar (rack_offer)
-##   - E on the Line socket: views/net_hub.gd. E on a Home Hub, Switch or Router is the item's own (the server answers)
+##   - at a box only the hand works (Rekington, 2026-12-22): E on a Home Hub, Switch or Router holds its reset button, E on a
+##     Desk Printer puts in the Paper or Ink in the hand or takes out what is in it (the server answers both), E on a used
+##     internet slot pulls its cable. No page opens: what a box does and its settings are on a computer (Network Map, Printers)
 ##
 ## What a device is, its ports and where they are come from net_item.gd, the same file the server uses. Without it, off, or
 ## on a server that isn't ours: no spot, no plate, no cable, no line in a prompt.
@@ -33,12 +35,11 @@ extends Node
 ## Player (camera, held_item_id, carry), UIManager.local_player, gameplay_has_focus, is_chat_composing, Sfx.
 
 const META := &"hood_rp_net_world"
-const VIEW_META := &"hood_rp_net_hub"
 const SCREEN_META := &"hood_rp_computer_screen"
 const FEATURE := "home_network"
 const BONUS := "net_bonus"
 const CHANNEL := "net_world"
-const BOXES := ["hub", "switch", "router", "printer"]   # they have a page and more than one port
+const BOXES := ["hub", "switch", "router", "printer"]   # E on the box itself means a hand at it (box_words)
 const LINED := ["hub", "router"]             # port 0 is the Line port
 const OFFICE_PORT := 4                       # of a Router in a shop (server data/shop_net.gd)
 const USE := &"use_item"
@@ -48,6 +49,8 @@ const MINER := "hood_rp_miner_"
 const TOOLS := "hood_rp_tools_net"           # pc_catalog.gd TOOLS_NET
 const RACK_OPS := ["rack_in", "rack_done", "rack_out"]
 const PROP := "pp_"                          # nid "p:57" is the node pp_57
+const PAPER := "hood_rp_paper"               # net_item.gd: what E at a printer puts in from the hand
+const INK := "hood_rp_ink"
 
 const LOOK_EVERY := 0.2
 const PORT_METRES := 6.0
@@ -182,7 +185,7 @@ func is_on() -> bool:
 	return Item != null and net != null and net.active and net.feature_on(FEATURE)
 
 
-## The server's row of a place, {} without one (views/net_hub.gd).
+## The server's row of a place, {} without one.
 func place(pid: String) -> Dictionary:
 	return _places.get(pid, {})
 
@@ -241,7 +244,7 @@ func _look() -> void:
 	_sync_tills()
 	_sync_cables()
 	_sync_spots()
-	if _watching != "" and Time.get_ticks_msec() - _wanted_ms > VIEW_KEEP_MS and not _page_open():
+	if _watching != "" and Time.get_ticks_msec() - _wanted_ms > VIEW_KEEP_MS:
 		_watching = ""
 		ask({"op": "close"})
 
@@ -385,6 +388,7 @@ func _meet(id: int) -> void:
 	var area := node.get_node_or_null(^"Interactable") as Interactable
 	if BOXES.has(kind) and area != null and not area.prompt_provider.is_valid():
 		area.prompt_provider = _box_prompt.bind(nid)
+		area.info_provider = func(_player: Node) -> bool: return kind != "printer" and not _mine(nid)   # no key where E does nothing
 
 
 ## The network socket of a rack or a computer: a small plate with a black hole, where the cable goes in.
@@ -1286,7 +1290,7 @@ func _dress(spot: Spot, cable: bool) -> void:
 
 
 func _can_press(spot: Spot) -> bool:
-	return is_instance_valid(spot) and _mine(spot.nid)
+	return is_instance_valid(spot) and _mine(spot.nid) and (spot.what != "line" or _used.has(_end_key(spot.nid, 0)))
 
 
 ## What an E spot says. Our words only; the keycaps are the game's.
@@ -1296,31 +1300,39 @@ func prompt_for(_player: Node, spot: Spot) -> String:
 	var label := "Internet slot" if spot.what == "line" else port_name(spot.nid, spot.port)
 	if not _mine(spot.nid):
 		return label if spot.what == "line" else "%s: not your network" % label
-	if spot.what != "line":
-		return "Unplug: %s" % label
-	return "Internet slot: open" if bool(_line(place_of(spot.nid)).get("on", false)) else "Internet slot: activate"
+	if spot.what == "line" and not _used.has(_end_key(spot.nid, 0)):
+		return label   # nothing in it to pull; a cable goes in with the cable in hand, broadband is bought on a computer
+	return "Unplug: %s" % label
 
 
-## The look prompt of a Home Hub, Switch or Router itself: the same words for everybody.
+## The look prompt of a Home Hub, Switch, Router or Desk Printer itself.
 func _box_prompt(_player: Node, nid: String) -> String:
-	var label := label_of(_kind(nid))
-	if not is_on() or place_of(nid) == "":
+	var me := _me()
+	return box_words(_kind(nid), is_on() and place_of(nid) != "", _mine(nid), _cables_in(nid), is_dark(nid), String(me.held_item_id) if me != null else "")
+
+
+## What E on the box itself does, in its prompt: only what a hand does there (Rekington, 2026-12-22). The holder of a Home Hub,
+## Switch or Router holds its reset button; anybody at a Desk Printer puts in what is in the hand or takes out what is in it.
+## Anybody else reads the front of a box. No port list, name, wireless or DHCP: those are on a computer, Network Map.
+func box_words(kind: String, placed: bool, mine: bool, cables: int, dark: bool, held: String) -> String:
+	var label := label_of(kind)
+	if not placed:
 		return label
-	var cables := _cables_in(nid)
-	var words := "%s, %s in" % [label, "1 cable" if cables == 1 else "%d cables" % cables]
-	return words + ("\nNo power: run a wire from a splitter to its back" if is_dark(nid) else "")
+	var said := ""
+	if kind == "printer":
+		said = "%s: %s" % [label, "put paper in" if held == PAPER else ("change the ink" if held == INK else "take out the sheets")]
+	elif mine:
+		said = "%s: hold the reset button" % label
+	else:
+		said = "%s, %s in" % [label, "1 cable" if cables == 1 else "%d cables" % cables]
+	return said + ("\nNo power: run a wire from a splitter to its back" if dark else "")
 
 
-## E went through on one of our spots.
+## E went through on one of our spots: the cable of that port, or of the internet slot, comes out.
 func _press(spot: Spot) -> void:
 	if not is_on() or not _can_press(spot):
 		return
-	if spot.what == "line":
-		var page: Object = Engine.get_meta(VIEW_META) if Engine.has_meta(VIEW_META) else null
-		if page != null and is_instance_valid(page):
-			page.call(&"open_line", place_of(spot.nid))
-	else:
-		ask({"op": "unplug", "a": spot.nid, "ap": spot.port})
+	ask({"op": "unplug", "a": spot.nid, "ap": spot.port})
 	_left = 0.0
 
 
@@ -1408,22 +1420,17 @@ static func rack_line(wired: bool, linked: bool, bonus: bool, miner: bool, membe
 	return "Not linked: needs a cable to a Switch" + ("" if quiet else (" to mine more" if miner else " to print more"))
 
 
-## The linked state is only in net_view: asked for once per change of the place, never while the page is open.
+## The linked state is only in net_view: asked for once per change of the place.
 func _ask_view(pid: String) -> void:
 	var now := Time.get_ticks_msec()
 	_wanted_ms = now
-	if _page_open() or now - _view_ms < VIEW_GAP_MS:
+	if now - _view_ms < VIEW_GAP_MS:
 		return
 	if _views.has(pid) and int(_views[pid]["rev"]) == int(place(pid).get("rev", -1)):
 		return
 	_view_ms = now
 	_watching = pid
 	ask({"op": "view", "pid": pid})
-
-
-func _page_open() -> bool:
-	var page: Object = Engine.get_meta(VIEW_META) if Engine.has_meta(VIEW_META) else null
-	return page != null and is_instance_valid(page) and bool(page.call(&"is_open"))
 
 
 # ------------------------------------------------------------------ for the tester

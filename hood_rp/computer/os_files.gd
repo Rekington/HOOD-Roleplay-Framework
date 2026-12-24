@@ -6,7 +6,9 @@ extends RefCounted
 ## A node is {name, kind: "folder" "note" "picture" or "shortcut", in: the id of its folder, text, opens, day, time}. What is
 ## deleted lies in "bin" and knows where it was (`from`). Places that are always there: computer, c, d, desktop, bin; a
 ## program on C: is "p:<program>", a paper the city sent "r:<its id>": the server keeps those and only lists them here. What
-## others keep on the network is "w:<place>/<name>", in "net" (os_network.gd). Everything that changes something gives "" or
+## A "photo" is a picture of a photo camera: its text is the photo's id, the server has the picture and the list of them
+## (state cam.files, modules/photo_cameras.gd); set_photos makes a file for each and photo_drop tells of one deleted for good.
+## What others keep on the network is "w:<place>/<name>", in "net" (os_network.gd). Everything that changes something gives "" or
 ## why not.
 
 signal changed
@@ -24,7 +26,7 @@ const FIXED := {"computer": ["My Computer", "", "my_computer"], "c": ["HOOD (C:)
 	"d": ["My Documents (D:)", "computer", "my_documents"], "desktop": ["Desktop", "d", "folder"], "received": ["Received", "d", "folder"],
 	"receipts": ["Receipts", "received", "folder"], "statements": ["Statements", "received", "folder"], "contracts": ["Contracts", "received", "folder"],
 	"net": ["Network (N:)", "computer", "network"], "bin": ["Recycle Bin", "computer", "recycle_empty"]}
-const KINDS := {"folder": "Folder", "note": "Note", "shortcut": "Shortcut", "program": "Program", "picture": "Picture", "receipt": "Receipt",
+const KINDS := {"folder": "Folder", "note": "Note", "shortcut": "Shortcut", "program": "Program", "picture": "Picture", "photo": "Photo", "receipt": "Receipt",
 	"statement": "Statement", "contract": "Contract", "letter": "Letter"}
 const PAPERS := {"receipt": "receipts", "statement": "statements", "contract": "contracts"}   # any other lies in Received itself
 const SEALED := ["computer", "c", "bin", "net", "received", "receipts", "statements", "contracts"]   # nothing is put here or taken away
@@ -35,15 +37,20 @@ const PICTURE_SIZE := Vector2i(400, 317)
 var nodes := {}
 var papers := {}               # "r:<id>" -> {name, kind, day, time}, from the server
 var _pictures := {}            # id -> Image
+var photos := {}               # photo id -> {at, place}, from the server
+var photos_known := false      # the server told them
+var _dropping := {}            # photo id -> true until the server was told, false until it answers
 var clip := {}                 # {ids, cut}: files that were cut or copied
 var network                    # os_network.gd
 var _next := 1
 var _path := ""
+var _desk: GDScript            # os_desktop.gd, for its name rule only: photos become files before there is a desktop
 var _os
 
 
 func setup(os) -> void:
 	_os = os
+	_desk = load((get_script() as Script).resource_path.get_base_dir().path_join("os_desktop.gd"))
 	network = (load((get_script() as Script).resource_path.get_base_dir().path_join("os_network.gd")) as GDScript).new(os, self)
 
 
@@ -57,6 +64,9 @@ func open(dir: String) -> void:
 	nodes = {}
 	papers = {}
 	_pictures = {}
+	photos = {}
+	photos_known = false
+	_dropping = {}
 	clip = {}
 	network.forget()
 	_next = 1
@@ -92,7 +102,7 @@ static func checked(saved: Variant) -> Dictionary:
 	for id: Variant in saved:
 		var row: Variant = saved[id]
 		if not str(id).begins_with("n") or not row is Dictionary or not row.get("name") is String or not row.get("in") is String \
-				or not ["folder", "note", "shortcut", "picture"].has(row.get("kind")):
+				or not ["folder", "note", "shortcut", "picture", "photo"].has(row.get("kind")):
 			continue
 		out[str(id)] = {"name": String(row["name"]).left(24), "kind": row["kind"], "in": row["in"], "day": int(str(row.get("day", 0))),
 			"time": str(row.get("time", "")).left(8), "text": str(row.get("text", "")).left(TEXT_MAX), "opens": str(row.get("opens", "")),
@@ -139,7 +149,7 @@ func get_node(id: String) -> Dictionary:
 	if not nodes.has(id):
 		return {}
 	var out: Dictionary = (nodes[id] as Dictionary).duplicate()
-	out["icon"] = out["kind"]
+	out["icon"] = out["kind"] if out["kind"] != "photo" else "picture"
 	if out["kind"] == "shortcut":
 		out["icon"] = (String(_os.registry.row(out["opens"])["icon"]) if _os.registry.has(out["opens"]) else "program_file") + "+arrow"
 	return out
@@ -197,6 +207,8 @@ func megabytes(id: String) -> int:
 		return 1
 	if nodes.has(id) and nodes[id]["kind"] == "picture":
 		return PICTURE_MB
+	if nodes.has(id) and nodes[id]["kind"] == "photo":
+		return 1
 	return maxi(ceili(String(nodes[id]["text"]).length() / 1000.0), 1) if nodes.has(id) and nodes[id]["kind"] == "note" else 0
 
 
@@ -269,7 +281,7 @@ func _many(kind_is_folder: bool) -> int:
 func make(kind: String, name_of: String, folder: String, more: Dictionary = {}) -> Array:
 	var why := _room_why(folder, 1 if kind == "folder" else 0)
 	if why == "":
-		why = _os.desktop.name_why(name_of, _names(folder, ""))
+		why = _desk.name_why(name_of, _names(folder, ""))
 	if why == "" and _many(kind == "folder") >= (FOLDERS_MAX if kind == "folder" else FILES_MAX):
 		why = "There are too many %s. Delete some and empty the Recycle Bin." % ("folders" if kind == "folder" else "files")
 	if why == "" and kind == "note" and used() + maxi(ceili(String(more.get("text", "")).length() / 1000.0), 1) > disk_mb():
@@ -298,6 +310,48 @@ func make_picture(name_of: String, folder: String, image: Image) -> Array:
 			DirAccess.make_dir_recursive_absolute(_picture_path("").get_base_dir())
 			image.save_png(_picture_path(made[0]))
 	return made
+
+
+## The photos the server has for whoever sits here, [{id, at, place}]: one without a file gets one in My Documents. Files of a
+## photo that is gone stay, empty (photo_there), until they are deleted.
+func set_photos(rows: Array) -> void:
+	var before := photos
+	photos = {}
+	for row: Variant in rows:
+		if row is Dictionary and row.get("id") is String:
+			photos[String(row["id"])] = {"at": str(row.get("at", "")), "place": str(row.get("place", ""))}
+	photos_known = true
+	var have := {}
+	for row: Dictionary in nodes.values():
+		if row["kind"] == "photo":
+			have[row["text"]] = true
+	for id: String in photos:
+		if not have.has(id) and not _dropping.has(id):
+			make("photo", free_name("Photo " + (String(photos[id]["place"]) if String(photos[id]["place"]) != "" else String(photos[id]["at"])), "d"), "d", {"text": id})
+	for id: String in _dropping.keys():
+		if not photos.has(id):
+			_dropping.erase(id)
+	if photos != before:
+		changed.emit()
+
+
+func photo_there(id: String) -> bool:
+	return nodes.has(id) and nodes[id]["kind"] == "photo" and photos.has(nodes[id]["text"])
+
+
+## Every photo file that is there and not in the bin, by name: [file ids].
+func photo_files() -> Array:
+	var out: Array = nodes.keys().filter(func(id: String) -> bool: return photo_there(id) and not inside(id, "bin"))
+	out.sort_custom(func(a: String, b: String) -> bool: return String(nodes[a]["name"]).naturalnocasecmp_to(nodes[b]["name"]) < 0)
+	return out
+
+
+## The name the player gave this photo, "" when no file of it is here.
+func photo_name(photo: String) -> String:
+	for id: String in nodes:
+		if nodes[id]["kind"] == "photo" and nodes[id]["text"] == photo and not inside(id, "bin"):
+			return nodes[id]["name"]
+	return ""
 
 
 func _picture_path(id: String) -> String:
@@ -338,7 +392,7 @@ func write(id: String, text: String) -> String:
 func rename(id: String, name_of: String) -> String:
 	if not nodes.has(id) or inside(id, "bin"):
 		return "This item cannot be renamed."
-	var why: String = _os.desktop.name_why(name_of, _names(nodes[id]["in"], id))
+	var why: String = _desk.name_why(name_of, _names(nodes[id]["in"], id))
 	if why == "":
 		nodes[id]["name"] = name_of
 		_keep()
@@ -436,7 +490,21 @@ func _wipe(id: String) -> void:
 		_pictures.erase(id)
 		if _path != "" and FileAccess.file_exists(_picture_path(id)):
 			DirAccess.remove_absolute(_picture_path(id))
+	var photo := String(nodes[id]["text"]) if nodes[id]["kind"] == "photo" else ""
 	nodes.erase(id)
+	if photo != "" and not nodes.values().any(func(row: Dictionary) -> bool: return row["kind"] == "photo" and row["text"] == photo):
+		_dropping[photo] = true
+		_tell_dropped.call_deferred()
+
+
+## The last file of these is gone for good: the server may let go of them. All at once, an emptied bin is one ask.
+func _tell_dropped() -> void:
+	var ids: Array = _dropping.keys().filter(func(id: String) -> bool: return _dropping[id])
+	if ids.is_empty():
+		return
+	for id: String in ids:
+		_dropping[id] = false
+	_os.ask("photo_drop", {"ids": ids})
 
 
 ## Puts what was cut or copied into a folder.

@@ -1,15 +1,27 @@
-HOOD RP client, private test build (version 0.2.110)
+MIT License
 
-Copyright (c) 2026 Rekington. All rights reserved.
+Copyright (c) 2026 Rekington
 
-This copy is given to invited testers only, for testing on the HOOD RP test server. You may install and run it for
-that purpose. You may not share, publish, upload, sell or pass on this repo, the hood_rp folder or any part of it,
-and you may not use it to make other mods, until it is released to the public.
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-When Rekington releases HOOD RP to the public, the released version becomes open source under the MIT licence. Until
-then this notice applies to this copy, whatever any file header in it says.
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-HOOD is made by AOZ. The HOOD Mod Loader is by JuCyCaaT. Neither is part of this copy or covered by this notice.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
-The fonts in hood_rp/assets/fonts (Pixelify Sans, IBM Plex Mono, VT323) are by their own authors, under the SIL Open
-Font License in the text files beside them. This notice does not cover them.
+---------------------------------------------------------------------------
+Not covered by this license:
+- HOOD, its code, art and names: (c) AOZ. This project contains none of the
+  game's files.
+- HOOD Mod Loader: (c) JuCyCaaT, MIT, distributed separately.

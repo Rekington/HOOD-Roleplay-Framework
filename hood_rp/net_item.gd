@@ -64,7 +64,7 @@ const PARTS := {
 		"max_stack": 20, "sell_value": 1, "buy_price": 4, "icon_shape": 5, "tint": Color(0.3, 0.36, 0.45)},
 	"hood_rp_tack": {"display_name": "Wall Tack", "description": "Holds a wire or a Network Cable on a wall or a ceiling. Left click the wall while you run it.",
 		"max_stack": 50, "sell_value": 0, "buy_price": 1, "icon_shape": 5, "tint": Color(0.85, 0.7, 0.25)},
-	"hood_rp_wifi": {"display_name": "Wireless Card", "description": "An expansion card for a home computer.",
+	"hood_rp_wifi": {"display_name": "Wireless Card", "description": "Goes in a computer. When its cable fails, Wi-Fi takes over by itself.",
 		"max_stack": 4, "sell_value": 75, "buy_price": 150, "icon_shape": 8, "tint": Color(0.25, 0.5, 0.35)},
 	"hood_rp_paper": {"display_name": "Paper", "description": "50 sheets for a Desk Printer.",
 		"max_stack": 5, "sell_value": 3, "buy_price": 12, "icon_shape": 0, "tint": Color(0.93, 0.93, 0.9)},
@@ -105,7 +105,7 @@ const FACTS := {
 	"hood_rp_net_mhub": "For a home: 1 line port, 4 cable ports, set up by hand, 16 W",
 	"hood_rp_net_mrouter": "For a business: 3 front ports, 1 Office port, set up by hand, 32 W",
 	"hood_rp_net_router": "For a business: 3 front ports, 1 Office port, 25 W", "hood_rp_net_cable": "Up to 16 metres", "hood_rp_tack": "One for each turn",
-	"hood_rp_wifi": "For a home computer", "hood_rp_net_printer": "1 cable port, 40 W", "hood_rp_paper": "50 sheets",
+	"hood_rp_wifi": "Any card socket. Joins the Home Hub or the Router", "hood_rp_net_printer": "1 cable port, 40 W", "hood_rp_paper": "50 sheets",
 	"hood_rp_ink": "40 sheets", "hood_rp_sheet": "Double click to read",
 	"hood_rp_net_rackswitch": "Goes in a rack, by hand",
 	"hood_rp_net_rack_small": "2 shelves, address in VLAN 10", "hood_rp_net_rack_medium": "4 shelves, address in VLAN 10",
@@ -385,10 +385,10 @@ static func build_scene(id: String) -> PackedScene:
 	var area := Interactable.new()
 	area.name = "Interactable"
 	area.display_name = String(row["name"])
-	area.verb = "Open"
+	area.verb = "Use"
 	area.max_distance = 2.4
 	area.punch_on_interact = false
-	area.sound_on_interact = &"ui_open"
+	area.sound_on_interact = &""
 	root.add_child(area)
 	area.owner = root
 	_add_shape(root, area, size + Vector3(0.04, 0.06, 0.04), Vector3(0.0, size.y * 0.5, 0.0))

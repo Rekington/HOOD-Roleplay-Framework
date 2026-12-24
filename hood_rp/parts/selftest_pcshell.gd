@@ -28,6 +28,9 @@ extends Node
 
 ##   pcshell_logon     the first time at a computer, a stranger's Log On box, what a user and a Guest may open, Users, Shared.
 ##   pcshell_owner     the owner at the Log On box, a forgotten password from end to end, Log Off and Restart.
+##   pcshell_ownername main's real computer with the server (hood_rp_server/modules/machines.gd, pclogon_selftest): a turned KASTEL
+##                     terminal whose owner is "user", a name nobody chose. The owner sits down and gets the setup, chooses name and
+##                     password, logs off, logs on with their own typed name; then Forgot Password, keeps or changes the name, logs on.
 ##   pcshell_recent    a deleted program or file leaves the recent ones for good, also out of what was saved before.
 ##   pcshell_crew      the Network Setup Wizard from end to end, and the gang's programs.
 ##   pcshell_web       HOOD.Net Online from the screen name to the welcome screen, and HOOD Browser: every kind of block,
@@ -40,6 +43,8 @@ extends Node
 ##                     now; it opens by itself once, normal and large.
 ##   pcshell_targets   the Network Map's list by kind and the target (computer/netmap_view.gd, netmap_target.gd): rename, ping, trays
 ##                     that are only read, a coin, a machine's name, its VLAN; nothing of it when the server sends nothing.
+##   pcshell_netbox    what a box told and set at the box, now on the Network Map: every port with what is in it, the devices
+##                     online, the Home Hub's wireless switched with a box first, What is a VLAN; only for the holder.
 ##   pcshell_links     Place Links (computer/place_links.gd): a code, the bar, each state with its own buttons, the price is asked first.
 ##   pcshell_ownpages  every ready made look of an own page can be read and fits, and the forms that write one (computer/web_blocks.gd).
 ##   pcshell_print     the Print box from four programs, never for a hidden page, and the Printer Manager.
@@ -47,16 +52,18 @@ extends Node
 ##                     at the left, breadcrumb, big figures, UP and DOWN, a page without a look as before (computer/site_looks.gd).
 ##   pcshell_herald    herald_online (row 16): the Herald's site in its look, guest and subscriber pages as the server sends them
 ##                     (hood_rp_server/modules/herald_online.gd): sections at the left, the boxes in the rail at the right, the lead's
-##                     head in its banner size with its deck, the Small Ads as printed, all on the page at 100 and 150 percent.
+##                     head in its banner size with its deck, the Small Ads as printed, all on the page at 100 and 150 percent; a
+##                     story named by its headline, the nameplate in the server's words; an advert written, shown and then paid.
 
 const CHECKS := ["pcshell_sums", "pcshell_start", "pcshell_desktop", "pcshell_windows", "pcshell_menus", "pcshell_boxes",
 	"pcshell_asks", "pcshell_programs", "pcshell_own", "pcshell_files", "pcshell_tools", "pcshell_store", "pcshell_logon", "pcshell_crew", "pcshell_web", "pcshell_hidden", "pcshell_mail", "pcshell_print", "pcshell_remote", "pcshell_hardware", "pcshell_network", "pcshell_servers",
 	"pcshell_owner", "pcshell_recent", "pcshell_power", "pcshell_devices",
-	"pcshell_netbasic", "pcshell_targets",
+	"pcshell_netbasic", "pcshell_targets", "pcshell_netbox",
 	"pcshell_firewall",
 	"pcshell_links", "pcshell_ownpages",
 	"pcshell_sitelooks",
-	"pcshell_herald"]
+	"pcshell_herald",
+	"pcshell_ownername"]
 const SELFTEST_ARG := "--hood-rp-selftest="
 const PART_META := &"hood_rp_computer_screen"
 
@@ -64,6 +71,7 @@ var hood
 var net: Node
 var _on := false
 var _Other: GDScript
+var _walk_heard: Array = []     # pclogon_selftest_result, for pcshell_ownername
 
 
 func setup(api, net_in: Node) -> void:
@@ -72,6 +80,10 @@ func setup(api, net_in: Node) -> void:
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with(SELFTEST_ARG):
 			_on = true
+	if _on:
+		net.on("pclogon_selftest_result", func(d: Variant) -> void:
+			if d is Dictionary:
+				_walk_heard.append((d as Dictionary).duplicate(true)))
 
 
 func has_check(check: String) -> bool:
@@ -99,6 +111,8 @@ func run_check(check: String) -> Dictionary:
 		if os.live:
 			os.stop()
 	os.instant = false
+	if bad.begins_with("skip: "):
+		return _result("skip", bad.trim_prefix("skip: "))
 	return _result("pass" if bad == "" else "fail", "as it should be" if bad == "" else bad)
 
 
@@ -1583,6 +1597,138 @@ func _stranger(os: Object, asks: Array) -> String:
 	return "" if open == ["calculator", "help", "pc_users", "shared", "word"] else "a Guest may open %s" % str(open)
 
 
+# computer/os_gate.gd, os_boot.gd with the server's hood_rp_server/modules/machines.gd (pclogon_selftest)
+## Main's real computer: a turned KASTEL Crypto Terminal whose owner is "user", a name the player never chose nor knows. Every
+## box here is pressed as a player presses it; each ask goes to the server's walk, and each answer and state comes back from it.
+func _ownername(os: Object) -> String:
+	var asks: Array = []
+	var ear := func(op: String, data: Dictionary) -> void: asks.append([op, data])
+	os.asked.connect(ear)
+	var bad: String = await _walk_owner(os, asks)
+	os.asked.disconnect(ear)
+	await _walk_to("end", {})
+	return bad
+
+
+func _walk_owner(os: Object, asks: Array) -> String:
+	var got: Dictionary = await _walk_to("seat", {})
+	if got.is_empty():
+		return "the server does not answer pclogon_selftest"
+	if not bool(got.get("on", false)):
+		return "skip: pc_logon is off on the server"
+	var state: Dictionary = got["state"]
+	os.start("hearth", state)
+	await _frames(2)
+	var gate: Control = os.boot._gate
+	if not os.booting() or gate == null or gate._wizard == null or _find(gate, "Pass") != null or os.open_program("calculator") != "":
+		return "the owner of a computer with a name they never chose gets no setup: %s" % str(state.get("access"))
+	var w: Control = gate._wizard
+	for page: int in 3:
+		await _frames(2)
+		if _fits(os) != "":
+			return "page %d of choosing a name: %s" % [page, _fits(os)]
+		if _find(w, "Field_user") != null and (_find(w, "Field_user") as LineEdit).text != "":
+			return "the user name box starts with %s" % (_find(w, "Field_user") as LineEdit).text
+		for row: Array in [["name", "Den"], ["user", "Rek"], ["pass", "blue42"], ["again", "blue42"], ["hint", "a colour"]]:
+			var f := _find(w, "Field_" + String(row[0])) as LineEdit
+			if f != null:
+				f.text = row[1]
+		asks.clear()
+		w.next_button().pressed.emit()
+	if asks.size() != 1 or asks[0][0] != "setup" or asks[0][1]["user"] != "Rek":
+		return "choosing a name sends %s" % str(asks.map(func(a: Array) -> String: return a[0]))
+	got = await _walk_to("ask", {"op": "setup", "data": asks[0][1]})
+	if got.get("who") != "owner" or got.get("user") != "Rek" or not bool((got.get("out", {}) as Dictionary).get("ok", false)):
+		return "the server takes the setup as %s" % str(got.get("out"))
+	os.set_state(_Other.sample().merged({"access": got["state"]["access"]}, true))
+	await _frames(2)
+	if os.booting() or os.open_program("calculator") == "":
+		return "after choosing a name the desktop does not open"
+	os.close_program()
+	asks.clear()
+	os.call(&"_leave_user")
+	if asks.size() != 1 or asks[0][0] != "logoff":
+		return "Log Off asks %s" % str(asks)
+	got = await _walk_to("ask", {"op": "logoff", "data": {}})
+	os.set_state(got["state"])
+	await _frames(2)
+	gate = os.boot._gate
+	if not os.at_log_on() or gate == null or _find(gate, "Pass") == null or gate._wizard != null:
+		return "after Log Off there is no Log On box: %s" % str(got["state"].get("access"))
+	var bad: String = await _type_logon(os, gate, asks, "rek", "blue42")
+	if bad != "":
+		return "with the name they chose: " + bad
+	asks.clear()
+	os.call(&"_leave_user")
+	got = await _walk_to("ask", {"op": "logoff", "data": {}})
+	os.set_state(got["state"])
+	await _frames(2)
+	gate = os.boot._gate
+	if gate == null or _find(gate, "Forgot") == null:
+		return "the owner's Log On box has no Forgot Password"
+	asks.clear()
+	(_find(gate, "Forgot") as Button).pressed.emit()
+	await _frames(2)
+	gate._wizard.next_button().pressed.emit()
+	if asks.size() != 1 or asks[0][0] != "recover":
+		return "Forgot Password asks %s" % str(asks)
+	got = await _walk_to("ask", {"op": "recover", "data": {}})
+	var heard: Array = got.get("heard", [])
+	if heard.size() != 2 or heard[0].get("recover") != "run" or heard[1].get("recover") != "done" or heard[1].get("user") != "Rek":
+		return "the recovery is told %s" % str(heard)
+	for one: Dictionary in heard:
+		os.boot.heard(one)
+		await _frames(2)
+	var name_box := _find(gate, "Field_user") as LineEdit
+	if name_box == null or name_box.text != "Rek" or _fits(os) != "":
+		return "after the recovery the user name is not there to keep: %s" % _fits(os)
+	name_box.text = "Rekk"
+	(_find(gate, "Field_pass") as LineEdit).text = "green42"
+	(_find(gate, "Field_again") as LineEdit).text = "green42"
+	asks.clear()
+	gate._wizard.next_button().pressed.emit()
+	if asks.size() != 1 or asks[0][0] != "recover_set" or asks[0][1].get("user") != "Rekk":
+		return "the end of the recovery sends %s" % str(asks)
+	got = await _walk_to("ask", {"op": "recover_set", "data": asks[0][1]})
+	heard = got.get("heard", [])
+	if heard.size() != 1 or heard[0].get("recover") != "set" or heard[0].get("user") != "Rekk":
+		return "a finished recovery is told %s %s" % [str(heard), str(got.get("out"))]
+	os.boot.heard(heard[0])
+	await _frames(2)
+	if _find(gate, "User") == null or (_find(gate, "User") as LineEdit).text != "Rekk":
+		return "after the recovery the Log On box does not hold the name"
+	return await _type_logon(os, gate, asks, "", "green42")
+
+
+## The Log On box as a player fills it (name "" when it is written in already), OK, the server's answer, the desktop.
+func _type_logon(os: Object, gate: Control, asks: Array, name_of: String, word: String) -> String:
+	if name_of != "":
+		(_find(gate, "User") as LineEdit).text = name_of
+	(_find(gate, "Pass") as LineEdit).text = word
+	asks.clear()
+	(_find(gate, "OK") as Button).pressed.emit()
+	if asks.size() != 1 or asks[0][0] != "logon":
+		return "OK asks %s" % str(asks)
+	var got: Dictionary = await _walk_to("ask", {"op": "logon", "data": asks[0][1]})
+	for one: Dictionary in got.get("heard", []):
+		os.boot.heard(one)
+	if got.get("who") != "owner":
+		return "the server says %s" % str(got.get("heard"))
+	os.set_state(_Other.sample().merged({"access": got["state"]["access"]}, true))
+	await _frames(2)
+	return "" if not os.booting() and os.open_program("calculator") != "" else "the right name and password do not open the desktop"
+
+
+## One step of the server's walk; {} when it does not answer.
+func _walk_to(step: String, more: Dictionary) -> Dictionary:
+	var since := _walk_heard.size()
+	net.request("pclogon_selftest", more.merged({"step": step}, true))
+	var until := Time.get_ticks_msec() + 6000
+	while _walk_heard.size() == since and Time.get_ticks_msec() < until:
+		await get_tree().process_frame
+	return _walk_heard[since] if _walk_heard.size() > since else {}
+
+
 # computer/os_gate.gd, os_boot.gd, os_front.gd
 func _owner(os: Object) -> String:
 	var asks: Array = []
@@ -1652,7 +1798,7 @@ func _at_home(os: Object, asks: Array) -> String:
 		gate._wizard.next_button().pressed.emit()
 		if asks.is_empty() == row[2]:
 			return "the new password %s and %s is %s" % [row[0], row[1], "not sent" if row[2] else "sent"]
-	if asks != [["recover_set", {"pass": "green42", "hint": ""}]]:
+	if asks != [["recover_set", {"user": "boss", "pass": "green42", "hint": ""}]]:
 		return "the new password is sent as %s" % str(asks.map(func(a: Array) -> String: return a[0]))
 	os.boot.heard({"kind": "logon", "ok": true, "text": "The password is changed. Log on with it.", "recover": "set"})
 	await _frames(2)
@@ -2437,6 +2583,22 @@ func _letters(os: Object, asks: Array) -> String:
 	await _frames(2)
 	if page._table.row_count() != 2 or not page._tools["Reply"].disabled:
 		return "the inbox shows %d letters" % page._table.row_count()
+	for row: Dictionary in rows:   # a day of two digits and a short name: only the day has to show whole
+		row["from"] = "tess_o"
+		row["subj"] = "Late shift"
+	var CD: GDScript = load((get_script() as Script).resource_path.get_base_dir().get_base_dir().path_join("city_date.gd"))
+	var dates: Dictionary = CD.settings()
+	CD.use({"on": true, "start": Time.get_unix_time_from_system() - 3600.0, "year": 1989, "month": 12, "day": 24, "marks": [[1, 0]]})
+	_hear(os, {"kind": "mail_list", "rows": rows, "blocked": []})
+	await _frames(2)
+	var cut: String = _Other.cut_cell(page._table)
+	CD.use(dates)
+	if cut != "":
+		return "the inbox cuts off " + cut
+	rows[0]["from"] = "WWWWWWWWWWWWWWWW"
+	rows[0]["subj"] = "W".repeat(40)
+	_hear(os, {"kind": "mail_list", "rows": rows, "blocked": []})
+	await _frames(2)
 	page._table.row_button(1).pressed.emit()
 	if _last(asks, "mail_open").get("id") != 6 or not page._tools["Reply"].disabled or not page._tools["Block"].disabled:
 		return "a letter of a desk can be answered"
@@ -2945,14 +3107,45 @@ func _netbasic_at(os: Object, bare: Dictionary, shop: Dictionary, set_up: Dictio
 	page.net_seen(bare)
 	await _frames(2)
 	bad = _fits(os)
-	if bad != "" or page._step != "basic" or _find(page, "Need_box") == null or _find(page, "Upgrade") == null or page._w.next_button().text != "Close":
+	if bad != "" or page._step != "basic" or _find(page, "Need_box") == null or _find(page, "Upgrade") == null or page._w.next_button().text != "Next":
 		return "what a home needs, on page %s, box %s, upgrade %s, button %s: %s" % [page._step, _find(page, "Need_box"), _find(page, "Upgrade"), page._w.next_button().text, bad]
+	page._w.next_button().pressed.emit()
+	await _frames(2)
+	bad = _fits(os)
+	if bad != "" or page._step != "job" or not page._w.next_button().disabled or _find(page, "Again") == null:
+		return "the first thing that is missing: %s, on %s" % [bad, page._step]
+	var plugged := bare.duplicate(true)
+	plugged["nodes"].append({"nid": "h1", "kind": "hub", "name": "Home Hub", "state": "network"})
+	plugged["nodes"][0]["state"] = "network"
+	plugged["nodes"][0]["air"] = ""
+	plugged["edges"] = [["line:bare", 0, "h1", 0, "wire", []]]
+	page.net_seen(plugged)
+	await _frames(2)
+	if page._w.next_button().disabled:
+		return "a thing that is there does not go on"
+	page._w.next_button().pressed.emit()
+	await _frames(2)
+	bad = _fits(os)
+	if bad != "" or page._w.next_button().text != "Activate" or page._w.next_button().disabled:
+		return "the last step sells no broadband: %s, %s" % [bad, page._w.next_button().text]
+	page._needs()
+	await _frames(2)
+	bad = _fits(os)
+	if bad != "" or _find(page, "Need_wifi") == null:
+		return "the check list with a Wireless Card to buy: %s" % bad
 	page.net_seen(shop)
 	await _frames(2)
 	bad = _fits(os)
 	if bad != "" or _find(page, "Need_till") == null or _find(page, "Need_racks") != null:
 		return "what a shop needs: %s" % bad
 	page.net_seen(NET)
+	await _frames(2)
+	if page._w.next_button().text != "Next":
+		return "racks without a cable are not in the way: %s" % page._w.next_button().text
+	var whole: Dictionary = NET.duplicate(true)
+	for row: Dictionary in whole["nodes"]:
+		row["state"] = "online"
+	page.net_seen(whole)
 	await _frames(2)
 	bad = _fits(os)
 	if bad != "" or page._w.next_button().text != "Finish":
@@ -2990,6 +3183,76 @@ const TARGET := {"kind": "net_target", "nid": "r1", "ok": true, "why": "", "mini
 	"rows": [{"index": 0, "shelf": 1, "kind": "miner", "size": "large", "name": "WWWWWWWWWWWWWWWWWWWWWWWW", "vlan": 20, "address": "192.168.20.11", "tray": 5.0, "cap": 10.0, "coin": "hoodcoin", "pending": "", "status": "run"},
 		{"index": 1, "shelf": 2, "kind": "printer", "size": "small", "name": "", "vlan": 50, "address": "192.168.50.12", "status": "vlan"},
 		{"index": 2, "shelf": 3, "kind": "printer", "size": "small", "name": "", "vlan": 0, "address": "", "tray": 1200.0, "cap": 1200, "status": "full"}]}
+
+
+## A box has no page any more (Rekington, 2026-12-22: "it must be managed from the terminal"). What the Home Hub, a Switch and the
+## internet slot told and set at the box is on the Network Map (computer/netmap_view.gd), on a net_view shaped as the server's
+## view_for() sends it: every port with what is in it, the devices online, the Home Hub's wireless switched from here with a box
+## first, What is a VLAN; nothing of it for a computer that is not the holder's.
+func _netbox(os: Object) -> String:
+	var state: Dictionary = _Other.sample()
+	state["net"] = {"online": true, "text": ""}
+	os.set_state(state)
+	if os.open_program("netmap") == "":
+		return "the Network Map does not open"
+	var page: Control = os.model.win("netmap").page
+	page.net_seen(NET)
+	await _frames(2)
+	page._pick("h1")
+	await _frames(1)
+	var told := String(page._about.text)
+	for want: String in ["Line port: Internet slot", "Port 1: Switch, online", "Port 2: free", "4 of 6 devices online", "Wireless on"]:
+		if not told.contains(want):
+			return "the Home Hub does not tell '%s': %s" % [want, told]
+	if not _wireless_item(page).get("enabled", false):
+		return "the holder can not switch the Home Hub's wireless"
+	page._pick("s1")
+	await _frames(1)
+	told = String(page._about.text)
+	for want: String in ["Port 1: A hub with a rather long name, online", "Port 2: Rack 1, online", "Port 3: Rack 2, no power", "Port 8: free"]:
+		if not told.contains(want):
+			return "the Switch does not tell '%s': %s" % [want, told]
+	if _wireless_item(page).get("enabled", false) or _fits(os) != "":
+		return "a Switch has wireless, or the side does not fit: %s" % _fits(os)
+	page._pick("h1")
+	var asks: Array = []
+	var ear := func(op: String, data: Dictionary) -> void: asks.append([op, data])
+	os.asked.connect(ear)
+	page._wifi()
+	await _frames(2)
+	var bad := _fits(os)
+	if os.box_up() == null or bad != "" or not asks.is_empty():
+		os.asked.disconnect(ear)
+		return "the wireless is not asked about first: %s %s" % [bad, asks]
+	_press(os, KEY_ENTER)
+	os.asked.disconnect(ear)
+	if asks.size() != 1 or asks[0][0] != "net_wifi" or str(asks[0][1].get("nid")) != "h1" or not asks[0][1].get("wifi") is bool or bool(asks[0][1]["wifi"]):
+		return "the wireless asks %s" % [asks]
+	os.asks.forget()
+	page._vlan_help()
+	await _frames(2)
+	bad = _fits(os)
+	if os.box_up() == null or bad != "":
+		return "What is a VLAN does not show: %s" % bad
+	_press(os, KEY_ENTER)
+	await _frames(1)
+	page.net_seen(NET.merged({"mine": false}, true))
+	page._pick("h1")
+	if _wireless_item(page).get("enabled", false):
+		return "somebody else's Home Hub can be switched"
+	os.close_window("netmap", true)
+	os.net_view = {}
+	os.asks.forget()
+	return ""
+
+
+func _wireless_item(page: Control) -> Dictionary:
+	for menu: Dictionary in page.menus():
+		var items: Variant = menu["items"].call() if menu["items"] is Callable else menu["items"]
+		for item: Variant in items:
+			if item is Dictionary and str((item as Dictionary).get("id", "")) == "wireless":
+				return item
+	return {}
 
 
 func _targets(os: Object) -> String:
@@ -3603,7 +3866,8 @@ func _site_pages(os: Object, asks: Array) -> String:
 
 const HERALD_FILES := ["computer/site_looks.gd", "computer/web_blocks.gd", "computer/browser.gd", "hood_rp_server/modules/herald_online.gd"]
 const HERALD_NAV := {"b": "tiles", "rows": [{"text": "Front Page", "go": "herald.bkh"}, {"text": "Police beat", "go": "herald.bkh/section/police"},
-	{"text": "Small Ads", "go": "herald.bkh/smallads"}, {"text": "Archive", "go": "herald.bkh/archive"}, {"text": "Subscribe", "go": "herald.bkh/subscribe"}]}
+	{"text": "Small Ads", "go": "herald.bkh/smallads"}, {"text": "Archive", "go": "herald.bkh/archive"}, {"text": "Place an advert", "go": "herald.bkh/advert"},
+	{"text": "Subscribe", "go": "herald.bkh/subscribe"}]}
 const HERALD_RAIL := {"b": "rail", "rows": [{"b": "head", "text": "Weather"}, {"b": "text", "text": "Wet again.", "dim": false},
 	{"b": "head", "text": "Share prices"}, {"b": "row", "text": "BRRT", "sub": "$4.20 (+1.5%)", "right": "", "go": "", "do": [], "good": 0}]}
 
@@ -3617,9 +3881,95 @@ func _herald(os: Object) -> String:
 		os.large = large
 		if bad == "":
 			bad = await _herald_pages(os, asks)
+		if bad == "":
+			bad = await _herald_advert(os, asks)
 	os.large = false
 	os.asked.disconnect(ear)
 	return bad
+
+
+## The page Place an advert as the server sends it (modules/herald_online.gd _advert_page): the form with what was written, the
+## advert as it prints, the button that pays. And where a story's page says you are, and the nameplate's own words.
+func _herald_advert(os: Object, asks: Array) -> String:
+	os.start("pressroom", _web_state({"on": true, "via": "hub"}))
+	os.open_program("browser")
+	await _frames(3)
+	var page: Control = os.model.win("browser").page
+	await _serve(os, asks, page, BLOCKS)
+	var write: Array = [HERALD_NAV.merged({"here": "Place an advert"}), {"b": "head", "text": "Place an advert"},
+		{"b": "text", "text": "A paid advert costs $100. You see it as it prints before you pay."},
+		{"b": "form", "fields": [{"id": "title", "label": "Title", "value": "Bicycles mended", "most": 40}, {"id": "text", "label": "Text", "value": LONG.left(80), "most": 160, "long": true},
+			{"id": "sign", "label": "Signed", "pick": [["none", "No name"], ["name", "My name"], ["pen", "Pen name"]], "value": "pen"},
+			{"id": "pen", "label": "Pen name, if you sign with one", "value": "Night Owl", "most": 24}],
+			"do": {"text": "Place it, $100", "op": "web_advert", "data": {"step": "see"}}},
+		{"b": "head", "text": "Your adverts at the Herald"}, {"b": "row", "text": "Rooms to let", "sub": "Paid for by Night Owl", "right": "Waits for room", "go": "", "do": [], "good": 0}]
+	var shown: Array = [HERALD_NAV.merged({"here": "Place an advert"}), {"b": "head", "text": "This is how it prints"},
+		{"b": "article", "label": "PAID ADVERT", "head": "Bicycles mended", "by": "Paid for by Night Owl", "big": false, "size": 20, "body": [LONG.left(80)]},
+		{"b": "row", "text": "Nothing is paid yet.", "sub": "Paid from your pocket, or with the wallet you have switched on.", "right": "", "go": "", "good": 0, "do": [
+			{"text": "Pay $100", "op": "web_advert", "data": {"step": "pay"}}, {"text": "Change it", "op": "web_advert", "data": {"step": "change"}}]}]
+	for zoom: float in [1.5, 1.0]:
+		page._drawer.zoom = zoom
+		for blocks: Array in [write, shown]:
+			page.go("herald.bkh/advert")
+			await _serve_look(os, asks, page, blocks, "herald")
+			if _fits(os) != "" or page._scroll.get_child(0).size.x > page._scroll.size.x + 1.0:
+				return "Place an advert at %s: %s, %s wide" % [zoom, _fits(os), page._scroll.get_child(0).size.x]
+	page.go("herald.bkh/advert")
+	await _serve_look(os, asks, page, write, "herald")
+	for field: String in ["F_title", "F_text", "P_sign", "F_pen"]:
+		if _find(page._scroll, field) == null:
+			return "the advert's form has no %s" % field
+	asks.clear()
+	var place := _button_of(page, "Place it, $100")
+	if place == null:
+		return "no button says what an advert costs"
+	place.pressed.emit()
+	var ask := _last(asks, "web_advert")
+	if ask.get("step") != "see" or ask.get("title") != "Bicycles mended" or ask.get("sign") != "pen" or ask.get("pen") != "Night Owl" or str(ask.get("text", "")) == "":
+		return "the advert's form sends %s" % ask
+	os.result(int(ask["rq"]), true, "Nothing is paid yet.")
+	page._process(1.0)
+	if page._want != "herald.bkh/advert":
+		return "after writing, the advert is not shown as it prints"
+	await _serve_look(os, asks, page, shown, "herald")
+	var pay := _button_of(page, "Pay $100")
+	if pay == null or _button_of(page, "Change it") == null or _find(page._scroll, "Form") != null:
+		return "the advert as it prints has no button to pay or to change it"
+	pay.pressed.emit()
+	pay.pressed.emit()
+	var sent := asks.filter(func(one: Array) -> bool: return one[0] == "web_advert" and (one[1] as Dictionary).get("step") == "pay")
+	if sent.size() != 1:
+		return "two presses on Pay sent %d payments" % sent.size()
+	os.result(int(sent[0][1]["rq"]), true, "The editor reads it first.")
+	page._process(1.0)
+	await _serve_look(os, asks, page, write, "herald")
+	# a story says its headline, not its number; the nameplate says what the server said, and its own words without
+	page.go("herald.bkh/story/d41.1")
+	page._asked_at = -10.0
+	await _frames(2)
+	var story := _last(asks, "web")
+	_hear(os, {"kind": "web", "win": story["win"], "addr": story["addr"], "ok": true, "title": "The Brookhatten Herald", "site": "herald",
+		"banner": {"line": "Brookhatten's weekly paper", "foot": "A new one every city week."}, "blocks": [HERALD_NAV.merged({"here": "Save-Rite robbed again"}), {"b": "text", "text": "Police beat", "dim": true}]})
+	os.result(int(story["rq"]), true, "")
+	await _frames(3)
+	var labels: Array = page._scroll.find_children("*", "Label", true, false).map(func(l: Node) -> String: return (l as Label).text)
+	if not labels.has("Save-Rite robbed again") or labels.has("Story") or not labels.has("Brookhatten's weekly paper") or not labels.has("A new one every city week."):
+		return "a story's page says it is %s" % str(labels.slice(0, 12))
+	page.go("herald.bkh/archive")
+	await _serve_look(os, asks, page, [HERALD_NAV], "herald")
+	labels = page._scroll.find_children("*", "Label", true, false).map(func(l: Node) -> String: return (l as Label).text)
+	if labels.has("Brookhatten's weekly paper") or not labels.has("Brookhatten's own paper"):
+		return "the last page's nameplate stays on the next"
+	os.close_window("browser", true)
+	asks.clear()
+	return ""
+
+
+func _button_of(page: Control, words: String) -> Button:
+	for b: Node in page._scroll.find_children("*", "Button", true, false):
+		if (b as Button).text == words:
+			return b as Button
+	return null
 
 
 func _herald_pages(os: Object, asks: Array) -> String:
@@ -3634,7 +3984,7 @@ func _herald_pages(os: Object, asks: Array) -> String:
 		return "the start page did not open before the Herald: %s" % page._addr
 	var lead := {"b": "article", "label": "Front page", "kicker": "", "head": LONG.left(40), "deck": "A short deck under the head", "by": "By the Herald's count",
 		"big": true, "size": 30, "body": ["Robbers took the till."]}
-	var front: Array = [HERALD_NAV, {"b": "text", "text": "Daily No. 214   2026-12-17   Price $2", "dim": true}, {"b": "mast", "text": "EXTRA", "red": true}, lead,
+	var front: Array = [HERALD_NAV, {"b": "text", "text": "No. 214   2026-12-17   Price $2", "dim": true}, {"b": "mast", "text": "EXTRA", "red": true}, lead,
 		{"b": "row", "text": "Read more", "sub": "", "right": "", "go": "herald.bkh/story/d214.1", "do": [], "good": 0}, {"b": "head", "text": "More headlines"},
 		{"b": "row", "text": LONG.left(50), "sub": "Police beat, " + LONG.left(30), "right": "", "go": "herald.bkh/story/d214.2", "do": [], "good": 0},
 		{"b": "note", "text": "The rest of this article is for Herald Online readers."}, HERALD_RAIL]

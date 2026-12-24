@@ -160,8 +160,8 @@ func _check_items() -> Dictionary:
 			return _fail("home_network on: %s, but the hardware store and %s do not follow it" % [on, id])
 	if shelf.has(&"hood_rp_net_router") != (on and net.feature_on("shop_fit") and net.feature_on("businesses")):
 		return _fail("the store sells Routers: %s, with shops to fit out: %s" % [shelf.has(&"hood_rp_net_router"), net.feature_on("shop_fit")])
-	if shelf.has(&"hood_rp_wifi"):
-		return _fail("the store sells a Wireless Card nothing takes yet")
+	if shelf.has(&"hood_rp_wifi") != (on and net.feature_on("wifi_backup") and net.feature_on("net_cards") and net.feature_on("pc_parts")):
+		return _fail("the store sells the Wireless Card: %s, with Wi-Fi switched: %s" % [shelf.has(&"hood_rp_wifi"), net.feature_on("wifi_backup")])
 	return _pass("nine legal items, %s" % ("the four a home uses in the hardware store, with their pictures" if on else "none sold while it is off"))
 
 

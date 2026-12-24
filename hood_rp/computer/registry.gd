@@ -61,7 +61,7 @@ const COST := {"queue": [20, 8], "rigs": [20, 8], "log": [20, 8], "overclock": [
 	"takings": [10, 6], "staff": [10, 6], "contracts": [10, 6], "netmap": [3, 4], "hoodcmd": [0, 2], "filefinder": [0, 6], "word": [0, 4],
 	"calculator": [0, 2], "address_book": [4, 4], "calendar": [4, 4], "document_viewer": [4, 4], "image_viewer": [6, 8],
 	"sysinfo": [0, 4], "taskman": [0, 3], "disktools": [0, 4], "control_panel": [0, 4], "hardware": [0, 4], "pc_case": [0, 4], "shared": [0, 4], "servers": [40, 8], "pc_users": [0, 3], "network_wizard": [0, 3], "network_upgrade": [0, 3], "place_links": [0, 3], "crew_board": [3, 4], "crew_shelf": [3, 4],
-	"crew_roster": [3, 4], "crew_output": [3, 4], "browser": [0, 8], "online": [0, 4], "mail": [0, 4], "printers": [0, 3], "wallet": [20, 8], "help": [0, 2], "this": [0, 2]}
+	"crew_roster": [3, 4], "crew_output": [3, 4], "browser": [0, 8], "online": [0, 4], "mail": [0, 4], "printers": [0, 3], "camera": [0, 6], "wallet": [20, 8], "help": [0, 2], "this": [0, 2]}
 const RAM_MB := 64
 const DISK_MB := 320
 const SYSTEM_RAM := 24
@@ -73,7 +73,7 @@ const DEFAULTS := {"title": "Program", "icon": "", "size": Vector2(600, 440), "m
 ## program id -> manifest. path: its folder in the Programs menu (FOLDERS). system: every computer has it and no server
 ## list switches it off. Today's programs keep the sizes they have.
 const PROGRAMS := {
-	"queue": {"title": "Print Queue", "size": Vector2(724, 440), "min": Vector2(560, 300), "path": "print_room",
+	"queue": {"title": "Print Queue", "size": Vector2(780, 440), "min": Vector2(560, 300), "path": "print_room",
 		"words": "printers miners tray output", "script": "press_room.gd"},
 	"rigs": {"title": "Rig Setup", "size": Vector2(760, 540), "min": Vector2(680, 400), "path": "print_room",
 		"words": "miners coin push down crypto", "script": "press_room.gd"},
@@ -154,10 +154,12 @@ const PROGRAMS := {
 		"needs": ["line", "kst"], "path": "communications", "toolbar": SLIM, "words": "web internet sites pages herald bank market hood.net", "script": "browser.gd"},
 	"online": {"title": "HOOD.Net Online", "icon": "browser", "size": Vector2(520, 440), "min": Vector2(460, 400), "system": true, "when": "line", "who": "all",
 		"path": "communications", "toolbar": NONE, "words": "sign on dial modem internet connect screen name", "script": "online.gd"},
-	"mail": {"title": "Mail", "size": Vector2(660, 500), "min": Vector2(500, 400), "system": true, "when": "mail",
+	"mail": {"title": "Mail", "size": Vector2(720, 500), "min": Vector2(620, 400), "system": true, "when": "mail",
 		"needs": ["line", "mail"], "path": "communications", "toolbar": SLIM, "words": "letters post inbox send write email", "script": "mail.gd"},
 	"printers": {"title": "Printer Manager", "size": Vector2(560, 380), "min": Vector2(460, 300), "system": true, "when": "print",
 		"needs": ["print"], "path": "accessories", "toolbar": SLIM, "words": "paper ink queue jobs print sheets", "script": "printers.gd"},
+	"camera": {"title": "Camera Link", "size": Vector2(680, 460), "min": Vector2(580, 340), "system": true, "when": "cam",
+		"needs": ["cam"], "path": "accessories", "toolbar": SLIM, "words": "photo pictures copy cable connect", "script": "camera.gd"},
 	"wallet": {"title": "Wallet", "size": Vector2(660, 460), "min": Vector2(560, 360), "path": "kastel", "when": "purse", "private": true,
 		"needs": ["purse"], "toolbar": SLIM, "words": "coins crypto pay prices carried", "script": "hood_wallet.gd"},
 	"crew_board": {"title": "Crew Board", "size": Vector2(620, 440), "min": Vector2(480, 340), "path": "crew", "when": "crew", "private": true,

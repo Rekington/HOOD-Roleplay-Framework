@@ -3,7 +3,7 @@ extends Node
 ## docs/line_box.md; the boxes in the world, the bar and the watch: parts/line_box.gd). MIT, by Rekington.
 ##
 ## One window, four faces:
-## - MENU at a box (line_box_menu): its lamp in words, what is inside, the box's own steps (open, look, padlock, take ...)
+## - MENU at a power box (line_box_menu): the homes it looks after (your own with its power and its line), its lamp in words, what is inside, the box's own steps (open, look, padlock, take ...)
 ##   and, once open, every place of the box with FIND, LISTEN, BORROW, CUT and LEAVE.
 ## - A PUZZLE (line_box_puzzle {kind, ...}), our own small games before a bar: screws (press as the marker crosses the
 ##   slot), tumbler (the same, narrower), tags (the post whose three symbols match the hum), clips (the order shown for a
@@ -54,7 +54,7 @@ func setup(api, net_in: Node) -> void:
 	hood = api
 	net = net_in
 	Engine.set_meta(META, self)
-	hood.ui.window(WINDOW, "Line box", func(b: VBoxContainer, _w: Node) -> void: _box = b,
+	hood.ui.window(WINDOW, "Power box", func(b: VBoxContainer, _w: Node) -> void: _box = b,
 		{"width": WIDTH, "on_open": func(_w: Node) -> void: _draw(), "on_close": _on_close})
 	net.on("line_box_menu", _on_menu)
 	net.on("line_box_puzzle", _on_puzzle)
@@ -186,10 +186,13 @@ func _draw() -> void:
 
 func _draw_menu() -> void:
 	var id := str(_menu.get("box", ""))
-	_box.add_child(hood.ui.title(hood.t(str(_menu.get("label", "Line box")))))
+	_box.add_child(hood.ui.title(hood.t(str(_menu.get("label", "Power box")))))
 	var lamp := str(_menu.get("lamp", "green"))
-	var words := {"green": "green dot", "amber": "amber ring", "red": "red cross", "blink": "slow blinking dot"}
+	var words := {"green": "green dot", "amber": "amber ring", "red": "red cross", "blink": "slow blinking dot", "out": "no light"}
 	_say(hood.t("Lamp: %s.") % hood.t(String(words.get(lamp, lamp))) + ("  " + hood.t("A padlock hangs on it.") if bool(_menu.get("lock", false)) else ""))
+	for line: Variant in _menu.get("notes", []) if _menu.get("notes") is Array else []:
+		_say(hood.t(str(line)))
+	_draw_homes()
 	for line: Variant in _menu.get("inside", []):
 		_say(hood.t(str(line)))
 	var row := HFlowContainer.new()
@@ -230,6 +233,36 @@ func _draw_menu() -> void:
 		_box.add_child(acts)
 
 
+## The homes on this box. Yours has its power and its line under it; of the others only that they are there.
+func _draw_homes() -> void:
+	var homes: Array = _menu.get("homes", []) if _menu.get("homes") is Array else []
+	if str(_menu.get("kind", "home")) != "shop":
+		_box.add_child(hood.ui.title(hood.t("Homes on this box")))
+		if homes.is_empty():
+			var there := str(_menu.get("homes_at", ""))
+			_say(hood.t("No homes on this floor.") + ("" if there == "" else "\n" + hood.t("The homes here are on another box: %s.") % there))
+	for h: Variant in homes:
+		if h is Dictionary:
+			_say("\n".join(home_lines(h)))
+
+
+## The lines of one home. Its own function for the tester.
+func home_lines(h: Dictionary) -> PackedStringArray:
+	var out := PackedStringArray()
+	if not bool(h.get("mine", false)):
+		out.append(str(h.get("label", "")))
+		return out
+	out.append("%s  [%s]" % [str(h.get("label", "")), hood.t("yours")])
+	if not bool(h.get("fuse", false)):
+		out.append(hood.t("Power: no fuse box in it yet."))
+	elif not bool(h.get("live", false)):
+		out.append(hood.t("Power: off at your fuse box."))
+	else:
+		out.append(hood.t("Power: %d W now, %d W with every shelf full.") % [int(h.get("used", 0)), maxi(int(h.get("peak", 0)), int(h.get("used", 0)))])
+	out.append(hood.t(String({"up": "Internet line: up.", "down": "Internet line: down."}.get(str(h.get("line", "")), "Internet line: no broadband yet."))))
+	return out
+
+
 func _start(box_id: String, act: String, pid: String) -> void:
 	net.request("line_box", {"op": "start", "box": box_id, "act": act, "pid": pid})
 
@@ -238,7 +271,7 @@ func _draw_puzzle() -> void:
 	var kind := str(_puzzle.get("kind", ""))
 	var titles := {"screws": "The four screws", "tumbler": "The padlock's tumblers", "tags": "Find the line", "clips": "Three clips",
 		"pulse": "The pulse", "hide": "Where does it go?", "aerial": "Turn the aerial", "needle": "Hold the needle"}
-	_box.add_child(hood.ui.title(hood.t(String(titles.get(kind, "Line box")))))
+	_box.add_child(hood.ui.title(hood.t(String(titles.get(kind, "Power box")))))
 	match kind:
 		"screws", "tumbler":
 			_say(hood.t("Press TURN when the marker is in the slot. Too many misses on one strips it.") if kind == "screws"
@@ -485,7 +518,7 @@ func _draw_satchel() -> void:
 		"lines":
 			var lines: Array = _satchel.get("lines", []) if _satchel.get("lines") is Array else []
 			if lines.is_empty():
-				_say(hood.t("No lines found. Find one at a line box with the Line Tester."))
+				_say(hood.t("No lines found. Find one at a power box with the Line Tester."))
 			for l: Variant in lines:
 				if not l is Dictionary:
 					continue

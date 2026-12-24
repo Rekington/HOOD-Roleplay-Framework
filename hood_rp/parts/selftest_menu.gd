@@ -10,7 +10,8 @@ extends Node
 ##                unless binds.json moved it), with no clash (F3, if moved back there, may share the debug menu).
 ##   menu_opens   the menu opens on every tab (ME, CONTROLS, GUIDE, REPORT) without engine errors, and there is no
 ##                RADIO tab any more (the radio window, F2, is the one home of radio settings); CONTROLS lists every
-##                bind in binds.gd ACTIONS; GUIDE has every topic in GUIDE_TOPICS. Closed again afterwards.
+##                bind in binds.gd ACTIONS; GUIDE has every topic in GUIDE_TOPICS, and
+##                each is drawn on exactly one of its pages. Closed again afterwards.
 ##   menu_f5_me   F5 (the action hood_rp_main_menu) opens this menu, and on ME when ME was the page left open; F5
 ##                again closes it. The old ME key (hood_rp_interact) is gone: ME is a page of the menu.
 ##
@@ -24,7 +25,9 @@ const TABS := ["me", "controls", "guide", "report"]
 const GONE_TABS := ["radio"]
 ## The systems the guide must explain (the menu design, section 1, and the v0.2.103 brief).
 const GUIDE_TOPICS := ["Jobs", "Leases", "Police", "EMS", "Gangs", "Dark web", "Taxi", "Phone", "Vault at the bank",
-	"Duty at the bank", "Surrender", "Radio", "Courier work"]
+	"Duty at the bank", "Surrender", "Radio", "Courier work", "First steps", "House keys", "Neighbours", "Computers",
+	"Network and internet", "Shops and bars", "Cars", "The Herald", "Other work",
+	"Bills and loans", "Buying and selling", "Making things", "Clothes and health"]
 
 var hood
 var net: Node
@@ -101,12 +104,18 @@ func _check_opens() -> Dictionary:
 	var missing_binds: Array = ids.filter(func(id: String) -> bool: return not drawn.has(id))
 	var titles: Array = menu.call(&"guide_titles") if menu.has_method(&"guide_titles") else []
 	var missing_topics: Array = GUIDE_TOPICS.filter(func(t: String) -> bool: return not titles.has(t))
+	var on_pages: Array = []
+	menu.call(&"open_tab", "guide")
+	for one: Array in c.get("GUIDE_PAGES", []):
+		on_pages.append_array(menu.call(&"guide_show", String(one[0])))
+		await _frames(2)
+	var lost_topics: Array = titles.filter(func(t: String) -> bool: return on_pages.count(t) != 1)
 	hood.ui.close(WINDOW)
 	await _frames(4)
 	var w_after: Object = UIManager.find_window(WINDOW)
 	var closed: bool = w_after == null or not bool(w_after.get(&"is_open"))
 	var data := {"tabs": tab_ids, "opened": opened, "binds": ids, "listed": drawn, "missing_binds": missing_binds,
-		"guide": titles, "missing_topics": missing_topics, "closed": closed}
+		"guide": titles, "missing_topics": missing_topics, "lost_topics": lost_topics, "closed": closed}
 	var problems: Array = []
 	for t: String in TABS:
 		if not bool(opened.get(t, false)):
@@ -118,6 +127,8 @@ func _check_opens() -> Dictionary:
 		problems.append("CONTROLS does not list: %s" % ", ".join(PackedStringArray(missing_binds)))
 	if not missing_topics.is_empty():
 		problems.append("GUIDE has no: %s" % ", ".join(PackedStringArray(missing_topics)))
+	if not lost_topics.is_empty():
+		problems.append("GUIDE topics not on exactly one page: %s" % ", ".join(PackedStringArray(lost_topics)))
 	if not closed:
 		problems.append("the menu did not close")
 	if not problems.is_empty():

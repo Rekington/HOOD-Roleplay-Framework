@@ -40,6 +40,7 @@ const CHECKS := [
 	"join_identity",
 	"rp_active",
 	"character",
+	"spawnback_window", "spawnback_moved", "spawnback_engine",   # coming back: bank, parking or last location (parts/selftest_spawnback.gd)
 	"phone_layout",
 	"phone_apps",
 	"vehicles_icon",
@@ -261,10 +262,12 @@ const CHECKS := [
 	"carfin_engine", "carfin_refused", "carfin_window", "carfin_walk", "carfin_long",   # J53
 	"sale_engine", "sale_refused", "sale_window", "auct_engine", "auct_refused", "auct_walk", "auct_long",   # J54
 	"biz_engine", "biz_refused", "biz_shops", "biz_walk", "biz_long",   # C1
+	"biz_buy_walk",   # a shop for sale, walked on the phone as a player does (Economy and Leases)
 	"cityshops_engine", "cityshops_list", "cityshops_shelves", "cityshops_window",   # F4
+	"cityshops_restart_buy", "cityshops_low_order", "cityshops_order_alone",   # city shops full, supplier orders (v0.3.0 hand test)
 	"bars_engine", "bars_shared", "bars_hud", "bars_wreck",   # F8.4
 	"laundry_engine", "laundry_refused", "laundry_clothes", "laundry_window", "laundry_run", "laundry_back",   # J37
-	"networld_off", "networld_words", "networld_cable", "networld_hub", "networld_wire", "networld_devices", "networld_slot", "networld_printer",   # the home network (parts/selftest_networld.gd)
+	"networld_off", "networld_words", "networld_cable", "networld_hands", "networld_printer",   # the home network (parts/selftest_networld.gd)
 	"bcour_engine", "bcour_refused", "bcour_page", "bcour_deal", "firm_engine", "firm_depots",   # J21, J26
 	"credit_engine", "credit_refused", "credit_windows", "credit_walk", "credit_long",   # J52
 	"phoneeco_walk", "phoneeco_long", "phoneeco_market", "phoneeco_search",
@@ -273,12 +276,14 @@ const CHECKS := [
 	"witness_engine", "witness_city",   # J69
 	"calm_engine", "calm_walks", "calm_city",   # J77
 	"people_wounds", "people_favour", "people_street", "people_help",   # step 4: people_hurt, city_people
+	"harm_players", "harm_clerks", "harm_captive", "harm_medic",   # crimes against players and clerks, captives, revives
 	"patrol_engine", "patrol_city",   # J77
 	"invade_rules", "invade_money", "invade_course", "invade_bribe", "invade_game", "invade_horde", "invade_staff", "invade_refused",   # J41
 	"drob_start", "drob_steps", "drob_after", "drob_money", "drob_game", "drob_staff", "drob_refused",   # robbing the gun dealer
 	"citizen_engine", "citizen_city", "citizen_contacts", "citizen_thread", "citizen_services",   # J70
 	"citizen_homes",   # F1.8, F6
 	"knock_engine", "knock_jobs", "knock_refused", "knock_window", "knock_bar", "knock_thread",   # knocking on doors, Locals
+	"qrows_server", "qrows_list", "qrows_hud",   # every job in the quest list (docs/job_rows.md)
 	"invest_server", "invest_ask", "invest_bar", "invest_spots",   # J39 (invest_walk: officer mode)
 	"invest_leave", "invest_see", "invest_look",   # J39 planted evidence, what lies at a scene
 	"gangdeals_engine", "gangdeals_screens", "gangdeals_hidden", "gangdeals_refused",   # J34, J30, J92
@@ -301,6 +306,7 @@ const CHECKS := [
 	"pcshell_links", "pcshell_ownpages",
 	"pcshell_owner", "pcshell_recent", "pcshell_power", "pcshell_devices",
 	"pcshell_netbasic", "pcshell_targets",
+	"pcshell_netbox",
 	"pcshell_firewall",
 	"pcshell_sitelooks",   # F2.8 wave 2: the look of the websites (computer/site_looks.gd)
 	"terminal_engine", "terminal_usb_engine", "terminal_item", "terminal_programs", "terminal_overclock",
@@ -309,6 +315,7 @@ const CHECKS := [
 	"homenet_engine", "homenet_items", "homenet_ports", "homenet_shop", "homenet_ask",   # the home network
 	"homenet_targets",
 	"itemlooks_pictures", "itemlooks_models", "itemlooks_hand",   # F5.1 every item has its own look
+	"femalefit_cut", "femalefit_body", "femalefit_men",   # women's clothes in a woman's cut (parts/selftest_femalefit.gd, parts/female_fit.gd)
 	"pccase_words", "pccase_board", "pccase_hud",   # F2.4 a computer opened by hand
 	"rackrig_words", "rackrig_board", "rackrig_share",   # F3.1 rack rigs
 	"ledger_engine", "ledger_refused", "ledger_shops", "ledger_programs", "ledger_stock", "ledger_prices", "ledger_takings", "ledger_staff", "ledger_contracts", "ledger_long",   # J56 Ledgerline 2000
@@ -327,7 +334,7 @@ const CHECKS := [
 	"numbers_chart_states", "numbers_periods", "numbers_engine", "numbers_answer", "numbers_phone", "numbers_kastel",
 	"numbers_window",   # J89 line graphs (parts/selftest_numbers.gd)
 	"guide_engine", "guide_thread", "guide_screen", "guide_call",   # the Kastel starter quest (parts/selftest_kastelguide.gd)
-	"quest_engine", "quest_refused", "quest_call", "quest_screen", "quest_officer",   # the KASTEL questlines (parts/selftest_questlines.gd)
+	"quest_engine", "quest_refused", "quest_call", "quest_screen", "quest_officer", "quest_migrated",   # the KASTEL questlines (parts/selftest_questlines.gd)
 	"siren_files", "siren_game_state", "siren_follows_lights", "siren_bus", "siren_cap",   # J79 police sirens (parts/selftest_sirens.gd)
 	"callout_engine", "callout_state", "callout_hud",   # F9.3 power callouts (parts/selftest_callouts.gd)
 	"illjob_engine", "illjob_hud", "illjob_page",   # F9.1 illegal jobs (parts/selftest_illjobs.gd)
@@ -344,20 +351,26 @@ const CHECKS := [
 	"reps_engine", "reps_state",   # F10.1, F10.2 Gaul Suedman and the Harbour Boys Rep (parts/selftest_reps.gd), no position needed
 	"indicator_engine", "indicator_shared", "indicator_lamps", "indicator_hud", "indicator_keys",   # F12.5 car indicators (parts/selftest_indicators.gd)
 	"herald_unfold",   # step 6: the Herald unfolds in the hand (parts/selftest_newspaper.gd)
+	"herald_held",   # the Herald held in both hands on a body (parts/selftest_newspaper.gd, views/newspaper_hold.gd)
+	"herald_spread", "herald_printed", "herald_outside_seen",   # the Herald as a spread, and its outside as others see it
 	"othermods_known", "othermods_slot",   # F12.6 other people's mods beside ours (parts/selftest_othermods.gd)
 	"houselist_engine", "houselist_view", "houselist_hud",   # step 6 the house list and boxes filled back (parts/selftest_houselist.gd)
-	"firsthours_engine", "firsthours_rows", "firsthours_pins", "firsthours_record",   # F12.3 the first hours (parts/selftest_firsthours.gd)
+	"firsthours_engine", "firsthours_start", "firsthours_rows", "firsthours_pins", "firsthours_record",   # F12.3 the first hours (parts/selftest_firsthours.gd)
 	"growing_engine", "growing_item", "growing_hud", "growing_look",   # F12.2 growing coca (parts/selftest_growing.gd), no position needed
 	"bribe_engine", "bribe_window", "bribe_menu",   # F10.5 offering cash to an officer (parts/selftest_bribes.gd), no position needed
 	"herald_stock_view",   # row 9: the Herald stocked in a player's shop (parts/selftest_newspaper.gd)
+	"photocam_engine", "photocam_item", "photocam_finder", "photocam_send", "photocam_held", "photocam_link", "photocam_files",
+	"photocam_mail", "photocam_page", "photocam_staff",   # photo cameras (parts/selftest_photocam.gd), no position needed
 	"housekey_engine", "housekey_item", "housekey_hud", "housekey_view",   # M9 house keys (parts/selftest_housekeys.gd), no position needed
-	"hphoto_engine", "hphoto_hidden", "hphoto_same", "hphoto_band", "hphoto_fallback", "hphoto_cost",   # row 6 the Herald's city photos (parts/selftest_hphoto.gd)
-	"herald_templates_front", "herald_templates_inside", "herald_jump", "herald_no_holes",   # herald_blocks the Herald's reserved blocks (parts/selftest_heraldblocks.gd through parts/selftest_newspaper.gd), no server needed
+	"herald_pages_drawn", "herald_pages_filled", "herald_pages_bought",   # herald_blocks the Herald's set pages (parts/selftest_heraldblocks.gd through parts/selftest_newspaper.gd), no server needed
+	"hphoto_engine", "hphoto_hidden", "hphoto_same", "hphoto_band", "hphoto_fallback", "hphoto_cost", "hphoto_live", "hphoto_set", "hphoto_plate", "hphoto_ink", "hphoto_fetch",   # row 6 the Herald's city photos (parts/selftest_hphoto.gd)
 	"smallads_engine", "smallads_window", "smallads_note",   # row 8 the Herald's Small Ads (parts/selftest_smallads.gd), no position needed
 	"line_engine", "line_state", "line_items", "line_window", "line_hud",   # the line box, waves 7 and 8 (parts/selftest_line.gd)
+	"line_menu",   # the menu at a power box (parts/selftest_line.gd)
 	"herald_lead_sizes",   # row 11 the Herald's lead head sizes by banner class on the plain sheet (parts/selftest_newspaper.gd, views/newspaper.gd), no server needed
 	"pcshell_herald",   # row 16 herald_online: the Herald's site in HOOD Browser (parts/selftest_pcshell.gd, computer/site_looks.gd)
-	"herald_grid",   # row 14 the Herald's classifieds grid (parts/selftest_heraldgrid.gd through parts/selftest_newspaper.gd), no server needed
+	"pcshell_ownername",   # real path: main's turned computer with an owner nobody named, setup, log on, recovery (parts/selftest_pcshell.gd, hood_rp_server/modules/machines.gd)
+	"herald_grid",   # row 14 the Herald's Classifieds page (parts/selftest_heraldgrid.gd through parts/selftest_newspaper.gd), no server needed
 	"herald_specials",   # row 15 the Herald's special editions and monthly review (parts/selftest_newspaper.gd)
 	"harch_engine", "harch_box",   # row 10 the Herald's memory, archive, corrections and copies (parts/selftest_heraldarchive.gd), no position needed
 	"herald_modules",   # row 12 the Herald's newsroom desks (parts/selftest_newspaper.gd; server side in herald_engine)
@@ -374,6 +387,7 @@ const OFFICER_CHECKS := [
 	"police_gear_serials",
 	"police_dispatch_place_only",
 	"police_shoplift_restock",
+	"police_held_here", "police_vault_cell",
 	"police_incident_logged",
 	"police_app_sections",
 	"police_jobs_done_hidden",
@@ -467,6 +481,7 @@ const NEEDS_JOIN := [
 	"pcshell_links", "pcshell_ownpages",
 	"pcshell_owner", "pcshell_recent", "pcshell_power", "pcshell_devices",
 	"pcshell_netbasic", "pcshell_targets",
+	"pcshell_netbox",
 	"pcshell_firewall",
 	"pcshell_sitelooks",   # F2.8 wave 2: the look of the websites (computer/site_looks.gd)
 	"terminal_engine", "terminal_usb_engine", "terminal_item", "terminal_programs", "terminal_overclock",
@@ -475,11 +490,12 @@ const NEEDS_JOIN := [
 	"homenet_engine", "homenet_items", "homenet_ports", "homenet_shop", "homenet_ask",   # the home network
 	"homenet_targets",
 	"itemlooks_pictures", "itemlooks_models", "itemlooks_hand",   # F5.1 every item has its own look
+	"femalefit_cut", "femalefit_body", "femalefit_men",   # women's clothes in a woman's cut (parts/selftest_femalefit.gd, parts/female_fit.gd)
 	"pccase_words", "pccase_board", "pccase_hud",   # F2.4 a computer opened by hand
 	"rackrig_words", "rackrig_board", "rackrig_share",   # F3.1 rack rigs
 	"ledger_engine", "ledger_refused", "ledger_shops", "ledger_programs", "ledger_stock", "ledger_prices", "ledger_takings", "ledger_staff", "ledger_contracts", "ledger_long",   # J56 Ledgerline 2000
 	"mappc_engine", "mappc_world", "mappc_back", "mappc_heist",   # J56 the map's own computers
-	"quest_engine", "quest_refused", "quest_call", "quest_screen", "quest_officer",   # the KASTEL questlines
+	"quest_engine", "quest_refused", "quest_call", "quest_screen", "quest_officer", "quest_migrated",   # the KASTEL questlines
 	"rp_active", "character", "phone_layout", "phone_apps", "vehicles_icon", "pause_players",
 	"admin_engine",
 	"server_body_hidden", "kastel_no_build", "announce", "officer_phone", "admin_denied", "admin_mod", "admin_view",
@@ -518,7 +534,7 @@ const NEEDS_JOIN := [
 	"case_bond_engine", "case_pay_engine", "case_pay_window",
 	"case_van_deposit",
 	"police_duty_bank",
-	"police_gear_serials", "police_dispatch_place_only", "police_shoplift_restock", "police_own_item_kept", "police_gear_taken", "police_hammer_no_superior",
+	"police_gear_serials", "police_dispatch_place_only", "police_shoplift_restock", "police_held_here", "police_vault_cell", "police_own_item_kept", "police_gear_taken", "police_hammer_no_superior",
 	"radio_ems_returned",
 	"police_car_gone_off_duty", "surrender_hold", "surrender_move_refused",
 	"surrender_pull_back", "surrender_release", "menu_opens", "economy_vault_refused", "economy_vault_list",
@@ -578,10 +594,12 @@ const NEEDS_JOIN := [
 	"carfin_engine", "carfin_refused", "carfin_window", "carfin_walk", "carfin_long",   # J53
 	"sale_engine", "sale_refused", "sale_window", "auct_engine", "auct_refused", "auct_walk", "auct_long",   # J54
 	"biz_engine", "biz_refused", "biz_shops", "biz_walk", "biz_long",   # C1
+	"biz_buy_walk",   # a shop for sale, walked on the phone as a player does (Economy and Leases)
 	"cityshops_engine", "cityshops_list", "cityshops_shelves", "cityshops_window",   # F4
+	"cityshops_restart_buy", "cityshops_low_order", "cityshops_order_alone",   # city shops full, supplier orders (v0.3.0 hand test)
 	"bars_engine", "bars_shared", "bars_hud", "bars_wreck",   # F8.4
 	"laundry_engine", "laundry_refused", "laundry_clothes", "laundry_window", "laundry_run", "laundry_back",   # J37
-	"networld_off", "networld_words", "networld_cable", "networld_hub", "networld_wire", "networld_devices", "networld_slot", "networld_printer",   # the home network (parts/selftest_networld.gd)
+	"networld_off", "networld_words", "networld_cable", "networld_hands", "networld_printer",   # the home network (parts/selftest_networld.gd)
 	"bcour_engine", "bcour_refused", "bcour_page", "bcour_deal", "firm_engine", "firm_depots",   # J21, J26
 	"credit_engine", "credit_refused", "credit_windows", "credit_walk", "credit_long",   # J52
 	"phoneeco_walk", "phoneeco_long", "phoneeco_market", "phoneeco_search",
@@ -592,12 +610,14 @@ const NEEDS_JOIN := [
 	"witness_engine", "witness_city",
 	"calm_engine", "calm_walks", "calm_city",
 	"people_wounds", "people_favour", "people_street", "people_help",
+	"harm_players", "harm_clerks", "harm_captive", "harm_medic",
 	"patrol_engine", "patrol_city",
 	"invade_rules", "invade_money", "invade_course", "invade_bribe", "invade_game", "invade_horde", "invade_staff", "invade_refused",
 	"drob_start", "drob_steps", "drob_after", "drob_money", "drob_game", "drob_staff", "drob_refused",
 	"citizen_engine", "citizen_city", "citizen_contacts", "citizen_thread", "citizen_services",
 	"citizen_homes",   # F1.8, F6
 	"knock_engine", "knock_jobs", "knock_refused", "knock_window", "knock_bar", "knock_thread",   # knocking on doors, Locals
+	"qrows_server", "qrows_list", "qrows_hud",   # every job in the quest list (docs/job_rows.md)
 	"invest_server", "invest_ask", "invest_bar", "invest_walk", "invest_spots",
 	"invest_leave", "invest_see", "invest_look",
 	"medical_ems",   # J50
@@ -620,24 +640,31 @@ const NEEDS_JOIN := [
 	"phoneset_engine", "phoneset_state", "phoneset_hidden", "phoneset_page",   # F12.1
 	"indicator_engine", "indicator_shared",   # F12.5
 	"herald_unfold",   # step 6: the Herald in the hand
+	"herald_held",   # the Herald in both hands
+	"herald_spread", "herald_printed", "herald_outside_seen",   # the Herald as a spread, and its outside
 	"lssmd_engine", "lssmd_page",   # F11.2
 	"houselist_engine",   # step 6 the house list
 	"citydate_engine", "citydate_shared",   # step 8: the city's date
-	"firsthours_engine", "firsthours_rows", "firsthours_pins", "firsthours_record",   # F12.3
+	"firsthours_engine", "firsthours_start", "firsthours_rows", "firsthours_pins", "firsthours_record",   # F12.3
 	"growing_engine", "growing_item",   # F12.2
 	"bribe_engine",   # F10.5
 	"herald_stock_view",   # row 9: the Herald stocked in a player's shop
 	"housekey_engine",   # M9 house keys
+	"photocam_engine",   # photo cameras
 	"hphoto_engine",   # row 6 the Herald's city photos
+	"hphoto_live",
 	"smallads_engine",   # row 8
 	"line_engine", "line_state", "line_items",   # the line box
+	"spawnback_window", "spawnback_moved", "spawnback_engine",   # coming back (parts/selftest_spawnback.gd)
 	"pcshell_herald",   # row 16 herald_online: the Herald's site in HOOD Browser (parts/selftest_pcshell.gd)
+	"pcshell_ownername",   # real path: main's turned computer with an owner nobody named (parts/selftest_pcshell.gd)
 	"herald_specials",   # row 15
 	"harch_engine",   # row 10 the Herald's archive
 	"herald_modules"]   # row 12 the Herald's newsroom desks
 ## Checks that live in another piece (parts/selftest_voice.gd, selftest_radio.gd, selftest_calls.gd): name prefix to
 ## the forwarder that runs them. voice_caps stays the last voice check, it uses up the server's voice rate cap.
 const FORWARDED := {"voice_": "_voice_check", "radio_": "_radio_check", "call_": "_calls_check", "plate_": "_plates_check", "trash_": "_trash_check", "cabbie_": "_taxi_check", "kastelnet_": "_kastelnet_check", "jobcore_": "_jobcore_check", "economy_": "_economy_check", "power_": "_power_check", "case_": "_cases_check", "police_": "_police_check", "surrender_": "_surrender_check", "kidnap_": "_kidnap_check", "menu_": "_menu_check", "interact_": "_interact_check", "underground_": "_underground_check", "darkweb_": "_darkweb_check", "services_": "_services_check", "bodybag_": "_bodybag_check", "parking_": "_parking_check", "weapons_": "_licences_check", "printers_": "_printers_check", "stocks_": "_stocks_check", "crypto_": "_crypto_check", "contraband_": "_contraband_check", "phonesnap_": "_phonesnap_check", "phoneitem_": "_phonesnap_check", "itemfacts_": "_itemfacts_check", "kastelapp_": "_kastelapp_check", "atm_": "_atm_check", "skate_": "_skate_check", "clothing_": "_clothing_check", "pawnbox_": "_pawnbox_check", "invcols_": "_invcols_check", "kit_": "_kit_check", "heistdoors_": "_heistdoors_check", "npcexits_": "_npcexits_check", "textbox_": "_textbox_check", "banker_": "_bankers_check", "idcard_": "_idcard_check", "keys_": "_keys_check", "leasesetup_": "_leasesetups_check", "tilt_": "_tilt_check", "siren_": "_sirens_check", "storerob_": "_storerob_check", "wallet_": "_wallets_check", "talkmenu_": "_talkmenu_check", "cartune_": "_cartune_check", "chop_": "_chopshop_check", "cartheft_": "_cartheft_check", "numbers_": "_numbers_check", "blueprint_": "_blueprints_check", "chatnote_": "_chatnotes_check", "lean_": "_lean_check", "guide_": "_guide_check", "unseen_": "_unseen_check", "garage_": "_garage_check", "phonekit_": "_phonekit_check",
+	"harm_": "_harm_check",
 	"soon_": "_soon_check", "chatcmd_": "_chatcmd_check",
 	"phonedarkweb_": "_phonedarkweb_check",
 	"svcapp_": "_phone_services_check",
@@ -668,6 +695,7 @@ const FORWARDED := {"voice_": "_voice_check", "radio_": "_radio_check", "call_":
 	"drob_": "_dealerrobbery_check",
 	"citizen_": "_citizen_check",
 	"knock_": "_doorknocks_check",
+	"qrows_": "_jobrows_check",
 	"computer_": "_computers_check",
 	"pcshell_": "_pcshell_check",
 	"gangdeals_": "_gangdeals_check",
@@ -685,6 +713,7 @@ const FORWARDED := {"voice_": "_voice_check", "radio_": "_radio_check", "call_":
 	"hearth_": "_hearth_check",
 	"homenet_": "_homenet_check",
 	"itemlooks_": "_itemlooks_check",
+	"femalefit_": "_femalefit_check",
 	"pccase_": "_pccase_check",
 	"rackrig_": "_rackrig_check",
 	"ledger_": "_ledgerline_check",
@@ -708,9 +737,11 @@ const FORWARDED := {"voice_": "_voice_check", "radio_": "_radio_check", "call_":
 	"growing_": "_growing_check",
 	"bribe_": "_bribe_check",
 	"housekey_": "_housekeys_check",
+	"photocam_": "_photocam_check",
 	"hphoto_": "_hphoto_check",
 	"smallads_": "_smallads_check",
 	"line_": "_line_check",
+	"spawnback_": "_spawnback_check",
 	"harch_": "_harch_check"}
 ## Admin checks run_tester.py takes part in: it watches the mods log for "admin step <token> <step> [args]" lines and
 ## then edits rp_admin/staff.json (staff_mod, unstaff) or writes an admin_*.json command file (bring, file_announce,
@@ -1724,7 +1755,7 @@ func _check_admin_mod() -> Dictionary:
 ## The server's own checks on scratch files (modules/admin_actions.gd run_selftest): a command file has the role staff.json
 ## gives its writer, runs once and not when it is old; the panel on duty; muting; old results move away.
 const ADMIN_ENGINE := ["file_role_from_staff", "file_runs_once", "file_too_old", "panel_closed_on_duty", "mute_and_unmute",
-	"old_results_moved", "log_moves_away"]
+	"bans_and_whitelist", "old_results_moved", "log_moves_away"]
 
 
 func _check_admin_engine() -> Dictionary:
@@ -2343,6 +2374,11 @@ func _itemlooks_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_itemlooks", check)
 
 
+## parts/selftest_femalefit.gd (women's clothes in a woman's cut, parts/female_fit.gd and female_fit.gd).
+func _femalefit_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_femalefit", check)
+
+
 ## parts/selftest_ledgerline.gd (J56: the business computer, Ledgerline 2000).
 func _ledgerline_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_ledgerline", check)
@@ -2473,6 +2509,11 @@ func _people_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_people", check)
 
 
+## parts/selftest_harm.gd (crimes against players and clerks).
+func _harm_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_harm", check)
+
+
 ## parts/selftest_witnesses.gd (NPC witnesses, J69).
 func _witness_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_witnesses", check)
@@ -2486,6 +2527,11 @@ func _citizen_check(check: String) -> Dictionary:
 ## parts/selftest_doorknocks.gd (knocking on doors, jobs of Locals).
 func _doorknocks_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_doorknocks", check)
+
+
+## parts/selftest_jobrows.gd (every job in the quest list, several at a time).
+func _jobrows_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_jobrows", check)
 
 
 ## parts/selftest_harbourcalm.gd (J77: Harbour Boys leave people alone).
@@ -2943,6 +2989,11 @@ func _growing_check(check: String) -> Dictionary:
 ## parts/selftest_bribes.gd (F10.5: offering cash to an officer on duty, views/police_bribes.gd).
 func _bribe_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_bribes", check)
+## parts/selftest_photocam.gd (photo cameras: the viewfinder, the body that holds one, Camera Link, photo files, letters, pages).
+func _photocam_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_photocam", check)
+
+
 ## parts/selftest_housekeys.gd (M9: house keys, the Keys screen of the Leases app, the cutting bar).
 func _housekeys_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_housekeys", check)
@@ -2952,6 +3003,11 @@ func _hphoto_check(check: String) -> Dictionary:
 ## parts/selftest_smallads.gd (row 8: the Herald's Small Ads, views/herald_smallads.gd, views/herald_key.gd).
 func _smallads_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_smallads", check)
+
+
+## parts/selftest_spawnback.gd (coming back to the server: modules/spawn_choice.gd and views/spawn_choice.gd).
+func _spawnback_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_spawnback", check)
 
 
 ## parts/selftest_line.gd (the line box, waves 7 and 8 of the network plan, parts/line_box.gd and views/line_box.gd).

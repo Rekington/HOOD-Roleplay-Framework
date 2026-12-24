@@ -369,6 +369,13 @@ func _fill_supply(contacts: Object, entry: Dictionary) -> void:
 
 func _fill_mine(contacts: Object, entry: Dictionary) -> void:
 	var mine := _rows("mine")
+	var owing := mine.filter(func(row: Dictionary) -> bool: return not (row.get("errand", {}) as Dictionary).is_empty())
+	if not owing.is_empty():
+		_head(entry, hood.t("To pick up"))
+		for row: Dictionary in owing:
+			_errand_line(contacts, entry, row["errand"])
+		_note(contacts, entry, hood.t("Tap one to mark the way."))
+		_head(entry, hood.t("What pays you"))
 	if mine.is_empty():
 		_note(contacts, entry, hood.t("Nobody pays you yet."))
 	elif mine.size() <= LIST_MAX:
@@ -383,6 +390,15 @@ func _fill_mine(contacts: Object, entry: Dictionary) -> void:
 					pot += int(row.get("pot", 0))
 				contacts.call(&"_line", entry, String(area.get("name", "")), hood.t("$%d") % pot, GOOD,
 					_open_area.bind(String(area.get("id", "")), "turf_mine"), String(hood.t("%d pay you")) % there.size())
+
+
+## What somebody owes one of our shopkeepers: who, where, how long. A tap marks the way.
+func _errand_line(contacts: Object, entry: Dictionary, errand: Dictionary) -> void:
+	var who := String(errand.get("name", ""))
+	var place := String(errand.get("place", ""))
+	var at: Variant = errand.get("at", [])
+	contacts.call(&"_line", entry, String(hood.t("Pick up $%d")) % int(errand.get("amount", 0)), _left(int(errand.get("left", 0))), WARN,
+		_mark.bind(at, who) if at is Array and (at as Array).size() == 3 else Callable(), who if place == "" else "%s, %s" % [who, place])
 
 
 func _claim_line(contacts: Object, entry: Dictionary, row: Dictionary, from: String) -> void:
@@ -423,8 +439,8 @@ func _fill_claim(contacts: Object, entry: Dictionary) -> void:
 		contacts.call(&"_line", entry, hood.t("Says"), hood.t("No money"), WARN)
 	var errand: Dictionary = row.get("errand", {})
 	if not errand.is_empty():
-		contacts.call(&"_line", entry, String(hood.t("Pick up $%d")) % int(errand.get("amount", 0)), _left(int(errand.get("left", 0))),
-			WARN, Callable(), String(errand.get("name", "")))
+		_errand_line(contacts, entry, errand)
+		_note(contacts, entry, hood.t("Tap it to mark the way."))
 	var quiet := int(row.get("quiet_left", 0))
 	contacts.call(&"_line", entry, hood.t("Police stay away"), _left(quiet) if quiet > 0 else hood.t("Not paid"),
 		GOOD if quiet > 0 else GREY)
@@ -596,7 +612,7 @@ func _door_line(contacts: Object, entry: Dictionary, row: Dictionary) -> void:
 func _what_word(row: Dictionary) -> String:
 	match String(row.get("what", "")):
 		"pays":
-			return hood.t("Pays you")
+			return hood.t("Ask them first") if bool(row.get("ask", false)) else hood.t("Pays you")
 		"asleep":
 			return hood.t("Asleep")
 		"no":

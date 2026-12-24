@@ -157,13 +157,15 @@ func page() -> Array[Control]:
 	if not bool(_state["courier"]):
 		out.append(_Row.para(hood.t("Couriers only. Do a Courier Run first.")))
 		return out
-	var run: Dictionary = _state["run"]
-	if not run.is_empty():
+	var runs: Array = _state.get("runs", [])
+	if runs.is_empty() and not (_state["run"] as Dictionary).is_empty():
+		runs = [_state["run"]]
+	for run: Dictionary in runs:
 		_run_rows(out, run)
-		return out
 	if bool(_state["duty"]):
 		_job_rows(out)
-		out.append(_named("Off", _Row.action(hood.t("Go off duty"), _do.bind("duty", {"on": false}), PLAIN)))
+		if runs.is_empty():
+			out.append(_named("Off", _Row.action(hood.t("Go off duty"), _do.bind("duty", {"on": false}), PLAIN)))
 		return out
 	var why := String(_state["duty_why"])
 	if why == "":
@@ -225,8 +227,8 @@ func _run_rows(out: Array[Control], run: Dictionary) -> void:
 			out.append(_Row.para(hood.t("Get the boxes at the depot.") if bool(run.get("depot", false)) else hood.t("Get the boxes at the shop.")))
 	out.append(_Row.para(hood.t("Set each box down by the counter.") if bool(run.get("counter", false)) else hood.t("Throw each box at a shelf over there.")))
 	if int(run["out"]) > 0:
-		out.append(_named("Lost", _Row.action(hood.t("Really lost?") if _confirm == "lost" else hood.t("Boxes are lost"), _sure.bind("lost", "lost", id), PLAIN)))
-	out.append(_named("Drop", _Row.action(hood.t("Really give it up?") if _confirm == "drop" else hood.t("Give it up"), _sure.bind("drop", "drop", id), BAD)))
+		out.append(_named("Lost", _Row.action(hood.t("Really lost?") if _confirm == "lost" + String(run["id"]) else hood.t("Boxes are lost"), _sure.bind("lost" + String(run["id"]), "lost", id), PLAIN)))
+	out.append(_named("Drop", _Row.action(hood.t("Really give it up?") if _confirm == "drop" + String(run["id"]) else hood.t("Give it up"), _sure.bind("drop" + String(run["id"]), "drop", id), BAD)))
 
 
 func _show_from(shop: String) -> void:

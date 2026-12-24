@@ -240,6 +240,10 @@ func _writer(os: Object, asked: Array) -> String:
 
 
 func _rigwatch(os: Object, asked: Array) -> String:
+	var all := sample()   # as on a home computer with KASTEL on it: the printers are sent too
+	(all["rows"] as Array).append({"rack": "/r1", "rack_no": 1, "shelf": 1, "index": 0, "kind": "printer", "size": "small", "status": "run",
+		"tray": 41.5, "cap": 400.0, "per_hour": 2000.0, "coin": "", "down": "", "pending": ""})
+	os.set_state(all)
 	os.open_program("rigwatch")
 	await _frames(3)
 	var bad := _fits(os)
@@ -247,7 +251,11 @@ func _rigwatch(os: Object, asked: Array) -> String:
 		return bad
 	var table: Object = os.on_top().find_child("Table", true, false)
 	if table == null or table.row_count() != 1:
-		return "the miner is not listed"
+		return "not the miner alone is listed"
+	var Other: GDScript = load((get_script() as Script).resource_path.get_base_dir().path_join("selftest_computers.gd"))
+	bad = Other.cut_cell(table)
+	if bad != "":
+		return "cut off: " + bad
 	var row: Button = table.row_button(0)
 	var found := false
 	for node: Node in row.find_children("*", "Label", true, false):

@@ -21,7 +21,8 @@ extends Node
 ##   places_long       worst case long names everywhere: nothing is cut, nothing runs off the screen.
 ##   places_quiet      drawing the same screen again keeps its rows; a timer makes only its own row new.
 ##   places_search     the quick search has both apps' screens, and its rows open them.
-##   places_server     `listings` carry an area and `city_shops` lists real shops, none of them a gun shop.
+##   places_server     `listings` carry an area and `city_shops` lists real shops, none of the game's gun shops (the licensed
+##                     dealer modules/more_shops.gd adds is for sale: kind guns).
 
 const CHECKS := ["places_vehicles", "places_fee", "places_officer", "places_leases", "places_long", "places_quiet",
 	"places_search", "places_server"]
@@ -312,7 +313,7 @@ func _walk_leases(bad: Array[String], data: Dictionary) -> void:
 	await _back_through(LEASES, l, ["place", "places", "kinds"], bad)
 	await _open_app(LEASES)
 	l.call(&"_open_shops")
-	await _look(LEASES, ["Not for lease yet", "Food and drink", "Clothes", "Other"], "businesses", bad, walked)
+	await _look(LEASES, ["The city's shops", "Food and drink", "Clothes", "Other"], "businesses", bad, walked)
 	l.call(&"_open_shop_list", "food")
 	await _look(LEASES, ["Test Market", "Market Street", "Map"], "food shops", bad, walked)
 	await _back_through(LEASES, l, ["shops", "kinds"], bad)
@@ -463,7 +464,7 @@ func _check_server() -> Dictionary:
 		var shop: Dictionary = shops[id]
 		if String(shop.get("name", "")) == "" or not shop.get("at") is Array or (shop["at"] as Array).size() != 3:
 			bad.append("%s has no name or place" % id)
-		if String(shop.get("name", "")).to_lower().contains("gun"):
+		if String(shop.get("name", "")).to_lower().contains("gun") and String(shop.get("kind", "")) != "guns":   # Licensed Guns is for sale: kind guns
 			bad.append("a gun shop is listed: %s" % shop["name"])
 	return _done(bad, "%d places with their area, %d shops" % [listings.size(), shops.size()],
 		{"listings": listings, "shops": shops})

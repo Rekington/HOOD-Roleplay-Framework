@@ -19,6 +19,9 @@ var _act: Button
 var _tools := {}
 var _had := false              # the list came since the line is up
 var _pen := {}                 # {to, subj, text} fields while a letter is written, {} otherwise
+var _photo: TextureRect        # the photo of the letter shown (parts/photo_camera.gd)
+var _photo_line: HBoxContainer
+var _keep: Button
 var _draft := -1               # the draft that is being written on
 
 
@@ -26,8 +29,12 @@ func setup(os, _id: String, args: Dictionary) -> void:
 	_os = os
 	_drafts = os.store.read_list("mail_drafts")
 	add_theme_constant_override(&"separation", 6)
+	var cam := _camera()
+	if cam != null:
+		cam.connect(&"photo_came", _on_photo)
+		cam.connect(&"photo_went", _on_photo.bind(false))
 	_list_page()
-	if args.has("text") or args.has("to"):
+	if args.has("text") or args.has("to") or args.has("photo"):
 		_write(args)
 
 
@@ -46,7 +53,7 @@ func on_line() -> bool:
 
 
 func open_args(args: Dictionary) -> void:
-	if args.has("text") or args.has("to"):
+	if args.has("text") or args.has("to") or args.has("photo"):
 		_put_away()
 		_write(args)
 
@@ -94,7 +101,7 @@ func _list_page() -> void:
 		_box = id
 		_open = {}
 		_list_page()))
-	_table = _os.table([{"title": "From" if _box == "in" else "To", "wide": 1.0}, {"title": "Subject", "wide": 1.7}, {"title": "Day", "wide": 0.6}], true,
+	_table = _os.table([{"title": "From" if _box == "in" else "To", "wide": 1.0}, {"title": "Subject", "wide": 1.35}, {"title": "Day", "wide": 0.95}], true,
 		"Sign on to fetch your mail" if not on_line() and _box != "drafts" else "No letters")
 	_table.size_flags_stretch_ratio = 1.0
 	_table.picked.connect(_pick)
@@ -112,12 +119,34 @@ func _list_page() -> void:
 	_paper.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_paper.custom_minimum_size.x = 200
 	_paper.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(_paper)
+	var inside := VBoxContainer.new()
+	inside.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inside.add_child(_paper)
+	scroll.add_child(inside)
+	_photo = TextureRect.new()
+	_photo.name = "Photo"
+	_photo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_photo.custom_minimum_size = Vector2(400, 300)
+	_photo.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_photo.visible = false
+	inside.add_child(_photo)
+	_photo_line = HBoxContainer.new()
+	_photo_line.name = "PhotoLine"
+	_photo_line.visible = false
+	_photo_line.add_theme_constant_override(&"separation", 8)
+	_keep = _os.button("Keep Photo", func() -> void: _os.ask_for(_keep, "mail_keep", {"id": _open.get("id", -1)}, true), Vector2(130, 32))
+	_keep.name = "KeepPhoto"
+	_photo_line.add_child(_keep)
+	var tell: Button = _os.button("Report Photo", _report, Vector2(130, 32))
+	tell.name = "ReportPhoto"
+	_photo_line.add_child(tell)
 	_act = _os.button("", _do_open, Vector2(170, 32))
 	_act.name = "Act"
 	_act.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_act.visible = false
 	add_child(_act)
+	add_child(_photo_line)
 	_fill()
 
 
@@ -131,7 +160,7 @@ func _fill() -> void:
 	_table.set_rows(_shown().map(func(r: Dictionary) -> Array:
 		if _box == "drafts":
 			return [str(r.get("to", "")), str(r.get("subj", "")), ""]
-		return [("* " if bool(r["new"]) else "") + str(r["from" if _box == "in" else "to"]), str(r["subj"]), _cdate().stamp(int(r["day"]), String(r["time"]), "%d, %s" % [int(r["day"]), r["time"]])]))
+		return [("* " if bool(r["new"]) else "") + str(r["from" if _box == "in" else "to"]), str(r["subj"]) + (" (photo)" if bool(r.get("photo", false)) else ""), _cdate().stamp(int(r["day"]), String(r["time"]), "%d, %s" % [int(r["day"]), r["time"]])]))
 	if _box != "drafts" and not _open.is_empty():
 		var at := -1
 		for i: int in _shown().size():
@@ -192,11 +221,37 @@ func _paint() -> void:
 		var opens := str(_open.get("opens", ""))
 		_act.visible = OPENS.has(opens) and _os.can_open(opens)
 		_act.text = OPENS.get(opens, "")
+		var photo := str(_open.get("photo", ""))
+		var cam := _camera()
+		_photo.texture = cam.call(&"texture", photo) if cam != null and photo != "" else null
+		_photo.visible = _photo.texture != null
+		_photo_line.visible = photo != "" and _box == "in"
+		_keep.disabled = _os.files.photos.has(photo)
+		if bool(_open.get("photo_off", false)):
+			_paper.text += "\n\n[This photo is gone]"
+		elif photo != "" and _photo.texture == null:
+			_paper.text += "\n\n[%s]" % ("The photo did not come" if cam == null or bool(cam.call(&"missing", photo)) else "The photo is coming")
 	_os.write_status()
 
 
 func _do_open() -> void:
 	_os.open_program(str(_open.get("opens", "")))
+
+
+static func _camera() -> Object:
+	return Engine.get_meta(&"hood_rp_photo_camera") if Engine.has_meta(&"hood_rp_photo_camera") else null
+
+
+func _on_photo(id: String, _ok: bool) -> void:
+	if _pen.is_empty() and str(_open.get("photo", "")) == id:
+		_paint()
+
+
+func _report() -> void:
+	var id := str(_open.get("photo", ""))
+	var cam := _camera()
+	if id != "" and cam != null:
+		_os.message("ask", "Report", "Tell the staff about this photo?", [["Yes", func() -> void: cam.call(&"report", id)], ["No", Callable()]])
 
 
 func _delete() -> void:
@@ -248,6 +303,14 @@ func _write(letter: Dictionary) -> void:
 		f.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_pen[row[0]] = f
 		grid.add_child(f)
+	var photos := _photo_list(str(letter.get("photo", "")))
+	if photos.size() > 1:
+		grid.add_child(_os.label("Photo", 16, _os.TEXT))
+		var pick: Button = _os.drop(photos, str(letter.get("photo", "")), func(_id: String) -> void: pass, 300)
+		pick.name = "Field_photo"
+		pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_pen["photo"] = pick
+		grid.add_child(pick)
 	var memo: TextEdit = _os.memo(str(letter.get("text", "")).left(MOST))
 	memo.name = "Text"
 	memo.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
@@ -286,8 +349,23 @@ func _write(letter: Dictionary) -> void:
 		_os.focus.call_deferred(_pen["to"] if (_pen["to"] as LineEdit).text == "" else memo)
 
 
+## What may go with a letter: [["", "No photo"], [photo id, its file's name], ...]. Nothing but the first: no such line.
+func _photo_list(now: String) -> Array:
+	var out: Array = [["", "No photo"]]
+	for id: String in _os.files.photo_files():
+		var photo := String(_os.files.nodes[id]["text"])
+		if not out.any(func(row: Array) -> bool: return row[0] == photo):
+			out.append([photo, String(_os.files.nodes[id]["name"])])
+	if now != "" and not out.any(func(row: Array) -> bool: return row[0] == now):
+		out.append([now, "A photo that is gone"])
+	return out
+
+
 func _letter() -> Dictionary:
-	return {"to": _pen["to"].text.strip_edges(), "subj": _pen["subj"].text.strip_edges(), "text": _pen["text"].text}
+	var out := {"to": _pen["to"].text.strip_edges(), "subj": _pen["subj"].text.strip_edges(), "text": _pen["text"].text}
+	if _pen.has("photo") and String((_pen["photo"] as Button).get_meta(&"now")) != "":
+		out["photo"] = String((_pen["photo"] as Button).get_meta(&"now"))
+	return out
 
 
 func _send() -> void:
@@ -303,6 +381,8 @@ func answered(ok: bool, op: String) -> void:
 		_box = "out"
 		_open = {}
 		_list_page()
+	elif op == "mail_keep" and _pen.is_empty():
+		_paint()
 	elif op == "mail_open" and not ok:
 		_open = {}
 		_paint()
@@ -323,7 +403,7 @@ func _put_away() -> void:
 		return
 	var letter := _letter()
 	_drop_draft()
-	if String(letter["text"]).strip_edges() != "" or letter["subj"] != "":
+	if String(letter["text"]).strip_edges() != "" or letter["subj"] != "" or letter.has("photo"):
 		_drafts.push_front(letter)
 		_drafts.resize(mini(_drafts.size(), 50))
 		_os.store.keep_list("mail_drafts", _drafts)

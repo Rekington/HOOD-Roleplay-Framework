@@ -12,9 +12,10 @@ const PARTS := {
 	"hood_rp_drive512": ["Hard Drive 512 MB", "hw_drive", "512 MB for programs, 64 MB for your documents."],
 	"hood_rp_drive2g": ["Hard Drive 2 GB", "hw_drive", "2048 MB for programs, 256 MB for your documents."],
 	"hood_rp_watchdog": ["Watchdog Card", "hw_card", "Tells you, wherever you are, when somebody guesses a password here."],
+	"hood_rp_wifi": ["Wireless Card", "hw_card", "Wi-Fi takes over when the cable fails."],
 	"hood_rp_server_card": ["Server Card", "hw_card", "Server Manager needs it."],
 }
-const KIND_OF := {"hood_rp_ram32": "ram", "hood_rp_ram128": "ram", "hood_rp_drive512": "bay", "hood_rp_drive2g": "bay", "hood_rp_watchdog": "slot", "hood_rp_server_card": "slot"}
+const KIND_OF := {"hood_rp_ram32": "ram", "hood_rp_ram128": "ram", "hood_rp_drive512": "bay", "hood_rp_drive2g": "bay", "hood_rp_watchdog": "slot", "hood_rp_wifi": "slot", "hood_rp_server_card": "slot"}
 const DOCS := {"hood_rp_drive512": 64, "hood_rp_drive2g": 256}
 
 var kind := "ram"

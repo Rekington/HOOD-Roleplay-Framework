@@ -1,7 +1,7 @@
 {
 	"id": "hood_rp",
 	"name": "HOOD RP",
-	"version": "0.3.0",
+	"version": "0.3.1",
 	"author": "Rekington",
 	"description": "Client side of the HOOD RP framework. Works only on dedicated servers running HOOD RP Server: your RP character and ID card, leased flats and garages, your vault.",
 	"entry": "main.gd",
@@ -1025,6 +1025,216 @@
 			"replace": "_slots[i] = {\"filled\": filled, \"ready\": ready, \"dry_time\": dry_time, \"hood_rp_kind\": str(row.get(\"hood_rp_kind\", \"\"))}",
 			"optional": true,
 			"desc": "coca growing: what hangs on each hook comes back with the rack's state"
+		},
+		{
+			"script": "res://scripts/ui/shop_window.gd",
+			"find": "\tv.add_child(price_l)\n",
+			"replace": "\tv.add_child(price_l)\n\tif not selling and Engine.has_meta(&\"hood_rp_gun_shops\") and is_instance_valid(Engine.get_meta(&\"hood_rp_gun_shops\")):\n\t\tEngine.get_meta(&\"hood_rp_gun_shops\").note_on(v, _vendor.archetype, item_id)\n",
+			"optional": true,
+			"desc": "HOOD RP: a lockpick at the black market dealer says under its price which licence a door needs (views/gun_shops.gd)"
+		},
+		{
+			"script": "res://scripts/ui/shop_window.gd",
+			"func": "_add_to_basket",
+			"prepend_file": "patches/lockpick_cart_note.gd",
+			"optional": true,
+			"desc": "HOOD RP: a lockpick that goes in the cart says which licence a door needs, before the money (views/gun_shops.gd)"
+		},
+		{
+			"script": "res://scripts/autoload/jobs.gd",
+			"append_file": "patches/many_jobs.gd",
+			"desc": "HOOD RP many jobs: several game jobs per player, each with its own clock and mark (docs/job_rows.md)"
+		},
+		{
+			"script": "res://scripts/autoload/jobs.gd",
+			"func": "_job_key",
+			"prepend_file": "patches/many_jobs_job_key.gd",
+			"desc": "HOOD RP many jobs: the single job calls answer with the job in front"
+		},
+		{
+			"script": "res://scripts/autoload/jobs.gd",
+			"func": "player_of",
+			"prepend_file": "patches/many_jobs_player_of.gd",
+			"desc": "HOOD RP many jobs: a second job belongs to the same player"
+		},
+		{
+			"script": "res://scripts/autoload/jobs.gd",
+			"func": "_state_for",
+			"prepend_file": "patches/many_jobs_state.gd",
+			"desc": "HOOD RP many jobs: the player gets every job of theirs"
+		},
+		{
+			"script": "res://scripts/autoload/jobs.gd",
+			"func": "_apply_state",
+			"prepend_file": "patches/many_jobs_apply.gd",
+			"desc": "HOOD RP many jobs: the client keeps the other jobs"
+		},
+		{
+			"script": "res://scripts/autoload/jobs.gd",
+			"func": "_on_session_ended",
+			"prepend_file": "patches/many_jobs_ended.gd",
+			"desc": "HOOD RP many jobs: the other jobs go with the session"
+		},
+		{
+			"script": "res://scripts/autoload/jobs.gd",
+			"func": "reset",
+			"prepend_file": "patches/many_jobs_ended.gd",
+			"desc": "HOOD RP many jobs: the other jobs go with a reset"
+		},
+		{
+			"script": "res://scripts/autoload/jobs.gd",
+			"func": "server_marker_request",
+			"prepend_file": "patches/many_jobs_request.gd",
+			"desc": "HOOD RP many jobs: the job of the marker comes in front"
+		},
+		{
+			"script": "res://scripts/autoload/jobs.gd",
+			"func": "_marker_step",
+			"prepend_file": "patches/many_jobs_step.gd",
+			"desc": "HOOD RP many jobs: a marker of any job of theirs works"
+		},
+		{
+			"script": "res://scripts/autoload/jobs.gd",
+			"func": "_sync_markers",
+			"prepend_file": "patches/many_jobs_markers.gd",
+			"desc": "HOOD RP many jobs: one marker per job"
+		},
+		{
+			"script": "res://scripts/autoload/jobs.gd",
+			"func": "active_waypoints",
+			"prepend_file": "patches/many_jobs_pins.gd",
+			"desc": "HOOD RP many jobs: one map mark per job, and those of the RP jobs"
+		},
+		{
+			"script": "res://scripts/autoload/jobs.gd",
+			"func": "is_own_job_door",
+			"prepend_file": "patches/many_jobs_own_door.gd",
+			"desc": "HOOD RP many jobs: the doors of any job of theirs"
+		},
+		{
+			"script": "res://scripts/autoload/jobs.gd",
+			"find": "\tif _jobs.has(_job_key(key)):\n\t\treturn \"Finish or drop the job you're on first.\"\n",
+			"replace": "\tvar __rp_own := key\n\tvar __rp_why := __hood_rp_take_why(key, uid)\n\tif not __rp_why.is_empty():\n\t\treturn __rp_why\n\tkey = __hood_rp_free_key(key)\n",
+			"desc": "HOOD RP many jobs: a job is refused only while the same job runs"
+		},
+		{
+			"script": "res://scripts/autoload/jobs.gd",
+			"find": "\t\t_jobs[key] = job\n",
+			"replace": "\t\t_jobs[key] = job\n\t\t__hood_rp_focus[__rp_own] = key\n",
+			"desc": "HOOD RP many jobs: the job just taken comes in front"
+		},
+		{
+			"script": "res://scripts/autoload/jobs.gd",
+			"find": "\tvar key := _job_key(own)\n\tif not _jobs.has(key):\n\t\treturn\n",
+			"replace": "\tvar key := _job_key(own)\n\tif not _jobs.has(key):\n\t\treturn\n\tif __hood_rp_base(key) == own:\n\t\town = key\n",
+			"desc": "HOOD RP many jobs: dropping a second job is dropping one's own"
+		},
+		{
+			"script": "res://scripts/autoload/jobs.gd",
+			"find": "\t\tkey = _job_key(_key_of_peer(peer))\n\t\tif not matches.has(key):\n\t\t\treturn\n",
+			"replace": "\t\tkey = __hood_rp_match(_key_of_peer(peer), matches)\n\t\tif key.is_empty():\n\t\t\treturn\n",
+			"desc": "HOOD RP many jobs: one thing done counts for one job"
+		},
+		{
+			"script": "res://scripts/autoload/jobs.gd",
+			"find": "\t\tvar picker := _job_key(_key_of_peer(peer))\n\t\tkeys = [picker] if _jobs.has(picker) else []\n",
+			"replace": "\t\tkeys = __hood_rp_keys(_key_of_peer(peer))\n",
+			"desc": "HOOD RP many jobs: a picked door counts for the job that pinned it"
+		},
+		{
+			"script": "res://scripts/autoload/jobs.gd",
+			"find": "_near_any(at, held_doors(job_key_for(player)), DOOR_APART)",
+			"replace": "_near_any(at, __hood_rp_others_doors(key_of(player)), DOOR_APART)",
+			"desc": "HOOD RP many jobs: a door of one's own second job is not somebody else's"
+		},
+		{
+			"script": "res://scripts/autoload/jobs.gd",
+			"find": "if _wants_marker(current_step()) and not _marker_live():",
+			"replace": "if __hood_rp_marks_missing():",
+			"desc": "HOOD RP many jobs: every job's marker comes back"
+		},
+		{
+			"script": "res://scripts/npc/job_giver_npc.gd",
+			"func": "_open_dialogue",
+			"prepend_file": "patches/many_jobs_giver.gd",
+			"desc": "HOOD RP many jobs: a giver talks about the job they stand for"
+		},
+		{
+			"script": "res://scripts/autoload/quest_log.gd",
+			"find": "out.append_array(Jobs.tracker_entries())",
+			"replace": "out.append_array(Jobs.__hood_rp_rows())",
+			"desc": "HOOD RP many jobs: the quest list shows every job, the RP ones too (parts/job_rows.gd)"
+		},
+		{
+			"script": "res://scripts/ui/phone_window.gd",
+			"find": "\t\t_jobs_list.add_child(_make_active_job(Jobs.active()))\n",
+			"replace": "\t\t_jobs_list.add_child(_make_active_job(Jobs.active()))\n\t\tfor __rp_job: Dictionary in Jobs.__hood_rp_others():\n\t\t\t_jobs_list.add_child(__hood_rp_other_job(__rp_job))\n",
+			"desc": "HOOD RP many jobs: the phone lists the other jobs under the one in front"
+		},
+		{
+			"script": "res://scripts/ui/phone_window.gd",
+			"find": "\tif Jobs.has_active():\n\t\tvar busy := _mono_label(\"Finish your current job first.\", 13, DIM)",
+			"replace": "\tif Jobs.__hood_rp_has_kind(offer):\n\t\tvar busy := _mono_label(\"You're on that job already.\", 13, DIM)",
+			"desc": "HOOD RP many jobs: a second job can be dialled"
+		},
+		{
+			"script": "res://scripts/ui/phone_window.gd",
+			"find": "if _jobs_mode == &\"calling\" or Jobs == null or Jobs.has_active():",
+			"replace": "if _jobs_mode == &\"calling\" or Jobs == null:",
+			"desc": "HOOD RP many jobs: a second job can be dialled"
+		},
+		{
+			"script": "res://scripts/ui/phone_window.gd",
+			"find": "\t\t\tand Jobs != null and not Jobs.has_active():\n",
+			"replace": "\t\t\tand Jobs != null:\n",
+			"desc": "HOOD RP many jobs: crew or solo is asked for a second job too"
+		},
+		{
+			"script": "res://scripts/ui/phone_window.gd",
+			"find": "if uid != 0 and Jobs != null and not Jobs.has_active():",
+			"replace": "if uid != 0 and Jobs != null:",
+			"desc": "HOOD RP many jobs: a second job is taken"
+		},
+		{
+			"script": "res://scripts/ui/phone_window.gd",
+			"find": "\t\tJobs.request_cancel()\n",
+			"replace": "\t\tJobs.__hood_rp_ask(\"drop\", int(Jobs.active().get(\"uid\", 0)))\n",
+			"desc": "HOOD RP many jobs: CANCEL JOB drops the job it stands under"
+		},
+		{
+			"script": "res://scripts/ui/phone_window.gd",
+			"append_file": "patches/many_jobs_phone.gd",
+			"desc": "HOOD RP many jobs: the row of another job in the phone"
+		},
+		{
+			"script": "res://scripts/ui/quest_tracker.gd",
+			"find": "for quest: Dictionary in QuestLog.tracker_quests():",
+			"replace": "for quest: Dictionary in __hood_rp_order(QuestLog.tracker_quests()):",
+			"desc": "HOOD RP many jobs: the most urgent job first on the HUD"
+		},
+		{
+			"script": "res://scripts/ui/quest_tracker.gd",
+			"find": "\t\tlist.add_child(title)\n",
+			"replace": "\t\tlist.add_child(title)\n\t\ttitle.set_meta(&\"rp_quest\", quest.get(\"id\", &\"\"))\n",
+			"desc": "HOOD RP many jobs: the clock of a row counts down (parts/job_rows.gd)"
+		},
+		{
+			"script": "res://scripts/ui/quest_tracker.gd",
+			"append_file": "patches/many_jobs_hud.gd",
+			"desc": "HOOD RP many jobs: the order and the length of the quest list on the HUD"
+		},
+		{
+			"script": "res://scripts/characters/character_visual.gd",
+			"func": "_apply_tuck",
+			"prepend_file": "patches/female_fit.gd",
+			"desc": "HOOD RP: tops and trousers in a woman's cut on a woman's body (parts/female_fit.gd); off or without it the game's own"
+		},
+		{
+			"script": "res://scripts/stores/shelf_socket.gd",
+			"func": "_product_parts",
+			"prepend_file": "patches/shelf_look.gd",
+			"optional": true,
+			"desc": "HOOD RP: network boxes and the Desk Printer stand on a shelf as they are, not as a plain cardboard box"
 		}
 	]
 }
