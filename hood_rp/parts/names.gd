@@ -63,6 +63,11 @@ func setup(api, net_in: Node) -> void:
 			_show_all_tags())
 
 
+## Asked by the map (mod.json, map_window.gd _rebuild_pins): on an RP server nobody sees where others are.
+func on_rp_server() -> bool:
+	return net != null and bool(net.active)
+
+
 ## The name this player should see for `peer_id`: the character name if known (or intros are off), else the
 ## stranger's face (short description or "???"). "" when the server has told us nothing about that peer.
 ## This player's own peer id always gets their own full name.

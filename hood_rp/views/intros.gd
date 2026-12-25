@@ -19,6 +19,7 @@ const PROMPT_TRIES := 30
 var hood
 var net: Node
 var _Picker: GDScript
+var _Fit: GDScript
 var _mine := {}                # our description {slot: word}, from intro_self
 var _picker                    # the open builder
 var _describe_box: VBoxContainer
@@ -33,6 +34,7 @@ func setup(api, net_in: Node) -> void:
 	hood = api
 	net = net_in
 	_Picker = load((get_script() as Script).resource_path.get_base_dir().path_join("intros/desc_picker.gd"))
+	_Fit = load((get_script() as Script).resource_path.get_base_dir().path_join("intros/fit_scroll.gd"))
 	hood.ui.window(DESCRIBE, "How you look", _build_describe,
 		{"width": 540, "on_open": _on_describe_open, "on_close": _on_describe_close})
 	hood.ui.window(HANDSHAKE, "Handshake", _build_ask,
@@ -89,7 +91,7 @@ func _prompt(tries: int) -> void:
 	hood.ui.open(DESCRIBE)
 
 
-func _on_describe_open(_w: Node) -> void:
+func _on_describe_open(w: Node) -> void:
 	_saving = false
 	if not is_instance_valid(_describe_box):
 		return
@@ -101,14 +103,17 @@ func _on_describe_open(_w: Node) -> void:
 		_describe_box.add_child(hood.ui.text("Descriptions are off on this server.", true))
 		_picker = null
 		return
+	var fit: ScrollContainer = _Fit.new()   # scrolls when the screen is too low; the button below always shows
+	_describe_box.add_child(fit)
 	if _prompting:
-		_describe_box.add_child(hood.ui.text("Strangers don't know your name. Until they shake your hand or see your ID card, they only see what you look like, and right now that is \"???\". Describe yourself:"))
+		fit.inner.add_child(hood.ui.text("Strangers don't know your name. Until they shake your hand or see your ID card, they only see what you look like, and right now that is \"???\". Describe yourself:"))
 	else:
-		_describe_box.add_child(hood.ui.text("This is what strangers see instead of your name. You can change it any time, for a new look.", true))
+		fit.inner.add_child(hood.ui.text("This is what strangers see instead of your name. You can change it any time, for a new look.", true))
 	_picker = _Picker.new(hood, slots, _mine)
-	_picker.build(_describe_box)
+	_picker.build(fit.inner)
 	_describe_box.add_child(hood.ui.rule())
 	_describe_box.add_child(hood.ui.button("SAVE DESCRIPTION", _save))
+	fit.watch(w)
 
 
 func _on_describe_close(_w: Node) -> void:

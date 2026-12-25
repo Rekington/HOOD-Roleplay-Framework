@@ -40,6 +40,7 @@ const CHECKS := [
 	"join_identity",
 	"rp_active",
 	"character",
+	"newplayer_window", "newplayer_describe", "newplayer_map", "newplayer_cheats",   # somebody new (parts/selftest_newplayer.gd)
 	"spawnback_window", "spawnback_moved", "spawnback_engine",   # coming back: bank, parking or last location (parts/selftest_spawnback.gd)
 	"phone_layout",
 	"phone_apps",
@@ -655,6 +656,7 @@ const NEEDS_JOIN := [
 	"hphoto_live",
 	"smallads_engine",   # row 8
 	"line_engine", "line_state", "line_items",   # the line box
+	"newplayer_window", "newplayer_describe", "newplayer_map", "newplayer_cheats",
 	"spawnback_window", "spawnback_moved", "spawnback_engine",   # coming back (parts/selftest_spawnback.gd)
 	"pcshell_herald",   # row 16 herald_online: the Herald's site in HOOD Browser (parts/selftest_pcshell.gd)
 	"pcshell_ownername",   # real path: main's turned computer with an owner nobody named (parts/selftest_pcshell.gd)
@@ -742,6 +744,7 @@ const FORWARDED := {"voice_": "_voice_check", "radio_": "_radio_check", "call_":
 	"smallads_": "_smallads_check",
 	"line_": "_line_check",
 	"spawnback_": "_spawnback_check",
+	"newplayer_": "_newplayer_check",
 	"harch_": "_harch_check"}
 ## Admin checks run_tester.py takes part in: it watches the mods log for "admin step <token> <step> [args]" lines and
 ## then edits rp_admin/staff.json (staff_mod, unstaff) or writes an admin_*.json command file (bring, file_announce,
@@ -3003,6 +3006,11 @@ func _hphoto_check(check: String) -> Dictionary:
 ## parts/selftest_smallads.gd (row 8: the Herald's Small Ads, views/herald_smallads.gd, views/herald_key.gd).
 func _smallads_check(check: String) -> Dictionary:
 	return await _piece_check("selftest_smallads", check)
+
+
+## parts/selftest_newplayer.gd (the first windows somebody new sees, and the game's cheats asked for by a player).
+func _newplayer_check(check: String) -> Dictionary:
+	return await _piece_check("selftest_newplayer", check)
 
 
 ## parts/selftest_spawnback.gd (coming back to the server: modules/spawn_choice.gd and views/spawn_choice.gd).

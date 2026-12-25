@@ -38,6 +38,7 @@ var _create: Button
 var _desc_box: VBoxContainer
 var _picker                    # intros/desc_picker.gd while descriptions are on
 var _Picker: GDScript
+var _Fit: GDScript               # intros/fit_scroll.gd: the form scrolls, the button below it always shows
 
 
 func setup(api, net_in: Node) -> void:
@@ -52,6 +53,7 @@ func setup(api, net_in: Node) -> void:
 	net.active_changed.connect(_on_active_changed)
 	net.shared_changed.connect(_on_shared_changed)
 	_Picker = load((get_script() as Script).resource_path.get_base_dir().path_join("intros/desc_picker.gd"))
+	_Fit = load((get_script() as Script).resource_path.get_base_dir().path_join("intros/fit_scroll.gd"))
 
 
 # ------------------------------------------------------------------ server answers
@@ -94,7 +96,10 @@ func _open_if_needed() -> void:
 
 # ------------------------------------------------------------------ the window
 
-func _build(box: VBoxContainer, _w: Node) -> void:
+func _build(outer: VBoxContainer, w: Node) -> void:
+	var fit: ScrollContainer = _Fit.new()
+	outer.add_child(fit)
+	var box: VBoxContainer = fit.inner
 	box.add_child(hood.ui.text("This is who you are in the city. Choose carefully: only an admin can change it later.", true))
 	_first = _line_edit("First name")
 	_last = _line_edit("Last name")
@@ -126,12 +131,13 @@ func _build(box: VBoxContainer, _w: Node) -> void:
 	_desc_box.add_theme_constant_override("separation", 8)
 	box.add_child(_desc_box)
 
-	box.add_child(hood.ui.rule())
+	outer.add_child(hood.ui.rule())
 	_message = hood.ui.text("")
 	_message.add_theme_color_override("font_color", Color(0.95, 0.45, 0.35))
-	box.add_child(_message)
+	outer.add_child(_message)
 	_create = hood.ui.button("CREATE CHARACTER", _submit)
-	box.add_child(_create)
+	outer.add_child(_create)
+	fit.watch(w)
 
 
 func _on_open(w) -> void:   # the ModWindow (a JuicyWindow)

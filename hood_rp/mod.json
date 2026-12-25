@@ -1,7 +1,7 @@
 {
 	"id": "hood_rp",
 	"name": "HOOD RP",
-	"version": "0.3.1",
+	"version": "0.3.2",
 	"author": "Rekington",
 	"description": "Client side of the HOOD RP framework. Works only on dedicated servers running HOOD RP Server: your RP character and ID card, leased flats and garages, your vault.",
 	"entry": "main.gd",
@@ -1235,6 +1235,13 @@
 			"prepend_file": "patches/shelf_look.gd",
 			"optional": true,
 			"desc": "HOOD RP: network boxes and the Desk Printer stand on a shelf as they are, not as a plain cardboard box"
+		},
+		{
+			"script": "res://scripts/ui/map_window.gd",
+			"func": "_rebuild_pins",
+			"find": "\t\tvar you := player.is_local\n",
+			"replace": "\t\tvar you := player.is_local\n\t\tif not you and Engine.has_meta(&\"hood_rp_names\") and Engine.get_meta(&\"hood_rp_names\").on_rp_server():\n\t\t\tcontinue\n",
+			"desc": "HOOD RP: the map shows only yourself, never where other players are"
 		}
 	]
 }
